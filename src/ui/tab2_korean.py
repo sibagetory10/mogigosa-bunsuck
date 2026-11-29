@@ -111,15 +111,19 @@ def _filter_korean_db_sets(
     f_c1, f_c2, f_c3 = st.columns([1.2, 1.1, 1.3])
     avail_kor_exams = sorted({e["exam_name"] for e in set_entries}, reverse=True)
     with f_c1:
-        sel_kor_exam = st.selectbox(
+        sel_kor_exams = st.multiselect(
             "모의고사 회차 필터",
-            options=["전체"] + avail_kor_exams,
+            options=avail_kor_exams,
+            default=[],
+            placeholder="전체 회차 (복수 선택 가능)",
             key=f"{key_prefix}_filter_exam",
         )
     with f_c2:
-        sel_kor_sec = st.selectbox(
+        sel_kor_secs = st.multiselect(
             "영역 필터",
-            options=["전체"] + _KOR_SECTIONS,
+            options=_KOR_SECTIONS,
+            default=[],
+            placeholder="전체 영역 (복수 선택 가능)",
             key=f"{key_prefix}_filter_sec",
         )
     with f_c3:
@@ -132,9 +136,9 @@ def _filter_korean_db_sets(
     kw_low = (kor_kw or "").strip().lower()
     filtered_sets: list[dict[str, Any]] = []
     for e in set_entries:
-        if sel_kor_exam != "전체" and e["exam_name"] != sel_kor_exam:
+        if sel_kor_exams and e["exam_name"] not in sel_kor_exams:
             continue
-        if sel_kor_sec != "전체" and e["kor_sec"] != sel_kor_sec:
+        if sel_kor_secs and e["kor_sec"] not in sel_kor_secs:
             continue
         if kw_low:
             blob = " ".join(
