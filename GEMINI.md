@@ -13,9 +13,11 @@
    - `git push origin main`
 3. **충돌 안전장치**: 만약 `git pull`이나 `git push` 과정에서 충돌(Conflict)이나 에러가 발생하면 임의로 강제 푸시(`--force`)하지 말고 즉시 멈춘 뒤 사용자에게 상황을 보고한다.
 4. **영구 맥락 최신화**: 새로운 모듈/탭/데이터 스키마/배포 설정이 추가되거나 아키텍처가 변경될 때마다 이 `GEMINI.md`의 해당 섹션도 함께 업데이트하여 다음 새 대화에서도 맥락이 100% 이어지도록 유지한다.
-5. **Notion 업데이트 로그 자동 기록**: `git push origin main`이 성공하면, Notion MCP(`notion_notion` → `notion-create-pages`)를 호출해 **모기고사(MogiMogi) 업데이트 로그** 데이터베이스(`data_source_id`: `42072e5d-0b8f-81d6-8baa-000bbde62563`, URL: `https://app.notion.com/p/42072e5d0b8f815f9f16fe8ee6fd3270`)에 이번 업데이트 항목을 1건 자동 추가한다. (단, Notion MCP 연결 불가 시 에러만 알리고 푸시는 유지한다.)
-   - **속성(properties)**: `"업데이트 제목"`(핵심 변경 요약 제목), `"date:날짜:start"`(`YYYY-MM-DD`, `"date:날짜:is_datetime": 0`), `"유형"`(`✨ 새 기능` / `⚡ 개선/최적화` / `🐛 버그 수정` / `🎨 UI/UX` / `🔧 인프라/설정` / `📝 문서` 중 1개), `"영향 영역"`(`["수학/사/과/한", "영어", "국어", "영단어", "실전 풀이", "기출 업로드/DB", "관리자/과금", "공통/인프라"]` 중 해당 항목 배열), `"한 줄 요약"`(일반 사용자도 이해할 쉬운 한 줄 요약), `"커밋"`(`git rev-parse --short HEAD` 해시).
-   - **페이지 본문(content, 하이브리드 형식)**: `## 주요 변경 사항`(사용자 눈높이 불릿 요약) + `## 개발 상세`(변경된 주요 파일, 기술적 변경 내역, 커밋 해시).
+5. **Notion 업데이트 로그 자동 기록**: `git push origin main`이 성공하면, `notion_notion` MCP(`notion-create-pages`는 `call_mcp_tool` 중첩 객체 직렬화 제약으로 실패함) 대신 **반드시 프로젝트 스크립트 `scripts/log_to_notion.py`** (루트 `.env`의 `NOTION_API_KEY` 자동 로드 · Notion REST API 직접 호출)를 1순위로 실행해 **모기고사(MogiMogi) 업데이트 로그** DB(`42072e5d0b8f815f9f16fe8ee6fd3270`, URL: `https://app.notion.com/p/42072e5d0b8f815f9f16fe8ee6fd3270`)에 1건 자동 추가한다. (단, `NOTION_API_KEY` 미설정/네트워크 오류 시 에러만 알리고 푸시는 유지한다.)
+   - **실행 명령** (Windows 가상환경 우선: `.venv\Scripts\python.exe` 또는 `python`, 본문 임시 파일은 대화 `scratch/` 디렉터리에 작성해 git 오염 방지):
+     `.\.venv\Scripts\python.exe scripts/log_to_notion.py --title "<업데이트 제목>" --date "YYYY-MM-DD" --type "<유형>" --areas "<영향영역1>" ["<영향영역2>" ...] --summary "<한 줄 요약>" --commit "<git rev-parse --short HEAD>" --details-file "<scratch/notion_log.md>"`
+   - **허용 값**: `--type`(`✨ 새 기능` / `⚡ 개선/최적화` / `🐛 버그 수정` / `🎨 UI/UX` / `🔧 인프라/설정` / `📝 문서` 중 1개), `--areas`(`수학/사/과/한`, `영어`, `국어`, `영단어`, `실전 풀이`, `기출 업로드/DB`, `관리자/과금`, `공통/인프라` 중 복수 지정 가능).
+   - **페이지 본문(`--details-file`, 하이브리드 형식)**: `## 주요 변경 사항`(사용자 눈높이 불릿 요약) + `## 개발 상세`(변경된 주요 파일, 기술적 변경 내역, 커밋 해시).
 
 ---
 
