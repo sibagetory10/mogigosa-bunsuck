@@ -16,9 +16,11 @@ from src.auth import (
 from src.config import EXAM_TAGGING_MODEL
 from src.gemini.usage import ForbiddenTermRemainingError
 from src.models import (
+    ConceptUnit,
     ConceptWhitelist,
     QuestionRecord,
     RewrittenQuestion,
+    StudyMaterialEmbeddedQuestion,
     resolve_question_concept_reference,
 )
 from src.text_formatter import (
@@ -70,6 +72,21 @@ def _build_korean_set_passage_box_html(
         f"{''.join(body_parts)}"
         "</div>"
     )
+
+
+def _resolve_effective_whitelist(
+    whitelist: ConceptWhitelist | None,
+    item: dict[str, Any],
+) -> ConceptWhitelist | None:
+    if whitelist is not None:
+        return whitelist
+    sm_meta = item.get("study_material_meta")
+    if isinstance(sm_meta, dict) and sm_meta.get("whitelist_snapshot"):
+        try:
+            return ConceptWhitelist.model_validate(sm_meta["whitelist_snapshot"])
+        except Exception:
+            return None
+    return None
 
 
 @st.fragment
@@ -136,13 +153,19 @@ def _render_mode_b_solve_fragment(
         j = item.get("judgment")
         crop_b = item.get("crop_png_bytes")
         rw = item.get("rewritten")
+        sm_meta = item.get("study_material_meta") if isinstance(item.get("study_material_meta"), dict) else None
+        eff_whitelist = _resolve_effective_whitelist(whitelist, item)
         truth_ans = rw.preserved_answer if rw else q.answer
         concept_ref_str = item.get("concept_reference") or (
             resolve_question_concept_reference(
-                q, j, whitelist, fallback_source_label=st.session_state.get("concept_source_label", "")
+                q, j, eff_whitelist, fallback_source_label=st.session_state.get("concept_source_label", "")
             )
             if j is not None
-            else ""
+            else (
+                f"📝 참고 학습지: {sm_meta.get('material_title') or q.exam_name} ({q.unit_name})"
+                if sm_meta
+                else ""
+            )
         )
 
         with st.container(border=True):
@@ -208,6 +231,10 @@ def _render_mode_b_solve_fragment(
                         else f"출처: {q.exam_name} [{kor_gid}번]"
                     )
                     st.caption(kor_src_caption)
+                elif sm_meta:
+                    st.caption(
+                        f"출처 학습지: {q.exam_name} · 핵심 원리: {', '.join(q.core_principles)}"
+                    )
                 else:
                     st.caption(
                         f"출처: {q.exam_name} {q.q_num}번 · 본질 원리: {', '.join(q.core_principles)}"
@@ -218,6 +245,12 @@ def _render_mode_b_solve_fragment(
                         badge_txt = f"✨ 수능형 변형 · {_html.escape(eng_target_type)}"
                     elif is_kor_item:
                         badge_txt = f"✨ 수능형 변형 · {_html.escape(kor_target_type)}"
+                    elif sm_meta:
+                        badge_txt = (
+                            "✨ 학습지 쌍둥이 변형"
+                            if sm_meta.get("seed_kind") == "twin"
+                            else "✨ 학습지 개념 출제"
+                        )
                     else:
                         badge_txt = "✨ 개념서 기준 개조 문항"
                     st.markdown(
@@ -237,7 +270,8 @@ def _render_mode_b_solve_fragment(
                 if not is_eng_item and not is_kor_item:
                     vis_term_note = (getattr(rw, "visual_term_note", "") or "").strip()
                     needs_visual_display = bool(crop_b) and (
-                        has_visual_reference(rw.rewritten_stem)
+                        bool(sm_meta and sm_meta.get("keep_original_figure"))
+                        or has_visual_reference(rw.rewritten_stem)
                         or has_visual_reference(" ".join(rw.rewritten_choices or []))
                         or has_visual_reference(getattr(q, "question_text", ""))
                         or bool(vis_term_note)
@@ -397,8 +431,8 @@ def _render_mode_b_solve_fragment(
                                 except Exception as exc:
                                     refund_daily_free_ai_quota(ctx.storage, uname_quiz)
                                     st.error(f"국어 AI 해설 생성 실패: {exc}")
-                    elif whitelist is None:
-                        st.error("개념서 화이트리스트가 필요합니다.")
+                    elif eff_whitelist is None:
+                        st.error("개념서 또는 학습지 화이트리스트가 필요합니다.")
                     else:
                         ok_free, free_msg = consume_daily_free_ai_quota(
                             ctx.storage, uname_quiz, "AI 자동 해설"
@@ -406,20 +440,24 @@ def _render_mode_b_solve_fragment(
                         if not ok_free:
                             st.error(free_msg)
                         else:
-                            with st.spinner("개념서 범위 내 용어만 사용하여 맞춤 해설 작성 중..."):
+                            with st.spinner("학습 범위 내 용어만 사용하여 맞춤 해설 작성 중..."):
                                 try:
                                     from src.gemini import generate_pdf_grounded_explanation
 
+                                    ctx_slice = (
+                                        st.session_state.get("concept_sliced_text", "")
+                                        or (sm_meta.get("material_excerpt", "") if sm_meta else "")
+                                    )
                                     with _usage_scope(ctx):
                                         exp_md = generate_pdf_grounded_explanation(
                                             api_key=active_gemini_key,
                                             model_name=selected_model,
                                             question=q,
                                             crop_png_bytes=crop_b,
-                                            whitelist=whitelist,
+                                            whitelist=eff_whitelist,
                                             user_answer=st.session_state["user_answers"].get(q.id, ""),
                                             rewritten=rw,
-                                            sliced_text=st.session_state.get("concept_sliced_text", ""),
+                                            sliced_text=ctx_slice,
                                             concept_reference=concept_ref_str,
                                         )
                                     st.session_state["ai_explanations"][q.id] = exp_md
@@ -431,8 +469,8 @@ def _render_mode_b_solve_fragment(
                 if st.button(f"🔄 이 문제 다시 변환 ({regen_cost}C)", key=f"re_rw_btn_{q.id}", width="stretch"):
                     if not active_gemini_key:
                         st.error(f"사용 가능한 Gemini API 키({active_key_label})가 설정되지 않았습니다.")
-                    elif not is_eng_item and not is_kor_item and whitelist is None:
-                        st.error("개념서 화이트리스트가 필요합니다.")
+                    elif not is_eng_item and not is_kor_item and eff_whitelist is None:
+                        st.error("개념서 또는 학습지 화이트리스트가 필요합니다.")
                     else:
                         ok_regen_res, regen_reservation = try_reserve_credits(
                             ctx,
@@ -515,6 +553,50 @@ def _render_mode_b_solve_fragment(
                                         st.session_state["generated_exam_pdf_sig"] = ""
                                         actual_regen_c = regen_cost
                                         regen_succeeded = True
+                                elif sm_meta:
+                                    with st.spinner("학습지 허용 용어 및 Blind Solver 검증으로 이 문항을 새로 출제 중..."):
+                                        from src.gemini import regenerate_study_material_variant_question
+
+                                        seed_q_obj = (
+                                            StudyMaterialEmbeddedQuestion.model_validate(sm_meta["seed_question"])
+                                            if sm_meta.get("seed_question")
+                                            else None
+                                        )
+                                        seed_u_obj = (
+                                            ConceptUnit.model_validate(sm_meta["seed_unit"])
+                                            if sm_meta.get("seed_unit")
+                                            else None
+                                        )
+                                        with _usage_scope(ctx):
+                                            new_rw = regenerate_study_material_variant_question(
+                                                api_key=active_gemini_key,
+                                                model_name=EXAM_TAGGING_MODEL,
+                                                material_title=str(sm_meta.get("material_title") or q.exam_name),
+                                                subject_category=q.subject_category,
+                                                curriculum_subject=q.curriculum_subject,
+                                                whitelist=eff_whitelist,
+                                                raw_excerpt=str(sm_meta.get("material_excerpt") or ""),
+                                                seed_question=seed_q_obj,
+                                                seed_unit=seed_u_obj,
+                                                crop_png_bytes=crop_b,
+                                                keep_original_figure=bool(sm_meta.get("keep_original_figure", True)),
+                                                previous_attempt=rw,
+                                            )
+                                        st.session_state["matched_items"][seq_num - 1]["rewritten"] = new_rw
+                                        st.session_state["matched_items"][seq_num - 1]["question"] = q.model_copy(
+                                            update={
+                                                "answer": new_rw.preserved_answer,
+                                                "official_explanation": new_rw.pdf_grounded_explanation,
+                                                "question_text": new_rw.rewritten_stem,
+                                                "choices": list(new_rw.rewritten_choices),
+                                            }
+                                        )
+                                        st.session_state["ai_explanations"].pop(q.id, None)
+                                        st.session_state["ai_chats"].pop(q.id, None)
+                                        st.session_state["generated_exam_pdf"] = None
+                                        st.session_state["generated_exam_pdf_sig"] = ""
+                                        actual_regen_c = regen_cost
+                                        regen_succeeded = True
                                 else:
                                     with st.spinner("이전 변환의 미흡 용어를 보완해 이 문항만 다시 변환 중..."):
                                         target_oos = list(
@@ -531,7 +613,7 @@ def _render_mode_b_solve_fragment(
                                                 model_name=math_rw_model,
                                                 question=q,
                                                 crop_png_bytes=crop_b,
-                                                whitelist=whitelist,
+                                                whitelist=eff_whitelist,
                                                 out_of_scope_terms=target_oos,
                                                 sliced_text=st.session_state.get("concept_sliced_text", ""),
                                                 previous_attempt=rw,
@@ -602,7 +684,7 @@ def _render_mode_b_solve_fragment(
                         send_chat = st.form_submit_button("질문 보내기")
 
                     if send_chat and followup_q.strip():
-                        if not active_gemini_key or (not is_eng_item and not is_kor_item and whitelist is None):
+                        if not active_gemini_key or (not is_eng_item and not is_kor_item and eff_whitelist is None):
                             st.error(f"사용 가능한 Gemini API 키({active_key_label})가 필요합니다.")
                         else:
                             ok_chat, chat_msg = consume_daily_free_ai_quota(
@@ -641,16 +723,20 @@ def _render_mode_b_solve_fragment(
                                             else:
                                                 from src.gemini import chat_followup_with_pdf
 
+                                                ctx_slice_chat = (
+                                                    st.session_state.get("concept_sliced_text", "")
+                                                    or (sm_meta.get("material_excerpt", "") if sm_meta else "")
+                                                )
                                                 reply = chat_followup_with_pdf(
                                                     api_key=active_gemini_key,
                                                     model_name=selected_model,
                                                     question=q,
                                                     crop_png_bytes=crop_b,
-                                                    whitelist=whitelist,
+                                                    whitelist=eff_whitelist,
                                                     chat_history=q_chat_history[-10:-1],
                                                     user_question=followup_q.strip(),
                                                     rewritten=rw,
-                                                    sliced_text=st.session_state.get("concept_sliced_text", ""),
+                                                    sliced_text=ctx_slice_chat,
                                                 )
                                         q_chat_history.append({"role": "assistant", "content": reply})
                                         st.session_state["ai_chats"][q.id] = q_chat_history

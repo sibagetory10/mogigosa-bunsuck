@@ -381,9 +381,10 @@ def _render_korean_analysis_submode(ctx: AppContext) -> None:
         "💡 선택한 국어 지문의 **핵심 주제 · 논리 전개 흐름 · 문단/연별 요약 · 이해용 시각 도식 · 출제 포인트**가 담긴 정밀 분석지 PDF를 생성합니다."
     )
 
-    an_tab_db, an_tab_direct = st.tabs(
+    an_tab_db, an_tab_sm, an_tab_direct = st.tabs(
         [
             "📂 기출 DB 국어 지문에서 선택 (회차·영역별 검색)",
+            "📝 공용 학습지·수업자료 국어 지문 선택 (Pro · ADMIN)",
             "✍️ 새 국어 지문 직접 붙여넣기",
         ]
     )
@@ -483,6 +484,89 @@ def _render_korean_analysis_submode(ctx: AppContext) -> None:
                             include_passage=include_kor_db_passage,
                             force_regenerate=force_regen_db,
                         )
+
+    with an_tab_sm:
+        from src.ui.tab2_korean import _classify_kor_sec, _render_korean_study_material_selector
+
+        has_kor_sm_an, kor_sm_an_checked, kor_rel_an_checked = _render_korean_study_material_selector(
+            ctx, key_prefix="tab2_kor_sm_an"
+        )
+        if has_kor_sm_an:
+            with st.form("tab2_kor_sm_analysis_form", border=True):
+                sm_o1, sm_o2, sm_o3 = st.columns(3)
+                with sm_o1:
+                    include_kor_sm_diagrams = st.checkbox(
+                        "🎨 지문 이해용 시각 도식 그림 포함",
+                        value=True,
+                        key="tab2_kor_an_sm_include_diagrams",
+                    )
+                with sm_o2:
+                    include_kor_sm_passage = st.checkbox(
+                        "📄 원문 지문 전체 포함",
+                        value=False,
+                        key="tab2_kor_an_sm_include_passage",
+                    )
+                with sm_o3:
+                    force_regen_sm_kor = st.checkbox(
+                        "🔄 기존 캐시 무시하고 새로 분석지 생성",
+                        value=False,
+                        key="tab2_kor_an_sm_force_regen",
+                    )
+                tot_kor_an = len(kor_sm_an_checked) + len(kor_rel_an_checked)
+                st.caption(
+                    f"선택된 세트: 학습지 **{len(kor_sm_an_checked)}개** + 연관 기출 **{len(kor_rel_an_checked)}개** = 총 **{tot_kor_an}세트**"
+                )
+                run_kor_sm_an_btn = st.form_submit_button(
+                    f"📑 선택한 학습지·연관기출 국어 분석지 PDF 생성 (세트당 {CREDIT_COST_KOREAN_ANALYSIS}C)",
+                    type="primary",
+                    width="stretch",
+                )
+
+            if run_kor_sm_an_btn:
+                if tot_kor_an == 0:
+                    st.error("분석지를 생성할 학습지 지문 또는 연관 기출 세트를 최소 1개 이상 선택해 주세요.")
+                else:
+                    sm_kor_an_items: list[dict[str, Any]] = []
+                    for m, ps in kor_sm_an_checked:
+                        src_name = f"{m.material_title} ({m.school_or_source})" if m.school_or_source else m.material_title
+                        sec_val = _classify_kor_sec(ps.sub_section or m.subject)
+                        sub_val = (ps.subgenre or "").strip()
+                        curr_lbl = f"{sec_val}({sub_val})" if sub_val else sec_val
+                        title_full = f"{src_name} - {ps.title_or_label}"
+                        sm_kor_an_items.append(
+                            {
+                                "exam_name": title_full,
+                                "group_id": "",
+                                "q_label": title_full,
+                                "curr_subj": curr_lbl,
+                                "kor_sec": sec_val,
+                                "kor_sub": sub_val,
+                                "passage_topic": ps.passage_topic,
+                                "passage_text": ps.passage_text,
+                                "is_direct_input": True,
+                            }
+                        )
+                    for s_entry in kor_rel_an_checked:
+                        sm_kor_an_items.append(
+                            {
+                                "exam_name": s_entry["exam_name"],
+                                "group_id": s_entry["group_id"],
+                                "q_label": f"{s_entry['exam_name']} [{s_entry['group_id']}번]",
+                                "curr_subj": s_entry["curr_subj"],
+                                "kor_sec": s_entry["kor_sec"],
+                                "kor_sub": s_entry["kor_sub"],
+                                "passage_topic": s_entry.get("passage_topic", ""),
+                                "passage_text": s_entry["passage_text"],
+                                "is_direct_input": False,
+                            }
+                        )
+                    _execute_korean_analysis_jobs(
+                        ctx,
+                        items=sm_kor_an_items,
+                        include_diagrams=include_kor_sm_diagrams,
+                        include_passage=include_kor_sm_passage,
+                        force_regenerate=force_regen_sm_kor,
+                    )
 
     with an_tab_direct:
         with st.form("tab2_kor_direct_analysis_form", border=True):

@@ -19,6 +19,7 @@ from src.storage.english_pool_store import EnglishPoolStoreMixin
 from src.storage.exam_store import ExamStoreMixin
 from src.storage.korean_pool_store import KoreanPoolStoreMixin
 from src.storage.payment_store import PaymentStoreMixin
+from src.storage.study_material_store import StudyMaterialStoreMixin
 from src.storage.user_exams_store import UserExamsStoreMixin
 from src.storage.vocab_store import VocabStoreMixin
 
@@ -31,6 +32,7 @@ class StorageManager(
     KoreanPoolStoreMixin,
     AnalysisPoolStoreMixin,
     VocabStoreMixin,
+    StudyMaterialStoreMixin,
     StorageBase,
 ):
     """오라클 서버 로컬 영구 디스크(./exam_db, ./concept_db) 전용 저장소 관리자."""

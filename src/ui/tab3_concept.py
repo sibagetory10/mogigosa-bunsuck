@@ -23,6 +23,7 @@ from src.ui.common import (
     _ensure_token_quota,
     _usage_scope,
     create_lazy_expander,
+    create_lazy_tabs,
     is_container_open,
     sanitize_id_part,
 )
@@ -648,4 +649,18 @@ render_concept_book_builder_section = _render_concept_book_builder_section
 
 def render_tab3(ctx: AppContext) -> None:
     render_ncic_curriculum_manager(key_prefix="tab3", ctx=ctx)
-    render_concept_book_builder_section(ctx, key_prefix="tab3")
+    tab3_concepts, tab3_study_mats = create_lazy_tabs(
+        [
+            "📚 개념서·교과서 공용 DB",
+            "📝 학습지·수업자료 공용 DB (전 과목)",
+        ],
+        key="tab3_sub_tabs",
+    )
+    with tab3_concepts:
+        if is_container_open(tab3_concepts):
+            render_concept_book_builder_section(ctx, key_prefix="tab3")
+    with tab3_study_mats:
+        if is_container_open(tab3_study_mats):
+            from src.ui.tab3_study_material import render_study_material_builder_section
+
+            render_study_material_builder_section(ctx, key_prefix="tab3_sm")

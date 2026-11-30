@@ -446,9 +446,10 @@ def _render_english_analysis_submode(ctx: AppContext) -> None:
         "💡 선택한 영어 지문의 **핵심 주제 · 논리 전개 흐름 · 이해용 시각 도식 · 문장별 원문/해설지 해석(100% 원문·해설지 PDF 복붙)** 분석지 PDF를 생성합니다."
     )
 
-    an_tab_db, an_tab_direct = st.tabs(
+    an_tab_db, an_tab_sm, an_tab_direct = st.tabs(
         [
             "📂 기출 DB 영어 지문에서 선택 (회차·원래 유형별 검색)",
+            "📝 공용 학습지·수업자료 영어 지문 선택 (Pro · ADMIN)",
             "✍️ 새 영어 지문 직접 붙여넣기",
         ]
     )
@@ -543,6 +544,85 @@ def _render_english_analysis_submode(ctx: AppContext) -> None:
                             include_diagrams=include_eng_db_diagrams,
                             force_regenerate=force_regen_db,
                         )
+
+    with an_tab_sm:
+        from src.ui.tab2_english import _render_english_study_material_selector
+
+        has_sm_an, sm_an_checked, rel_an_checked = _render_english_study_material_selector(
+            ctx, key_prefix="tab2_eng_sm_an"
+        )
+        if has_sm_an:
+            with st.form("tab2_eng_sm_analysis_form", border=True):
+                sm_opt1, sm_opt2 = st.columns([1.0, 1.3])
+                with sm_opt1:
+                    include_eng_sm_diagrams = st.checkbox(
+                        "🎨 지문 이해용 시각 도식 그림 포함",
+                        value=True,
+                        key="tab2_eng_an_sm_include_diagrams",
+                    )
+                with sm_opt2:
+                    force_regen_sm = st.checkbox(
+                        "🔄 기존 캐시 무시하고 새로 분석지 생성",
+                        value=False,
+                        key="tab2_eng_an_sm_force_regen",
+                    )
+                tot_an_sel = len(sm_an_checked) + len(rel_an_checked)
+                st.caption(
+                    f"선택된 지문: 학습지 **{len(sm_an_checked)}개** + 연관 기출 **{len(rel_an_checked)}개** = 총 **{tot_an_sel}개**"
+                )
+                run_eng_sm_an_btn = st.form_submit_button(
+                    f"📑 선택한 학습지·연관기출 영어 분석지 PDF 생성 (지문당 {CREDIT_COST_ENGLISH_ANALYSIS}C)",
+                    type="primary",
+                    width="stretch",
+                )
+
+            if run_eng_sm_an_btn:
+                if tot_an_sel == 0:
+                    st.error("분석지를 생성할 학습지 지문 또는 연관 기출 지문을 최소 1개 이상 선택해 주세요.")
+                else:
+                    sm_an_items: list[dict[str, Any]] = []
+                    for m, ps in sm_an_checked:
+                        src_name = f"{m.material_title} ({m.school_or_source})" if m.school_or_source else m.material_title
+                        sm_an_items.append(
+                            {
+                                "exam_name": src_name,
+                                "q_label": f"{src_name} - {ps.title_or_label}",
+                                "orig_type": "학습지 지문",
+                                "passage_topic": ps.passage_topic,
+                                "passage_text": ps.passage_text,
+                                "direct_korean_translation": ps.korean_translation,
+                            }
+                        )
+                    for rel in rel_an_checked:
+                        rec_p: QuestionRecord = rel["record"]
+                        q_lbl = str(rel["q_label"])
+                        sm_an_items.append(
+                            {
+                                "exam_name": rec_p.exam_name,
+                                "q_label": q_lbl,
+                                "q_num": int(rec_p.q_num),
+                                "passage_group_id": normalize_english_group_id(rec_p.q_num),
+                                "orig_type": (getattr(rec_p, "english_question_type", "") or rec_p.unit_name).strip(),
+                                "passage_topic": (getattr(rec_p, "passage_topic", "") or "").strip(),
+                                "passage_text": rec_p.passage_text,
+                                "question_text": (getattr(rec_p, "question_text", "") or "").strip(),
+                                "answer": (getattr(rec_p, "answer", "") or "").strip(),
+                                "choices": list(getattr(rec_p, "choices", None) or []),
+                                "explanation": (
+                                    getattr(rec_p, "official_explanation", "")
+                                    or getattr(rec_p, "explanation", "")
+                                    or ""
+                                ).strip(),
+                                "source_pdf": (getattr(rec_p, "source_pdf", "") or "").strip(),
+                                "answer_pdf": (getattr(rec_p, "answer_pdf", "") or "").strip(),
+                            }
+                        )
+                    _execute_english_analysis_jobs(
+                        ctx,
+                        items=sm_an_items,
+                        include_diagrams=include_eng_sm_diagrams,
+                        force_regenerate=force_regen_sm,
+                    )
 
     with an_tab_direct:
         with st.form("tab2_eng_direct_analysis_form", border=True):

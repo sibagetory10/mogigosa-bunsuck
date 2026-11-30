@@ -12,6 +12,7 @@ import streamlit as st
 from src.auth import (
     CREDIT_COST_ENGLISH_VARIANT,
     TIER_LABELS,
+    can_access_shared_concept_db,
     can_use_premium_features,
     consume_extraction_quota,
     get_max_batch_questions,
@@ -23,6 +24,9 @@ from src.models import (
     ENGLISH_TRANSFORM_TYPES,
     QuestionRecord,
     RewrittenQuestion,
+    StudyMaterialPassageItem,
+    StudyMaterialRecord,
+    find_related_exam_passages_for_material,
     normalize_english_group_id,
 )
 from src.ui.common import (
@@ -31,6 +35,7 @@ from src.ui.common import (
     _record_english_seen_for_user,
     _usage_scope,
     format_credit_balance_inline,
+    sanitize_id_part,
     settle_credits,
     try_reserve_credits,
 )
@@ -386,15 +391,128 @@ def _render_english_passage_preview_expander(filtered_passages: list[tuple[Quest
             )
 
 
+def _render_english_study_material_selector(
+    ctx: AppContext,
+    key_prefix: str,
+) -> tuple[bool, list[tuple[StudyMaterialRecord, StudyMaterialPassageItem]], list[dict[str, Any]]]:
+    """공용 영어 학습지 지문 복수 선택 및 유사 모의고사 기출 지문 추천 UI를 렌더링한다."""
+    if not can_access_shared_concept_db(ctx.current_user):
+        st.warning(
+            "🔒 **공용 학습지·수업자료 DB 열람은 PRO · ULTRA · ADMIN 등급 전용입니다.**\n\n"
+            "우측 **[✍️ 새 영어 지문 직접 붙여넣기]** 또는 **[📂 기출 DB 영어 지문에서 선택]** 탭을 이용해 주세요."
+        )
+        return False, [], []
+
+    eng_mats = ctx.storage.load_study_materials(subject_category="영어")
+    if not eng_mats:
+        st.info(
+            "아직 공용 DB에 등록된 영어 학습자료가 없습니다. "
+            "**[📚 탭 3 → 📝 학습지·수업자료 공용 DB]**에서 영어 프린트/외부지문 PDF 또는 이미지를 먼저 등록해 주세요."
+        )
+        return False, [], []
+
+    handoff_id = str(st.session_state.pop("tab2_eng_handoff_mat_id", "") or "")
+    if handoff_id:
+        for hm in eng_mats:
+            if hm.id == handoff_id:
+                for ps in hm.passages:
+                    st.session_state[f"{key_prefix}_sm_p_chk_{hm.id}_{ps.passage_index}"] = True
+                st.info(f"📌 탭 3에서 담은 영어 학습지 **`{hm.material_title}`** 지문이 미리 선택되었습니다.")
+
+    f1, f2 = st.columns([1.0, 1.5])
+    avail_schools = sorted({m.school_or_source for m in eng_mats if m.school_or_source})
+    with f1:
+        sel_school = st.selectbox(
+            "학교·출처 필터",
+            options=["전체", *avail_schools],
+            key=f"{key_prefix}_sm_school",
+        )
+    with f2:
+        kw_in = st.text_input(
+            "학습지명·주제·본문 키워드 검색",
+            placeholder="예: 세화고, 부교재, artificial intelligence...",
+            key=f"{key_prefix}_sm_kw",
+        )
+
+    kw_low = (kw_in or "").strip().lower()
+    passage_rows: list[tuple[StudyMaterialRecord, StudyMaterialPassageItem]] = []
+    for m in eng_mats:
+        if sel_school != "전체" and m.school_or_source != sel_school:
+            continue
+        for ps in m.passages:
+            if kw_low:
+                blob = " ".join(
+                    [
+                        m.material_title,
+                        m.school_or_source,
+                        m.exam_scope_tag,
+                        ps.title_or_label,
+                        ps.passage_topic,
+                        " ".join(ps.key_vocabulary),
+                        ps.passage_text,
+                    ]
+                ).lower()
+                if kw_low not in blob:
+                    continue
+            passage_rows.append((m, ps))
+
+    if not passage_rows:
+        st.warning("조건에 맞는 영어 학습지 지문이 없습니다.")
+        return True, [], []
+
+    st.markdown(f"**✅ 변형/분석할 학습지 영어 지문 선택 (총 {len(passage_rows)}개 지문):**")
+    checked_passages: list[tuple[StudyMaterialRecord, StudyMaterialPassageItem]] = []
+    for m, ps in passage_rows:
+        school_badge = f" · 🏫 {m.school_or_source}" if m.school_or_source else ""
+        kor_badge = " · 🇰🇷 해석포함" if ps.korean_translation.strip() else ""
+        p_prev = re.sub(r"\s+", " ", (ps.passage_text or "").strip())[:105]
+        lbl = (
+            f"[{m.material_title}{school_badge} · {ps.title_or_label}]{kor_badge}"
+            + (f" · 주제: {ps.passage_topic}" if ps.passage_topic else "")
+            + f" — \"{p_prev}...\""
+        )
+        if st.checkbox(lbl, key=f"{key_prefix}_sm_p_chk_{m.id}_{ps.passage_index}"):
+            checked_passages.append((m, ps))
+
+    seed_passages = [ps for _, ps in checked_passages] or [ps for _, ps in passage_rows[:5]]
+    related_items = find_related_exam_passages_for_material(
+        ctx.storage.load_db_readonly(),
+        seed_passages,
+        subject_category="영어",
+        top_k=12,
+    )
+    checked_related: list[dict[str, Any]] = []
+    if related_items:
+        with st.expander(
+            f"🔎 이 학습지와 주제·핵심 어휘가 유사한 모의고사 기출 지문 추천 ({len(related_items)}건)",
+            expanded=bool(checked_passages),
+        ):
+            st.caption("체크한 관련 기출 지문도 아래 실행 시 학습지 지문과 함께 출제/분석됩니다.")
+            for r_idx, rel in enumerate(related_items):
+                rec_r: QuestionRecord = rel["record"]
+                q_lbl = str(rel["q_label"])
+                kws = ", ".join(rel.get("matched_keywords") or [])
+                p_prev = re.sub(r"\s+", " ", (rec_r.passage_text or "").strip())[:95]
+                r_lbl = (
+                    f"[{q_lbl}] 연관 키워드: `{kws or '-'}` · "
+                    f"{getattr(rec_r, 'passage_topic', '') or getattr(rec_r, 'english_question_type', '')} — \"{p_prev}...\""
+                )
+                if st.checkbox(r_lbl, value=False, key=f"{key_prefix}_sm_rel_chk_{rec_r.id}_{r_idx}"):
+                    checked_related.append(rel)
+
+    return True, checked_passages, checked_related
+
+
 def _render_english_transform_submode(ctx: AppContext) -> None:
     """영어 서브모드 1: 수능 독해 11개 유형 변형문제 생성 UI."""
     rewrite_model, use_precision_mode = _resolve_tab2_english_rewrite_model(key_suffix="eng")
     user_max_jobs = get_max_batch_questions(ctx.current_user)
     max_limit_badge = f"1회 최대 **{user_max_jobs}문항**" if user_max_jobs is not None else "1회 문항 수 **제한 없음**"
 
-    eng_tab_db, eng_tab_direct = st.tabs(
+    eng_tab_db, eng_tab_sm, eng_tab_direct = st.tabs(
         [
             "📂 기출 DB 영어 지문에서 선택 (회차·원래 유형별 검색)",
+            "📝 공용 학습지·수업자료 영어 지문 선택 (Pro · ADMIN)",
             "✍️ 새 영어 지문 직접 붙여넣기",
         ]
     )
@@ -566,6 +684,122 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                                 source_summary_label=summary_lbl,
                                 use_precision_mode=use_precision_mode,
                             )
+
+    with eng_tab_sm:
+        has_sm, sm_checked, rel_checked = _render_english_study_material_selector(
+            ctx, key_prefix="tab2_eng_sm_tr"
+        )
+        if has_sm:
+            with st.form("tab2_eng_sm_transform_form", border=True):
+                sm_types = st.multiselect(
+                    "🎯 적용할 목표 수능 독해 유형 (복수 선택 가능)",
+                    options=list(ENGLISH_TRANSFORM_TYPES),
+                    default=["빈칸 추론"],
+                    key="tab2_eng_sm_types",
+                )
+                sm_c1, sm_c2, sm_c3 = st.columns(3)
+                with sm_c1:
+                    sm_diff = st.selectbox(
+                        "변형 목표 난이도",
+                        options=["고3 평가원·수능 수준", "고1·고2 학평 수준"],
+                        index=0,
+                        key="tab2_eng_sm_diff",
+                    )
+                with sm_c2:
+                    sm_blank = st.selectbox(
+                        "빈칸 추론 선택 시 빈칸 단위",
+                        options=["구 (3~6단어)", "단어 (1~2단어)", "절 (주어+동사 포함)"],
+                        index=0,
+                        key="tab2_eng_sm_blank",
+                    )
+                with sm_c3:
+                    sm_vocab = st.selectbox(
+                        "문맥상 어휘 선택 시 출제 형식",
+                        options=["밑줄형 (①~⑤)", "선택형 ((A)(B)(C) 네모)"],
+                        index=0,
+                        key="tab2_eng_sm_vocab",
+                    )
+                tot_sel_passages = len(sm_checked) + len(rel_checked)
+                st.caption(
+                    f"선택된 지문: 학습지 **{len(sm_checked)}개** + 연관 기출 **{len(rel_checked)}개** = 총 **{tot_sel_passages}개**"
+                )
+                run_eng_sm_btn = st.form_submit_button(
+                    f"🚀 선택한 학습지·연관기출 영어 변형문제 생성 (문항당 {CREDIT_COST_ENGLISH_VARIANT}C)",
+                    type="primary",
+                    width="stretch",
+                )
+
+            if run_eng_sm_btn:
+                if tot_sel_passages == 0:
+                    st.error("변형할 학습지 지문 또는 연관 기출 지문을 최소 1개 이상 선택해 주세요.")
+                elif not sm_types:
+                    st.error("적용할 목표 수능 독해 유형을 최소 1개 이상 선택해 주세요.")
+                else:
+                    sm_jobs: list[dict[str, Any]] = []
+                    now_iso = datetime.now().isoformat(timespec="seconds")
+                    for m, ps in sm_checked:
+                        src_name = f"{m.material_title} ({m.school_or_source})" if m.school_or_source else m.material_title
+                        vq = QuestionRecord(
+                            id=f"sm_eng_{sanitize_id_part(m.id)}_{ps.passage_index}",
+                            exam_name=src_name,
+                            q_num=ps.passage_index,
+                            subject_category="영어",
+                            curriculum_subject="영어",
+                            unit_name=ps.title_or_label,
+                            min_grade=1,
+                            core_principles=["영어 독해 변형"],
+                            required_terms=[],
+                            is_single_concept=True,
+                            answer="1",
+                            official_explanation="",
+                            question_text=ps.passage_text,
+                            english_section="독해",
+                            english_question_type="학습지 지문",
+                            passage_text=ps.passage_text,
+                            passage_topic=ps.passage_topic,
+                            key_vocabulary=list(ps.key_vocabulary),
+                            created_at=m.created_at or now_iso,
+                        )
+                        for t_t in sm_types:
+                            sm_jobs.append(
+                                {
+                                    "base_question": vq,
+                                    "passage_text": ps.passage_text,
+                                    "target_type": t_t,
+                                    "difficulty": sm_diff,
+                                    "blank_unit": sm_blank,
+                                    "vocab_style": sm_vocab,
+                                    "source_label": f"출처: {src_name} ({ps.title_or_label})",
+                                }
+                            )
+                    for rel in rel_checked:
+                        rec_r: QuestionRecord = rel["record"]
+                        q_lbl = str(rel["q_label"])
+                        for t_t in sm_types:
+                            sm_jobs.append(
+                                {
+                                    "base_question": rec_r,
+                                    "passage_text": rec_r.passage_text,
+                                    "target_type": t_t,
+                                    "difficulty": sm_diff,
+                                    "blank_unit": sm_blank,
+                                    "vocab_style": sm_vocab,
+                                    "source_label": f"출처: {q_lbl}",
+                                }
+                            )
+                    if user_max_jobs is not None and len(sm_jobs) > user_max_jobs:
+                        st.warning(
+                            f"⚠️ 현재 등급은 1회 실행당 최대 {user_max_jobs}문항까지만 생성됩니다. "
+                            f"(요청 {len(sm_jobs)}건 중 앞의 {user_max_jobs}문항만 실행)"
+                        )
+                        sm_jobs = sm_jobs[:user_max_jobs]
+                    _execute_english_transform_jobs(
+                        ctx,
+                        jobs=sm_jobs,
+                        rewrite_model=rewrite_model,
+                        source_summary_label=f"영어 학습지·연관기출 변형 ({len(sm_jobs)}문항)",
+                        use_precision_mode=use_precision_mode,
+                    )
 
     with eng_tab_direct:
         with st.form("tab2_eng_direct_transform_form", border=True):

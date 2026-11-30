@@ -60,6 +60,18 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "build_whitelist_from_concept_units",
         "resolve_question_concept_reference",
     ),
+    "src.models.study_material": (
+        "MaterialSourceKind",
+        "StudyMaterialBlindVerdict",
+        "StudyMaterialEmbeddedQuestion",
+        "StudyMaterialExtractionOutput",
+        "StudyMaterialHeaderMetadata",
+        "StudyMaterialPassageItem",
+        "StudyMaterialRecord",
+        "StudyMaterialVariantDraft",
+        "build_whitelist_from_study_materials",
+        "find_related_exam_passages_for_material",
+    ),
     "src.models.korean": (
         "BatchKoreanExamExtractionOutput",
         "KoreanBlindQuestionVerdict",

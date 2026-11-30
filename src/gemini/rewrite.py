@@ -188,10 +188,15 @@ def generate_pdf_grounded_explanation(
             f"\n[PDF 맞춤 개조 문항]\n{rewritten.rewritten_stem}\n{choices_str}\n"
         )
 
+    effective_answer = (
+        rewritten.preserved_answer
+        if (rewritten is not None and getattr(rewritten, "preserved_answer", ""))
+        else question.answer
+    )
     ref_line = f"[참고 개념서 단원 및 페이지] {concept_reference}\n" if concept_reference else ""
     prompt = (
         f"[문항 정보] {question.exam_name} {question.q_num}번 ({question.curriculum_subject})\n"
-        f"[정답] {question.answer}\n"
+        f"[정답] {effective_answer}\n"
         f"[학생이 입력한 답] {user_answer or '(미입력)'}\n"
         f"{ref_line}"
         f"{rewritten_block}\n"
@@ -257,8 +262,13 @@ def chat_followup_with_pdf(
         for m in chat_history[-8:]
     )
 
+    effective_answer = (
+        rewritten.preserved_answer
+        if (rewritten is not None and getattr(rewritten, "preserved_answer", ""))
+        else question.answer
+    )
     prompt = (
-        f"[문항] {question.exam_name} {question.q_num}번 | 정답: {question.answer}\n"
+        f"[문항] {question.exam_name} {question.q_num}번 | 정답: {effective_answer}\n"
         f"{rewritten_block}\n"
         f"[허용 개념] {whitelist.pdf_concepts}\n"
         f"[허용 용어] {whitelist.pdf_vocabulary}\n"

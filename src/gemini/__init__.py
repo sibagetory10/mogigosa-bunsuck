@@ -186,6 +186,13 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     "src.gemini.dictionary": (
         "lookup_english_word_with_gemini",
     ),
+    "src.gemini.study_material": (
+        "extract_study_material_header_metadata",
+        "extract_study_material_structured",
+        "generate_study_material_variant_question",
+        "generate_study_material_variants_batch",
+        "regenerate_study_material_variant_question",
+    ),
 }
 
 _SYMBOL_TO_MODULE: dict[str, str] = {

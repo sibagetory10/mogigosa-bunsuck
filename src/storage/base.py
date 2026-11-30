@@ -105,6 +105,10 @@ class StorageBase:
 
         self.concept_root = Path(concept_root)
         self.concept_books_path = self.concept_root / "concept_books.json"
+        self.study_materials_dir = self.concept_root / "study_materials"
+        self.study_materials_path = self.study_materials_dir / "study_materials.json"
+        self.study_materials_items_dir = self.study_materials_dir / "items"
+        self.study_materials_crops_dir = self.study_materials_dir / "crops"
 
         self.local_root.mkdir(parents=True, exist_ok=True)
         self.pdfs_dir.mkdir(parents=True, exist_ok=True)
@@ -116,6 +120,9 @@ class StorageBase:
         self.saved_exams_pdfs_root.mkdir(parents=True, exist_ok=True)
         self.user_vocab_root.mkdir(parents=True, exist_ok=True)
         self.concept_root.mkdir(parents=True, exist_ok=True)
+        self.study_materials_dir.mkdir(parents=True, exist_ok=True)
+        self.study_materials_items_dir.mkdir(parents=True, exist_ok=True)
+        self.study_materials_crops_dir.mkdir(parents=True, exist_ok=True)
 
     def _local_exam_dir(self, subject_category: str, exam_name: str) -> Path:
         with self._lock:

@@ -13,19 +13,27 @@ import streamlit as st
 from src.auth import (
     CREDIT_COST_KOREAN_SET_TRANSFORM,
     TIER_LABELS,
+    can_access_shared_concept_db,
     can_use_premium_features,
     consume_extraction_quota,
     get_max_batch_questions,
     resolve_active_gemini_api_key,
 )
 from src.config import EXAM_TAGGING_MODEL, MODEL_LABELS
-from src.models import QuestionRecord, normalize_korean_group_id
+from src.models import (
+    QuestionRecord,
+    StudyMaterialPassageItem,
+    StudyMaterialRecord,
+    find_related_exam_passages_for_material,
+    normalize_korean_group_id,
+)
 from src.ui.common import (
     _auto_save_current_exam,
     _build_exam_sig,
     _record_korean_seen_for_user,
     _usage_scope,
     format_credit_balance_inline,
+    sanitize_id_part,
     settle_credits,
     try_reserve_credits,
 )
@@ -460,6 +468,134 @@ def _execute_korean_transform_jobs(
     )
 
 
+def _render_korean_study_material_selector(
+    ctx: AppContext,
+    key_prefix: str,
+) -> tuple[bool, list[tuple[StudyMaterialRecord, StudyMaterialPassageItem]], list[dict[str, Any]]]:
+    """공용 국어 학습지 지문·작품 복수 선택 및 동일 작품·유사 주제 모의고사 기출 세트 추천 UI를 렌더링한다."""
+    if not can_access_shared_concept_db(ctx.current_user):
+        st.warning(
+            "🔒 **공용 학습지·수업자료 DB 열람은 PRO · ULTRA · ADMIN 등급 전용입니다.**\n\n"
+            "우측 **[✍️ 새 국어 지문 직접 붙여넣기]** 또는 **[📂 기출 DB 국어 지문에서 선택]** 탭을 이용해 주세요."
+        )
+        return False, [], []
+
+    kor_mats = ctx.storage.load_study_materials(subject_category="국어")
+    if not kor_mats:
+        st.info(
+            "아직 공용 DB에 등록된 국어 학습자료가 없습니다. "
+            "**[📚 탭 3 → 📝 학습지·수업자료 공용 DB]**에서 국어 프린트/작품 유인물 PDF 또는 이미지를 먼저 등록해 주세요."
+        )
+        return False, [], []
+
+    handoff_id = str(st.session_state.pop("tab2_kor_handoff_mat_id", "") or "")
+    if handoff_id:
+        for hm in kor_mats:
+            if hm.id == handoff_id:
+                for ps in hm.passages:
+                    st.session_state[f"{key_prefix}_sm_p_chk_{hm.id}_{ps.passage_index}"] = True
+                st.info(f"📌 탭 3에서 담은 국어 학습지 **`{hm.material_title}`** 지문이 미리 선택되었습니다.")
+
+    f1, f2, f3 = st.columns([1.0, 1.0, 1.5])
+    avail_schools = sorted({m.school_or_source for m in kor_mats if m.school_or_source})
+    with f1:
+        sel_sec = st.selectbox(
+            "영역 필터",
+            options=["전체", *_KOR_SECTIONS],
+            key=f"{key_prefix}_sm_sec",
+        )
+    with f2:
+        sel_school = st.selectbox(
+            "학교·출처 필터",
+            options=["전체", *avail_schools],
+            key=f"{key_prefix}_sm_school",
+        )
+    with f3:
+        kw_in = st.text_input(
+            "작품명·자료명·본문 키워드 검색",
+            placeholder="예: 윤동주, 현대시, 세화고...",
+            key=f"{key_prefix}_sm_kw",
+        )
+
+    kw_low = (kw_in or "").strip().lower()
+    passage_rows: list[tuple[StudyMaterialRecord, StudyMaterialPassageItem]] = []
+    for m in kor_mats:
+        if sel_school != "전체" and m.school_or_source != sel_school:
+            continue
+        for ps in m.passages:
+            ps_sec = _classify_kor_sec(ps.sub_section or m.subject)
+            if sel_sec != "전체" and ps_sec != sel_sec:
+                continue
+            if kw_low:
+                blob = " ".join(
+                    [
+                        m.material_title,
+                        m.school_or_source,
+                        m.exam_scope_tag,
+                        ps.title_or_label,
+                        ps.passage_topic,
+                        ps.sub_section,
+                        ps.subgenre,
+                        " ".join(ps.key_vocabulary),
+                        ps.passage_text,
+                    ]
+                ).lower()
+                if kw_low not in blob:
+                    continue
+            passage_rows.append((m, ps))
+
+    if not passage_rows:
+        st.warning("조건에 맞는 국어 학습지 지문이 없습니다.")
+        return True, [], []
+
+    st.markdown(f"**✅ 변형/분석할 학습지 국어 지문·작품 선택 (총 {len(passage_rows)}개):**")
+    checked_passages: list[tuple[StudyMaterialRecord, StudyMaterialPassageItem]] = []
+    for m, ps in passage_rows:
+        school_badge = f" · 🏫 {m.school_or_source}" if m.school_or_source else ""
+        sec_badge = _classify_kor_sec(ps.sub_section or m.subject)
+        sub_badge = f"({ps.subgenre})" if ps.subgenre else ""
+        p_prev = re.sub(r"\s+", " ", (ps.passage_text or "").strip())[:105]
+        lbl = (
+            f"[{m.material_title}{school_badge} · {ps.title_or_label}] `{sec_badge}{sub_badge}`"
+            + (f" · 주제: {ps.passage_topic}" if ps.passage_topic else "")
+            + f" — \"{p_prev}...\""
+        )
+        if st.checkbox(lbl, key=f"{key_prefix}_sm_p_chk_{m.id}_{ps.passage_index}"):
+            checked_passages.append((m, ps))
+
+    seed_passages = [ps for _, ps in checked_passages] or [ps for _, ps in passage_rows[:5]]
+    related_items = find_related_exam_passages_for_material(
+        ctx.storage.load_db_readonly(),
+        seed_passages,
+        subject_category="국어",
+        top_k=10,
+    )
+    checked_related_sets: list[dict[str, Any]] = []
+    if related_items:
+        with st.expander(
+            f"🔎 이 학습지와 동일 작품·유사 주제 모의고사 기출 세트 추천 ({len(related_items)}건)",
+            expanded=bool(checked_passages),
+        ):
+            st.caption("체크한 관련 기출 세트도 아래 실행 시 학습지 지문과 함께 변형/분석됩니다.")
+            for r_idx, rel in enumerate(related_items):
+                s_entry = rel["set_entry"]
+                q_lbl = str(rel["q_label"])
+                kws = ", ".join(rel.get("matched_keywords") or [])
+                p_prev = re.sub(r"\s+", " ", (s_entry.get("passage_text") or "").strip())[:95]
+                r_lbl = (
+                    f"[{q_lbl}] {s_entry['curr_subj']} · 연관 키워드: `{kws or '-'}` · "
+                    f"주제: {s_entry.get('passage_topic') or '-'} — \"{p_prev}...\""
+                )
+                if st.checkbox(
+                    r_lbl,
+                    value=False,
+                    key=f"{key_prefix}_sm_rel_chk_{s_entry['exam_name']}_{s_entry['group_id']}_{r_idx}",
+                ):
+                    checked_related_sets.append(s_entry)
+
+    return True, checked_passages, checked_related_sets
+
+
 def _render_korean_transform_submode(ctx: AppContext) -> None:
     """국어 서브모드 1: 수능 국어 지문 세트 자유 유형 변형문제 생성 UI."""
     user_max_jobs = get_max_batch_questions(ctx.current_user)
@@ -469,9 +605,10 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
         else "1회 문항 수 **제한 없음**"
     )
 
-    kor_tab_db, kor_tab_direct = st.tabs(
+    kor_tab_db, kor_tab_sm, kor_tab_direct = st.tabs(
         [
             "📂 기출 DB 국어 지문에서 선택 (회차·영역별 검색)",
+            "📝 공용 학습지·수업자료 국어 지문 선택 (Pro · ADMIN)",
             "✍️ 새 국어 지문 직접 붙여넣기",
         ]
     )
@@ -577,6 +714,109 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
                             source_summary_label=summary_lbl,
                             force_regenerate=force_regen_db,
                         )
+
+    with kor_tab_sm:
+        has_kor_sm, kor_sm_checked, kor_rel_checked = _render_korean_study_material_selector(
+            ctx, key_prefix="tab2_kor_sm_tr"
+        )
+        if has_kor_sm:
+            with st.form("tab2_kor_sm_transform_form", border=True):
+                sm_k1, sm_k2 = st.columns([1.0, 1.4])
+                with sm_k1:
+                    sm_q_cnt = int(
+                        st.selectbox(
+                            "학습지 지문 세트당 생성 문항 수",
+                            options=[3, 4, 5, 6],
+                            index=1,
+                            format_func=lambda n: f"{n}문항",
+                            key="tab2_kor_sm_q_cnt",
+                        )
+                    )
+                with sm_k2:
+                    sm_force_regen = st.checkbox(
+                        "🔄 기존 변형 풀 무시하고 새로 문항 출제",
+                        value=False,
+                        key="tab2_kor_sm_force_regen",
+                    )
+                tot_kor_sets = len(kor_sm_checked) + len(kor_rel_checked)
+                st.caption(
+                    f"선택된 세트: 학습지 **{len(kor_sm_checked)}개** + 연관 기출 **{len(kor_rel_checked)}개** = 총 **{tot_kor_sets}세트**"
+                )
+                run_kor_sm_btn = st.form_submit_button(
+                    f"🚀 선택한 학습지·연관기출 국어 세트 변형문제 생성 (세트당 {CREDIT_COST_KOREAN_SET_TRANSFORM}C)",
+                    type="primary",
+                    width="stretch",
+                )
+
+            if run_kor_sm_btn:
+                if tot_kor_sets == 0:
+                    st.error("변형할 학습지 지문 또는 연관 기출 세트를 최소 1개 이상 선택해 주세요.")
+                else:
+                    sm_kor_jobs: list[dict[str, Any]] = []
+                    now_iso = datetime.now().isoformat(timespec="seconds")
+                    for m, ps in kor_sm_checked:
+                        src_name = f"{m.material_title} ({m.school_or_source})" if m.school_or_source else m.material_title
+                        sec_val = _classify_kor_sec(ps.sub_section or m.subject)
+                        sub_val = (ps.subgenre or "").strip()
+                        curr_lbl = f"{sec_val}({sub_val})" if sub_val else sec_val
+                        gid = f"1~{sm_q_cnt}"
+                        title_full = f"{src_name} - {ps.title_or_label}"
+                        vrecs = [
+                            QuestionRecord(
+                                id=f"sm_kor_{sanitize_id_part(m.id)}_{ps.passage_index}_{q_i}",
+                                exam_name=title_full,
+                                q_num=q_i,
+                                subject_category="국어",
+                                curriculum_subject=curr_lbl,
+                                unit_name=ps.title_or_label,
+                                min_grade=1,
+                                core_principles=["국어 지문 세트 변형"],
+                                required_terms=[],
+                                is_single_concept=False,
+                                answer="1",
+                                official_explanation="",
+                                question_text=ps.passage_text,
+                                passage_group_id=gid,
+                                passage_text=ps.passage_text,
+                                passage_topic=ps.passage_topic,
+                                key_vocabulary=list(ps.key_vocabulary),
+                                created_at=m.created_at or now_iso,
+                            )
+                            for q_i in range(1, sm_q_cnt + 1)
+                        ]
+                        sm_kor_jobs.append(
+                            {
+                                "exam_name": title_full,
+                                "group_id": gid,
+                                "records": vrecs,
+                                "passage_text": ps.passage_text,
+                                "passage_topic": ps.passage_topic,
+                                "curr_subj": curr_lbl,
+                                "kor_sec": sec_val,
+                                "kor_sub": sub_val,
+                                "is_direct_input": True,
+                            }
+                        )
+                    for s_entry in kor_rel_checked:
+                        sm_kor_jobs.append(
+                            {
+                                "exam_name": s_entry["exam_name"],
+                                "group_id": s_entry["group_id"],
+                                "records": s_entry["records"],
+                                "passage_text": s_entry["passage_text"],
+                                "passage_topic": s_entry.get("passage_topic", ""),
+                                "curr_subj": s_entry["curr_subj"],
+                                "kor_sec": s_entry["kor_sec"],
+                                "kor_sub": s_entry["kor_sub"],
+                                "is_direct_input": False,
+                            }
+                        )
+                    _execute_korean_transform_jobs(
+                        ctx,
+                        jobs=sm_kor_jobs,
+                        source_summary_label=f"국어 학습지·연관기출 ({len(sm_kor_jobs)}세트)",
+                        force_regenerate=sm_force_regen,
+                    )
 
     with kor_tab_direct:
         with st.form("tab2_kor_direct_transform_form", border=True):

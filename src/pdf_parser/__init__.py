@@ -76,6 +76,11 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "split_english_sentences_clean",
         "split_korean_sentences_clean",
     ),
+    "src.pdf_parser.study_material_parser": (
+        "crop_study_material_figure",
+        "extract_study_material_pages",
+        "images_to_merged_pdf_bytes",
+    ),
 }
 
 _SYMBOL_TO_MODULE: dict[str, str] = {

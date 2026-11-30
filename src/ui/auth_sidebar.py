@@ -581,11 +581,17 @@ def render_auth_and_sidebar(
 
             # 저장소 & DB 요약
             q_count, exam_count, concept_book_count = storage.get_db_summary_counts()
-            st.markdown("### 📊 기출 · 개념서 DB & 저장소")
+            sm_count = storage.get_study_material_count() if hasattr(storage, "get_study_material_count") else 0
+            st.markdown("### 📊 기출 · 개념서 · 학습자료 DB")
             c1, c2, c3 = st.columns(3)
             c1.metric("기출 문항", f"{q_count}개")
             c2.metric("등록 회차", f"{exam_count}회")
-            c3.metric("공용 개념서", f"{concept_book_count}권")
+            c3.metric(
+                "공용 교재·자료",
+                f"{concept_book_count + sm_count}건",
+                delta=f"개념서 {concept_book_count} · 학습지 {sm_count}",
+                delta_color="off",
+            )
             st.caption("💾 서버 영구 저장소 (`./exam_db`, `./concept_db`)")
 
 

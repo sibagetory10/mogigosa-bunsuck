@@ -45,6 +45,7 @@ CREDIT_COST_KOREAN_SET_TRANSFORM = 10    # 국어 세트 변형 1세트
 CREDIT_COST_KOREAN_ANALYSIS = 10         # 국어 심층 분석지 1세트
 CREDIT_COST_CONCEPT_MATCH_ORIG = 1       # 수·사·과·한 무개조 원문 추출 1문항
 CREDIT_COST_CONCEPT_REWRITE = 3          # 수·사·과·한 상위용어 개조 1문항
+CREDIT_COST_STUDY_MATERIAL_VARIANT = 3   # 수·사·과·한 학습지 자체 쌍둥이/개념 변형 1문항
 CREDIT_COST_DIRECT_CONCEPT_PDF = 3       # 탭 2 개인 개념서 PDF 직접 업로드 추출 1회
 
 # 0C 무료 기능 타이트 어뷰징 방어 한도

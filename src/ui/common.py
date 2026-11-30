@@ -684,6 +684,7 @@ def _serialize_matched_items(items: list[dict[str, Any]]) -> list[dict[str, Any]
                 "concept_reference": str(it.get("concept_reference") or ""),
                 "english_meta": dict(it.get("english_meta") or {}) if it.get("english_meta") else None,
                 "korean_meta": dict(it.get("korean_meta") or {}) if it.get("korean_meta") else None,
+                "study_material_meta": dict(it.get("study_material_meta") or {}) if it.get("study_material_meta") else None,
             }
         )
     return serialized
@@ -712,7 +713,11 @@ def _deserialize_matched_items(raw_items: list[dict[str, Any]], storage: Storage
                 rw_obj = RewrittenQuestion.model_validate(raw["rewritten"])
             except Exception:
                 rw_obj = None
+        sm_meta = raw.get("study_material_meta")
         crop_b = storage.get_crop_bytes(q_obj.crop_path) if getattr(q_obj, "crop_path", "") else None
+        if crop_b is None and isinstance(sm_meta, dict) and sm_meta.get("crop_filename"):
+            if hasattr(storage, "get_study_material_crop_bytes"):
+                crop_b = storage.get_study_material_crop_bytes(str(sm_meta["crop_filename"]))
         restored.append(
             {
                 "question": q_obj,
@@ -722,6 +727,7 @@ def _deserialize_matched_items(raw_items: list[dict[str, Any]], storage: Storage
                 "concept_reference": str(raw.get("concept_reference") or ""),
                 "english_meta": raw.get("english_meta"),
                 "korean_meta": raw.get("korean_meta"),
+                "study_material_meta": sm_meta,
             }
         )
     return restored
