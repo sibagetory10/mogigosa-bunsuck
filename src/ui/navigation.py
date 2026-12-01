@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+from typing import Any
+
+import streamlit as st
+
+from src.ui.context import AppContext
+
+NAV_ICONS: dict[str, str] = {
+    "home": ":material/space_dashboard:",
+    "concept": ":material/calculate:",
+    "english": ":material/translate:",
+    "korean": ":material/menu_book:",
+    "solve": ":material/edit_document:",
+    "my_exams": ":material/folder_special:",
+    "vocab": ":material/dictionary:",
+    "exam_db": ":material/inventory_2:",
+    "material_db": ":material/library_books:",
+    "admin": ":material/shield_person:",
+}
+
+
+def navigate_to(ctx: AppContext, route_key: str) -> None:
+    """AppContext에 등록된 멀티페이지 라우트로 세션 쿼리 토큰을 유지하며 즉시 전환한다."""
+    target = ctx.pages.get(route_key) if ctx.pages else None
+    if target is None:
+        return
+    raw_sess = st.query_params.get("session")
+    if isinstance(raw_sess, list):
+        raw_sess = raw_sess[-1] if raw_sess else ""
+    if raw_sess:
+        st.switch_page(target, query_params={"session": str(raw_sess)})
+    else:
+        st.switch_page(target)
+
+
+def build_sidebar_navigation(ctx: AppContext) -> Any:
+    """로그인 사용자용 좌측 사이드바 그룹 네비게이션을 구성하고 선택된 StreamlitPage를 반환한다."""
+    matched_cnt = len(st.session_state.get("matched_items") or [])
+    solve_title = f"실전 풀이 · PDF 출력 ({matched_cnt})" if matched_cnt > 0 else "실전 풀이 · PDF 출력"
+
+    def _page_home() -> None:
+        from src.ui.home_dashboard import render_home_dashboard_page
+
+        render_home_dashboard_page(ctx)
+
+    def _page_concept() -> None:
+        from src.ui.tab2_transform import render_concept_workspace_page
+
+        render_concept_workspace_page(ctx)
+
+    def _page_english() -> None:
+        from src.ui.tab2_english import render_english_workspace_page
+
+        render_english_workspace_page(ctx)
+
+    def _page_korean() -> None:
+        from src.ui.tab2_korean import render_korean_workspace_page
+
+        render_korean_workspace_page(ctx)
+
+    def _page_solve() -> None:
+        from src.ui.exam_studio import render_exam_studio_page
+
+        render_exam_studio_page(ctx)
+
+    def _page_my_exams() -> None:
+        from src.ui.my_exams_tab import render_my_exams_tab
+
+        render_my_exams_tab(ctx)
+
+    def _page_vocab() -> None:
+        from src.ui.tab4_dictionary import render_tab4
+
+        render_tab4(ctx)
+
+    def _page_exam_db() -> None:
+        from src.ui.tab1_upload import render_tab1
+
+        render_tab1(ctx)
+
+    def _page_material_db() -> None:
+        from src.ui.tab3_concept import render_tab3
+
+        render_tab3(ctx)
+
+    p_home = st.Page(
+        _page_home,
+        title="홈 대시보드",
+        icon=NAV_ICONS["home"],
+        url_path="home",
+        default=True,
+    )
+    p_concept = st.Page(
+        _page_concept,
+        title="수·사·과·한 맞춤 출제",
+        icon=NAV_ICONS["concept"],
+        url_path="concept",
+    )
+    p_english = st.Page(
+        _page_english,
+        title="영어 변형 · 분석지",
+        icon=NAV_ICONS["english"],
+        url_path="english",
+    )
+    p_korean = st.Page(
+        _page_korean,
+        title="국어 변형 · 분석지",
+        icon=NAV_ICONS["korean"],
+        url_path="korean",
+    )
+    p_solve = st.Page(
+        _page_solve,
+        title=solve_title,
+        icon=NAV_ICONS["solve"],
+        url_path="solve",
+    )
+    p_my_exams = st.Page(
+        _page_my_exams,
+        title="나의 시험지 보관함",
+        icon=NAV_ICONS["my_exams"],
+        url_path="my-exams",
+    )
+    p_vocab = st.Page(
+        _page_vocab,
+        title="수능 영단어장 · 퀴즈",
+        icon=NAV_ICONS["vocab"],
+        url_path="vocab",
+    )
+    p_exam_db = st.Page(
+        _page_exam_db,
+        title="기출문제 DB · 수집",
+        icon=NAV_ICONS["exam_db"],
+        url_path="exam-db",
+    )
+    p_material_db = st.Page(
+        _page_material_db,
+        title="개념서 · 학습자료 DB",
+        icon=NAV_ICONS["material_db"],
+        url_path="material-db",
+    )
+
+    pages_map: dict[str, Any] = {
+        "home": p_home,
+        "concept": p_concept,
+        "english": p_english,
+        "korean": p_korean,
+        "solve": p_solve,
+        "my_exams": p_my_exams,
+        "vocab": p_vocab,
+        "exam_db": p_exam_db,
+        "material_db": p_material_db,
+    }
+
+    nav_groups: dict[str, list[Any]] = {
+        "워크스페이스": [p_home, p_concept, p_english, p_korean, p_solve],
+        "보관함 · 단어장": [p_my_exams, p_vocab],
+        "공용 DB 센터": [p_exam_db, p_material_db],
+    }
+
+    if ctx.is_admin:
+        pending_pay_cnt = ctx.storage.count_pending_payment_orders()
+        admin_title = f"관리자 콘솔 ({pending_pay_cnt})" if pending_pay_cnt > 0 else "관리자 콘솔"
+
+        def _page_admin() -> None:
+            from src.ui.admin_tab import render_admin_panel
+
+            render_admin_panel(ctx)
+
+        p_admin = st.Page(
+            _page_admin,
+            title=admin_title,
+            icon=NAV_ICONS["admin"],
+            url_path="admin",
+        )
+        pages_map["admin"] = p_admin
+        nav_groups["시스템 관리"] = [p_admin]
+
+    ctx.pages = pages_map
+
+    with st.sidebar:
+        st.markdown(
+            """
+            <div class="sidebar-brand">
+              <span class="sidebar-brand-title">📘 모기모기</span>
+              <span class="sidebar-brand-pill">2022 개정</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    return st.navigation(nav_groups, position="sidebar")

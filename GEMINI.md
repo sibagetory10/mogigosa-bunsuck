@@ -60,20 +60,13 @@
 
 ## 4. 디렉터리 및 모듈 아키텍처 맵 (File & Module Map)
 
-### 4.1 진입점 & UI 레이어 (`app.py`, `src/ui/`)
-- **`app.py`**: 페이지 설정(`layout="wide"`), CSS 주입(`inject_responsive_css`), `init_session_defaults()`, `get_cached_storage(local_root="./exam_db")`, 환율 스케줄러 시작, 사이드바 인증 후 `create_lazy_tabs()`로 **열린 탭만 지연 임포트/렌더링**.
-- **`src/ui/context.py`**: 탭 간 공유 컨텍스트 `AppContext` (`TYPE_CHECKING` 기반 경량 타입 임포트).
-- **`src/ui/common.py`**: `init_session_defaults`, `get_cached_storage`, `create_lazy_tabs` / `create_lazy_expander`, 경량 토큰 사용량 추적(`src.gemini.usage`), 시험지 자동 저장(`_auto_save_current_exam`), 답안 정규화(`normalize_answer`).
-- **`src/ui/auth_sidebar.py` & `src/ui/payment_modal.py`**: 로그인/회원가입/Google OAuth(`src.auth.oauth`), 멤버십 만료일·크레딧 원장 표시, `@st.dialog` 결제 신청·송금 안내 모달, `get_db_summary_counts()` O(1) DB 요약, 게스트 랜딩.
-- **`src/ui/tab1_upload.py`, `tab1_pairing.py`, `tab1_tagging.py`, `tab1_batch_queue.py`, `tab1_db_explorer.py` [탭 1]**: 모의고사 PDF 수집(단일/대기열/EBSi), AI 표지·해설지 매칭, 문항 크롭(`CroppedQuestion`), 2022 원리·용어 분해 태깅, 과목별 기출 DB 탐색/수정/내보내기.
-- **`src/ui/tab2_transform.py` [탭 2 메인]**: 기준 범위 설정(공용 개념서 DB / 공용 학습지 DB 복수 선택 / 직접 PDF) → 화이트리스트 추출 → 기출 매칭 & 상위 용어 개조 및 학습지 자체 쌍둥이/개념 변형 출제, 영어/국어 전용 변형 섹션 지연 분기.
-- **`src/ui/tab2_english.py` & `src/ui/tab2_english_analysis.py` [탭 2 - 영어]**: 기출·학습지 지문 선택 및 연관 기출 추천, 11종 수능 독해 유형 변형 배치 실행 및 **영어 정밀 지문 분석지 PDF 생성/미리보기**.
-- **`src/ui/tab2_korean.py` & `src/ui/tab2_korean_analysis.py` [탭 2 - 국어]**: 작업 모드 분리(지문 세트 변형문제 생성 / 정밀 지문 분석지 PDF 생성), 기출 DB·공용 학습지 검색(연관 기출 세트 추천) 및 새 지문 직접 붙여넣기(`---` 다중 지문), 2-Gate 세트 재구성·시각 구조도·분석지 PDF 생성/병합.
-- **`src/ui/tab2_quiz.py` [탭 2 - 실전 풀이]**: `@st.fragment` 기반 웹 바로 풀기, 국어 공통 지문 박스 표시, 자동 채점 성적표, 과목별(개념서·학습지·영어·국어) AI 해설 & 채팅, 문항별 개별 재변환.
-- **`src/ui/tab3_concept.py` & `src/ui/tab3_study_material.py` [탭 3]**: 2022 개정 교육과정 공식 기준표(NCIC) 관리, 공용 개념서·교과서 DB 구축 및 전 과목 학습지·수업자료(PDF·다중 이미지, 학교/범위 태그) 공용 DB 구축.
-- **`src/ui/tab4_dictionary.py` & `src/ui/tab4_vocab_quiz.py` [탭 4]**: 수능 영단어 사전(`data/csat_vocab_seed.json` + AI 검색 캐시), 기출 핵심 어휘 연동, 나만의 단어장 & PDF, 객관식/플래시카드 퀴즈.
-- **`src/ui/my_exams_tab.py` [나의 시험지]**: 계정별·과목별 자동 저장된 시험지 목록 조회, PDF 다운로드, 웹 재풀이 로드.
-- **`src/ui/admin_tab.py` & `src/ui/admin_pools.py` [관리자]**: 입금 승인 대기열(원클릭 승인·반려·환불 회수)·입금 계좌/송금 링크/Discord 웹훅 설정, 입금 승인 실매출 기반 원가율 대시보드, 회원 등급·만료일 관리, 서버 디스크/Git/풀(영어 v3·국어 변형·분석지) 관리.
+### 4.1 진입점 & UI 레이어 (`app.py`, `src/ui/`, `src/ui_styles.py`)
+- **`app.py` & `src/ui/navigation.py`**: 토스·매쓰플랫 클린 블루 디자인(`Pretendard Variable` + `#F7F8FA`/`#FFFFFF`/`#3182F6` + `.streamlit/config.toml` 네이티브 토큰) 및 `st.navigation` 멀티페이지 SaaS 라우터. 비로그인 시 `position="hidden"` 중앙 랜딩, 로그인 시 좌측 그룹 사이드바(`홈 대시보드` · `수·사·과·한` · `영어` · `국어` · `실전 풀이·PDF 출력` · `나의 시험지` · `영단어장` · `기출 DB` · `개념서·학습자료 DB` · `관리자`)와 `navigate_to()`(`?session=` 보존) 원클릭 화면 전환 제공.
+- **`src/ui/context.py` & `src/ui/common.py`**: 공유 `AppContext`(`pages` 라우트 맵 포함), `init_session_defaults`, `get_cached_storage`, `create_lazy_tabs`/`create_lazy_expander`, 경량 토큰 추적(`src.gemini.usage`), 시험지 자동 저장, 답안 정규화.
+- **`src/ui/auth_sidebar.py`, `guest_landing.py`, `home_dashboard.py`, `payment_modal.py`**: OAuth·세션 복원(`resolve_auth_session`), 재사용 인증 폼(`render_auth_card_body`), 중앙 로그인·3종 요금제 랜딩(`ADMIN` 미노출), 사이드바 컴팩트 계정·크레딧 패널(`render_sidebar_account_panel`), 액션형 홈 대시보드(크레딧·이어풀기·빠른 시작·최근 시험지·DB KPI), `@st.dialog` 결제 신청 모달.
+- **`src/ui/exam_studio.py` & `tab2_quiz.py` [실전 풀이 · PDF 출력]**: 상단 통합 액션 바(순서 섞기·번호순 정렬·초기화·즉시 PDF 다운로드) + `st.segmented_control` 뷰 전환(`웹 실전 풀이` / `PDF 상세 설정`), `st.pills` 문항 필터(`전체`/`미응답`/`오답`/`정답`), 국어 공통 지문 보호, 문항 제외 버튼, 자동 채점·AI 해설·1:1 채팅·개별 재변환.
+- **`src/ui/tab2_transform.py`, `tab2_english.py`, `tab2_english_analysis.py`, `tab2_korean.py`, `tab2_korean_analysis.py`**: 과목별 직행 출제 워크스페이스(`render_concept_workspace_page`, `render_english_workspace_page`, `render_korean_workspace_page`), 출제 완료 시 자동 저장 후 `solve` 스튜디오로 즉시 이동.
+- **`src/ui/tab1_upload.py`~`tab1_db_explorer.py`, `tab3_concept.py`, `tab3_study_material.py`, `tab4_dictionary.py`~`tab4_vocab_quiz.py`, `my_exams_tab.py`, `admin_tab.py`~`admin_pools.py`**: 기출 DB 탐색/수집, 개념서·학습자료 DB(`이 자료로 출제하기` 과목별 자동 이동), 영단어 사전/퀴즈, 보관함(`다시 풀기 · 출력` 즉시 이동), 관리자 콘솔.
 
 ### 4.2 Gemini AI 도메인 서비스 (`src/gemini/` & 파사드)
 - **`src/gemini/usage.py` & `src/gemini/core.py`**: 경량 토큰 추적(`bind_usage_tracker`, `submit_with_usage_context`, `ForbiddenTermRemainingError`)과 GenAI 클라이언트·재시도·폴백·비전 최적화·구조화 파싱 분리.

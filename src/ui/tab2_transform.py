@@ -55,7 +55,8 @@ from src.ui.common import (
     try_reserve_credits,
 )
 from src.ui.context import AppContext
-from src.ui_styles import render_chips
+from src.ui.navigation import navigate_to
+from src.ui_styles import render_chips, render_page_header
 
 
 def _render_tab2_concept_source_tabs(ctx: AppContext) -> None:
@@ -64,27 +65,34 @@ def _render_tab2_concept_source_tabs(ctx: AppContext) -> None:
     handoff_notice = st.session_state.pop("tab2_sm_handoff_notice", "")
     if handoff_notice:
         st.info(handoff_notice)
+        st.session_state["tab2_concept_src_mode"] = "내신 학습지 · 수업자료 DB (PRO · ADMIN)"
 
-    source_tab_db, source_tab_sm, source_tab_pdf = create_lazy_tabs(
-        [
-            "📚 공용 개념서·교과서 DB에서 단원 선택 (Pro · ADMIN 전용)",
-            "📝 공용 학습지·수업자료 DB에서 선택 (Pro · ADMIN 전용)",
-            "📄 개념서·학습지 PDF 1회성 직접 업로드",
-        ],
-        key="tab2_concept_src_tabs",
+    src_options = [
+        "공용 개념서 · 교과서 DB (PRO · ADMIN)",
+        "내신 학습지 · 수업자료 DB (PRO · ADMIN)",
+        "개념서 · 학습지 PDF 직접 업로드",
+    ]
+    cur_src = st.session_state.get("tab2_concept_src_mode")
+    if cur_src not in src_options:
+        st.session_state["tab2_concept_src_mode"] = src_options[0]
+
+    selected_src = (
+        st.segmented_control(
+            "범위 소스 선택",
+            options=src_options,
+            required=True,
+            label_visibility="collapsed",
+            key="tab2_concept_src_mode",
+        )
+        or src_options[0]
     )
 
-    with source_tab_db:
-        if is_container_open(source_tab_db):
-            _render_tab2_shared_concept_db_panel(ctx)
-
-    with source_tab_sm:
-        if is_container_open(source_tab_sm):
-            _render_tab2_shared_study_material_panel(ctx)
-
-    with source_tab_pdf:
-        if is_container_open(source_tab_pdf):
-            _render_tab2_direct_pdf_panel(ctx)
+    if selected_src == src_options[0]:
+        _render_tab2_shared_concept_db_panel(ctx)
+    elif selected_src == src_options[1]:
+        _render_tab2_shared_study_material_panel(ctx)
+    else:
+        _render_tab2_direct_pdf_panel(ctx)
 
 
 def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
@@ -106,7 +114,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
     if not all_sm:
         st.info(
             "아직 공용 DB에 등록된 수·사·과·한 학습자료가 없습니다. "
-            "상단 **[📚 탭 3 → 📝 학습지·수업자료 공용 DB]** 또는 아래 패널에서 학습지 PDF/촬영 이미지를 등록해 주세요."
+            "**[개념서 · 학습자료 DB]** 메뉴 또는 아래 패널에서 학습지 PDF/촬영 이미지를 등록해 주세요."
         )
     else:
         f1, f2, f3 = st.columns([1.0, 1.1, 1.4])
@@ -504,10 +512,14 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                                             ctx.current_user.username if ctx.current_user is not None else "",
                                             charged=actual_sm_c,
                                         )
-                                        st.success(
-                                            f"🎯 총 **{len(assembled_sm)}문항**의 학습지 변형 문제 출제가 완료되었습니다! "
-                                            f"아래 모드 A(시험지 PDF) 또는 모드 B(웹 바로 풀기)에서 확인하세요.{bal_msg}"
+                                        done_msg = (
+                                            f"🎯 총 {len(assembled_sm)}문항의 학습지 변형 문제 출제가 완료되었습니다!{bal_msg}"
                                         )
+                                        if ctx.pages and "solve" in ctx.pages:
+                                            st.session_state["solve_flash_banner"] = done_msg
+                                            navigate_to(ctx, "solve")
+                                        else:
+                                            st.success(done_msg)
 
     sm_inline_exp = create_lazy_expander(
         "➕ 새 학습지·수업자료(PDF·촬영 이미지)를 공용 DB에 바로 추가하기",
@@ -546,7 +558,7 @@ def _render_tab2_shared_concept_db_panel(ctx: AppContext) -> None:
             if not shared_books:
                 st.info(
                     "아직 Google Drive / `./concept_db`에 저장된 공용 개념서 DB가 없습니다. "
-                    "상단 **[📚 탭 3: 공용 개념서·교과서 DB 구축]** 또는 아래 패널에서 교재 PDF를 먼저 등록해 주세요."
+                    "**[개념서 · 학습자료 DB]** 메뉴 또는 아래 패널에서 교재 PDF를 먼저 등록해 주세요."
                 )
             else:
                 book_labels = [
@@ -795,49 +807,13 @@ def _render_tab2_korean_transform_section(ctx: AppContext) -> None:
     _render_kor(ctx)
 
 
-def render_tab2(ctx: AppContext) -> None:
-    _pending_sm = st.session_state.pop("_pending_tab2_study_material_handoff", None)
-    if isinstance(_pending_sm, dict) and _pending_sm.get("material_id"):
-        _p_mat_id = str(_pending_sm["material_id"])
-        _p_cat = str(_pending_sm.get("subject_category") or "")
-        if _p_cat == "영어":
-            st.session_state["tab2_domain_mode"] = "🔤 영어 (지문 분석지 PDF & 수능 독해 유형 변형)"
-            st.session_state["tab2_eng_handoff_mat_id"] = _p_mat_id
-        elif _p_cat == "국어":
-            st.session_state["tab2_domain_mode"] = "📖 국어 (지문 분석지 PDF & 변형문제 세트 생성)"
-            st.session_state["tab2_kor_handoff_mat_id"] = _p_mat_id
-        else:
-            st.session_state["tab2_domain_mode"] = "📚 수학 · 사회 · 과학 · 한국사 (개념서 범위 추출 & 상위 용어 개조)"
-            st.session_state[f"tab2_sm_chk_{_p_mat_id}"] = True
-            st.session_state["tab2_sm_handoff_notice"] = (
-                "📌 탭 3에서 담은 학습지가 **[📝 공용 학습지·수업자료 DB에서 선택]** 탭에 미리 체크되어 있습니다."
-            )
-
-    tab2_domain_mode = st.radio(
-        "작업 과목 모드 선택",
-        options=[
-            "📚 수학 · 사회 · 과학 · 한국사 (개념서 범위 추출 & 상위 용어 개조)",
-            "📖 국어 (지문 분석지 PDF & 변형문제 세트 생성)",
-            "🔤 영어 (지문 분석지 PDF & 수능 독해 유형 변형)",
-        ],
-        horizontal=True,
-        key="tab2_domain_mode",
-    )
-    is_tab2_english_mode = tab2_domain_mode.startswith("🔤")
-    is_tab2_korean_mode = tab2_domain_mode.startswith("📖")
-    is_tab2_concept_mode = not is_tab2_english_mode and not is_tab2_korean_mode
-    if is_tab2_english_mode:
-        from src.ui.tab2_english import _render_tab2_english_transform_section
-
-        _render_tab2_english_transform_section(ctx)
-    elif is_tab2_korean_mode:
-        _render_tab2_korean_transform_section(ctx)
-    else:
-        _render_tab2_concept_source_tabs(ctx)
+def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
+    """수·사·과·한 기준 범위 설정 후 화이트리스트 표시 및 기출 매칭·개조 실행 섹션을 렌더링한다."""
+    _render_tab2_concept_source_tabs(ctx)
 
     # 추출된 화이트리스트 표시
     whitelist: ConceptWhitelist | None = st.session_state.get("concept_whitelist")
-    if is_tab2_concept_mode and (whitelist is not None):
+    if whitelist is not None:
         st.markdown("### 📋 현재 적용된 개념서 지식 화이트리스트 (이 범위만 학습한 것으로 간주)")
         with st.container(border=True):
             book_badge = f"**기준 교재:** `{whitelist.book_title}` | " if whitelist.book_title else ""
@@ -1181,16 +1157,28 @@ def render_tab2(ctx: AppContext) -> None:
                                 ctx.current_user.username if ctx.current_user is not None else "",
                                 charged=charged_c,
                             )
-                            st.success(
+                            done_extract_msg = (
                                 f"🎯 총 {tot_c}문항 추출 완료! "
                                 f"(원문 그대로 {orig_c}문항 · 개념서 기준 개조 {rw_c}문항){rem_msg}"
                             )
+                            _cur_matched = st.session_state.get("matched_items") or []
+                            if _cur_matched:
+                                try:
+                                    _auto_save_current_exam(
+                                        ctx,
+                                        _cur_matched,
+                                        title="2022 개정 교육과정 개념서 맞춤형 기출 모의고사",
+                                        sig=_build_exam_sig(_cur_matched),
+                                    )
+                                except Exception:
+                                    pass
+                            if ctx.pages and "solve" in ctx.pages and _cur_matched:
+                                st.session_state["solve_flash_banner"] = done_extract_msg
+                                navigate_to(ctx, "solve")
+                            else:
+                                st.success(done_extract_msg)
 
-    # -----------------------------------------------------------------------
-    # 결과 활용 2가지 모드 (모드 A: PDF 다운로드 / 모드 B: 웹에서 풀기 + AI 해설)
-    # -----------------------------------------------------------------------
-    matched_items: list[dict[str, Any]] = st.session_state.get("matched_items") or []
-    if is_tab2_concept_mode and st.session_state.get("match_diagnostics"):
+    if st.session_state.get("match_diagnostics"):
         with st.expander("🔎 후보 문항 매칭/제외 판정 근거 상세 보기", expanded=False):
             for q, j in st.session_state["match_diagnostics"]:
                 icon = "🟢" if j.is_solvable_by_pdf_only and not j.needs_rewriting else ("🔵" if j.is_solvable_by_pdf_only else "⚪")
@@ -1210,213 +1198,73 @@ def render_tab2(ctx: AppContext) -> None:
                     + ref_preview
                 )
 
-    is_eng_analysis_submode = is_tab2_english_mode and str(
-        st.session_state.get("tab2_eng_sub_mode", "")
-    ).startswith("📑")
-    if matched_items and not is_eng_analysis_submode:
-        st.markdown("---")
-        if len(matched_items) >= 2:
-            shuf_c1, shuf_c2, shuf_c3 = st.columns([1.15, 1.05, 2.3])
-            with shuf_c1:
-                if st.button("🔀 문항 순서 섞기", key="tab2_shuffle_matched_items", width="stretch"):
-                    has_kor_sets = any(
-                        getattr(it["question"], "subject_category", "") == "국어"
-                        or getattr(it.get("rewritten"), "subject_domain", "") == "국어"
-                        or bool(it.get("korean_meta"))
-                        for it in matched_items
-                    )
-                    if has_kor_sets:
-                        # 국어 세트 문항은 지문이 깨지지 않도록 세트 묶음 단위로 순서 섞기
-                        blocks_by_key: list[list[dict[str, Any]]] = []
-                        key_to_idx: dict[str, int] = {}
-                        for it in matched_items:
-                            rw_i = it.get("rewritten")
-                            km_i = it.get("korean_meta") or {}
-                            q_i = it["question"]
-                            g_k = (
-                                (getattr(rw_i, "passage_group_key", "") if rw_i is not None else "")
-                                or f"{q_i.exam_name}::{km_i.get('group_id') or getattr(q_i, 'passage_group_id', '') or q_i.id}"
-                            )
-                            if g_k not in key_to_idx:
-                                key_to_idx[g_k] = len(blocks_by_key)
-                                blocks_by_key.append([])
-                            blocks_by_key[key_to_idx[g_k]].append(it)
-                        random.shuffle(blocks_by_key)
-                        shuffled_items = [it for blk in blocks_by_key for it in blk]
-                    else:
-                        shuffled_items = list(matched_items)
-                        random.shuffle(shuffled_items)
-                    st.session_state["matched_items"] = shuffled_items
-                    st.session_state["generated_exam_pdf"] = None
-                    st.session_state["generated_exam_pdf_sig"] = ""
-                    st.rerun()
-            with shuf_c2:
-                if st.button("🔢 번호순 정렬", key="tab2_sort_matched_items", width="stretch"):
-                    sorted_items = sorted(
-                        matched_items,
-                        key=lambda it: (it["question"].exam_name, it["question"].q_num, it["question"].id),
-                    )
-                    st.session_state["matched_items"] = sorted_items
-                    st.session_state["generated_exam_pdf"] = None
-                    st.session_state["generated_exam_pdf_sig"] = ""
-                    st.rerun()
-            with shuf_c3:
-                order_preview = " → ".join(
-                    f"{idx_o}. {getattr(it.get('rewritten'), 'target_question_type', '') or it['question'].unit_name}({it['question'].q_num}번)"
-                    for idx_o, it in enumerate(matched_items[:6], start=1)
-                )
-                if len(matched_items) > 6:
-                    order_preview += f" … (총 {len(matched_items)}문항)"
-                st.caption(f"📋 현재 출제 순서: {order_preview}")
 
-        mode_tab_a, mode_tab_b = st.tabs(
-            [
-                "📄 모드 A: 맞춤형 시험지 PDF 생성 & 다운로드",
-                "✏️ 모드 B: 웹에서 바로 풀기 & 자동 채점 + AI 자동 해설",
-            ]
+def render_concept_workspace_page(ctx: AppContext) -> None:
+    """전용 [수·사·과·한 맞춤 출제] 워크스페이스 페이지를 렌더링한다."""
+    render_page_header(
+        "수·사·과·한 개념 맞춤 출제",
+        "공용 개념서·내신 학습지·개인 PDF의 허용 용어 범위만 반영해 기출을 매칭·개조하거나 쌍둥이 변형 문제를 출제합니다.",
+        badge="CONCEPT & TWIN",
+    )
+
+    _pending_sm = st.session_state.pop("_pending_tab2_study_material_handoff", None)
+    if isinstance(_pending_sm, dict) and _pending_sm.get("material_id"):
+        _p_mat_id = str(_pending_sm["material_id"])
+        st.session_state[f"tab2_sm_chk_{_p_mat_id}"] = True
+        st.session_state["tab2_sm_handoff_notice"] = (
+            "📌 공용 학습자료 DB에서 담은 학습지가 **[내신 학습지 · 수업자료 DB]**에 미리 체크되어 있습니다."
         )
 
-        # ----- 모드 A: 맞춤형 시험지 PDF 생성 & 다운로드 -----
-        with mode_tab_a:
-            st.markdown("#### 📄 모의고사 스타일 맞춤형 시험지 PDF 제작")
-            if not can_use_premium_features(ctx.current_user):
-                st.warning(
-                    "🔒 **맞춤형 시험지 PDF 병합 및 다운로드는 CUSTOM · PRO · ADMIN 등급 전용 기능입니다.**\n\n"
-                    "사이드바에서 **개인 API 키 등록(CUSTOM)** 시 즉시 이용 가능하며, 무료 회원은 우측 **[모드 B: 웹에서 바로 풀기]**를 계속 이용하실 수 있습니다."
-                )
-            else:
-                with st.container(border=True):
-                    is_all_eng_matched = bool(matched_items) and all(
-                        it["question"].subject_category == "영어"
-                        or getattr(it.get("rewritten"), "subject_domain", "") == "영어"
-                        or bool(it.get("english_meta"))
-                        for it in matched_items
-                    )
-                    is_all_kor_matched = bool(matched_items) and all(
-                        it["question"].subject_category == "국어"
-                        or getattr(it.get("rewritten"), "subject_domain", "") == "국어"
-                        or bool(it.get("korean_meta"))
-                        for it in matched_items
-                    )
-                    default_pdf_title = (
-                        "수능·모의고사 영어 지문 맞춤형 변형 모의고사"
-                        if is_all_eng_matched
-                        else (
-                            "수능·모의고사 국어 지문 세트 맞춤형 변형 모의고사"
-                            if is_all_kor_matched
-                            else "2022 개정 교육과정 개념서 맞춤형 기출 모의고사"
-                        )
-                    )
-                    with st.form("tab2_mode_a_pdf_form", border=False):
-                        pdf_title = st.text_input(
-                            "시험지 제목",
-                            value=default_pdf_title,
-                        )
-                        pa_c1, pa_c2 = st.columns(2)
-                        with pa_c1:
-                            layout_choice = st.radio(
-                                "시험지 레이아웃",
-                                options=["2단 모의고사 스타일", "1단 태블릿/인쇄 스타일"],
-                                horizontal=True,
-                            )
-                        with pa_c2:
-                            if is_all_eng_matched or is_all_kor_matched:
-                                subj_lbl = "영어" if is_all_eng_matched else "국어"
-                                st.caption(f"📌 {subj_lbl} 변형 시험지는 원본 이미지를 제외하고 기출 출처(회차·번호)만 표기됩니다.")
-                                include_orig_fig = False
-                            else:
-                                include_orig_fig = st.checkbox(
-                                    "개조 문항 아래 참고용 원본 도표/이미지 함께 수록",
-                                    value=True,
-                                )
+    _render_concept_matching_and_extract_section(ctx)
 
-                        build_pdf_btn = st.form_submit_button("🛠️ 맞춤형 시험지 PDF 생성하기", type="primary")
 
-                    items_sig = hashlib.sha256(
-                        json.dumps(
-                            [
-                                (
-                                    it["question"].id,
-                                    getattr(it.get("rewritten"), "rewritten_stem", ""),
-                                    getattr(it.get("rewritten"), "rewritten_choices", []),
-                                    pdf_title.strip(),
-                                    layout_choice,
-                                    include_orig_fig,
-                                )
-                                for it in matched_items
-                            ],
-                            ensure_ascii=False,
-                        ).encode("utf-8")
-                    ).hexdigest()[:16]
-
-                    need_auto_build_pdf = (
-                        not st.session_state.get("generated_exam_pdf")
-                        or st.session_state.get("generated_exam_pdf_sig", "") != items_sig
-                    )
-                    if build_pdf_btn or need_auto_build_pdf:
-                        with st.spinner("PDF 조판 및 뒷장 정답·해설 페이지 생성 중..."):
-                            try:
-                                from src.pdf.exam_pdf import generate_custom_exam_pdf
-
-                                eff_source_lbl = st.session_state.get("concept_source_label", "업로드 개념서 PDF")
-                                if is_all_kor_matched and (not eff_source_lbl or "업로드 개념서" in eff_source_lbl):
-                                    kor_exams = list(
-                                        dict.fromkeys(
-                                            str(getattr(it["question"], "exam_name", "") or "").strip()
-                                            for it in matched_items
-                                            if getattr(it["question"], "exam_name", "")
-                                        )
-                                    )
-                                    eff_source_lbl = ", ".join(kor_exams) if kor_exams else "국어 기출 지문 세트"
-
-                                pdf_bytes = generate_custom_exam_pdf(
-                                    items=matched_items,
-                                    exam_title=pdf_title.strip() or "맞춤형 기출 모의고사",
-                                    source_label=eff_source_lbl,
-                                    whitelist=whitelist,
-                                    two_column=(layout_choice == "2단 모의고사 스타일"),
-                                    include_original_for_rewritten=include_orig_fig,
-                                )
-                                st.session_state["generated_exam_pdf"] = pdf_bytes
-                                st.session_state["generated_exam_pdf_sig"] = items_sig
-                                _record_english_seen_for_user(ctx, matched_items)
-                                _record_korean_seen_for_user(ctx, matched_items)
-                                _auto_save_current_exam(
-                                    ctx,
-                                    matched_items,
-                                    title=pdf_title.strip() or "맞춤형 기출 모의고사",
-                                    pdf_bytes=pdf_bytes,
-                                    sig=_build_exam_sig(matched_items),
-                                )
-                                if build_pdf_btn:
-                                    st.success("✅ 시험지 PDF(뒷장 정답·개념서 맞춤 해설 포함)가 생성되고 '나의 시험지'에 자동 저장되었습니다!")
-                            except Exception as pdf_exc:
-                                st.error(f"PDF 생성 중 오류가 발생했습니다: {pdf_exc}")
-
-                    if (
-                        st.session_state.get("generated_exam_pdf")
-                        and st.session_state.get("generated_exam_pdf_sig", items_sig) == items_sig
-                    ):
-                        dl_bytes = st.session_state["generated_exam_pdf"]
-                        st.download_button(
-                            label=f"⬇️ 맞춤형 시험지 PDF 다운로드 ({len(dl_bytes) // 1024} KB)",
-                            data=dl_bytes,
-                            file_name=f"{sanitize_id_part(pdf_title)}.pdf",
-                            mime="application/pdf",
-                            type="primary",
-                            width="stretch",
-                        )
-
-        # ----- 모드 B: 웹에서 바로 풀기 & 자동 채점 + AI 자동 해설 -----
-        with mode_tab_b:
-            from src.ui.tab2_quiz import _render_mode_b_solve_fragment
-
-            _render_mode_b_solve_fragment(ctx, 
-                matched_items=matched_items,
-                whitelist=whitelist,
-                active_gemini_key=ctx.active_gemini_key,
-                active_key_label=ctx.active_key_label,
-                selected_model=ctx.selected_model,
-                rewrite_model=st.session_state.get("active_rewrite_model") or ctx.selected_model,
+def render_tab2(ctx: AppContext) -> None:
+    """하위 호환 래퍼: 기존 통합 탭 2 진입점을 유지한다."""
+    _pending_sm = st.session_state.pop("_pending_tab2_study_material_handoff", None)
+    if isinstance(_pending_sm, dict) and _pending_sm.get("material_id"):
+        _p_mat_id = str(_pending_sm["material_id"])
+        _p_cat = str(_pending_sm.get("subject_category") or "")
+        if _p_cat == "영어":
+            st.session_state["tab2_domain_mode"] = "🔤 영어 (지문 분석지 PDF & 수능 독해 유형 변형)"
+            st.session_state["tab2_eng_handoff_mat_id"] = _p_mat_id
+        elif _p_cat == "국어":
+            st.session_state["tab2_domain_mode"] = "📖 국어 (지문 분석지 PDF & 변형문제 세트 생성)"
+            st.session_state["tab2_kor_handoff_mat_id"] = _p_mat_id
+        else:
+            st.session_state["tab2_domain_mode"] = "📚 수학 · 사회 · 과학 · 한국사 (개념서 범위 추출 & 상위 용어 개조)"
+            st.session_state[f"tab2_sm_chk_{_p_mat_id}"] = True
+            st.session_state["tab2_sm_handoff_notice"] = (
+                "📌 공용 학습자료 DB에서 담은 학습지가 **[내신 학습지 · 수업자료 DB]**에 미리 체크되어 있습니다."
             )
+
+    tab2_domain_mode = st.radio(
+        "작업 과목 모드 선택",
+        options=[
+            "📚 수학 · 사회 · 과학 · 한국사 (개념서 범위 추출 & 상위 용어 개조)",
+            "📖 국어 (지문 분석지 PDF & 변형문제 세트 생성)",
+            "🔤 영어 (지문 분석지 PDF & 수능 독해 유형 변형)",
+        ],
+        horizontal=True,
+        key="tab2_domain_mode",
+    )
+    is_tab2_english_mode = tab2_domain_mode.startswith("🔤")
+    is_tab2_korean_mode = tab2_domain_mode.startswith("📖")
+    if is_tab2_english_mode:
+        from src.ui.tab2_english import _render_tab2_english_transform_section
+
+        _render_tab2_english_transform_section(ctx)
+    elif is_tab2_korean_mode:
+        _render_tab2_korean_transform_section(ctx)
+    else:
+        _render_concept_matching_and_extract_section(ctx)
+
+    matched_items: list[dict[str, Any]] = st.session_state.get("matched_items") or []
+    is_eng_analysis_submode = is_tab2_english_mode and (
+        "분석지" in str(st.session_state.get("tab2_eng_sub_mode", ""))
+    )
+    if matched_items and not is_eng_analysis_submode:
+        from src.ui.exam_studio import render_exam_studio_page
+
+        st.markdown("---")
+        render_exam_studio_page(ctx)
 

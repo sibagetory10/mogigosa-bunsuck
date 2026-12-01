@@ -43,6 +43,7 @@ from src.config import (
 from src.fx_rate import get_daily_gemini_fx_rate
 from src.ui.common import create_lazy_tabs, is_container_open
 from src.ui.context import AppContext
+from src.ui_styles import render_page_header
 
 
 def _render_payment_admin_section(
@@ -710,6 +711,11 @@ def _render_db_admin_hub(ctx: AppContext) -> None:
 
 
 def _render_admin_panel(ctx: AppContext) -> None:
+    render_page_header(
+        "관리자 콘솔",
+        "회원 등급·입금 승인, 실매출·원가율 모니터링, DB·캐시 풀 및 서버 동기화를 관리합니다.",
+        badge="ADMIN",
+    )
     tab_members, tab_db, tab_server = create_lazy_tabs(
         [
             "👥 회원 · 결제 · 비용",

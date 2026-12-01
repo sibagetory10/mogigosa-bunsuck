@@ -29,7 +29,7 @@ from src.ui.common import (
     usage_scope,
 )
 from src.ui.context import AppContext
-from src.ui_styles import render_chips
+from src.ui_styles import render_chips, render_page_header
 
 def _parse_key_vocab_entry(raw: str) -> tuple[str, str]:
     """'resilience: 회복탄력성' · 'resilience (회복탄력성)' · 'take into account - 고려하다' 등을 (표제어, 뜻)으로 분리한다."""
@@ -431,7 +431,7 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
         if not exam_hits:
             st.caption(
                 "현재 DB에 저장된 영어 모의고사 지문에서는 일치하는 문장이 아직 발견되지 않았습니다. "
-                "([탭 1]에서 영어 모의고사를 추가하면 자동으로 지문 속 문맥이 연동됩니다.)"
+                "([기출문제 DB · 수집] 메뉴에서 영어 모의고사를 추가하면 자동으로 지문 속 문맥이 연동됩니다.)"
             )
         else:
             for h in exam_hits:
@@ -584,14 +584,14 @@ def _collect_exam_vocab_rows(records: list[QuestionRecord]) -> list[dict[str, st
 def _render_exam_vocab_subtab(ctx: AppContext) -> None:
     st.subheader("📝 기출 핵심 어휘 모아보기")
     st.caption(
-        "**[탭 1]**에서 분석·저장한 영어 모의고사 지문의 핵심 어휘(`key_vocabulary`)를 모아보고, "
+        "**[기출문제 DB · 수집]** 메뉴에서 분석·저장한 영어 모의고사 지문의 핵심 어휘(`key_vocabulary`)를 모아보고, "
         "토큰 소모 없이 내 단어장에 바로 담거나 사전으로 상세 조회할 수 있습니다."
     )
 
     records = ctx.storage.load_db_readonly()
     eng_exams = sorted({r.exam_name for r in records if getattr(r, "subject_category", "") == "영어"})
     if not eng_exams:
-        st.info("아직 DB에 저장된 영어 모의고사가 없습니다. **[탭 1]**에서 영어 시험지를 업로드해 주세요.")
+        st.info("아직 DB에 저장된 영어 모의고사가 없습니다. **[기출문제 DB · 수집]** 메뉴에서 영어 시험지를 업로드해 주세요.")
         return
 
     fc1, fc2 = st.columns([1.8, 1.4])
@@ -697,36 +697,43 @@ def _render_exam_vocab_subtab(ctx: AppContext) -> None:
                     st.rerun()
 
 def render_tab4(ctx: AppContext) -> None:
-    """[탭 4] 올인원 수능 영단어 사전 · 기출 어휘 연동 · 개인 단어장 & PDF · 암기 퀴즈 UI."""
+    """[영단어장] 올인원 수능 영단어 사전 · 기출 어휘 연동 · 개인 단어장 & PDF · 암기 퀴즈 UI."""
+    render_page_header(
+        "수능 영단어장 · 암기 퀴즈",
+        "수능 필수 시드 사전, 기출 어휘 자동 수집, 나만의 단어장 PDF와 실전 퀴즈를 한곳에서 이용하세요.",
+        badge="VOCABULARY",
+    )
+    vocab_opts = [
+        "단어 · 숙어 검색",
+        "기출 핵심 어휘",
+        "나만의 단어장 · PDF",
+        "영단어 암기 퀴즈",
+    ]
     if st.session_state.pop("tab4_switch_to_search", False):
-        st.session_state["tab4_dict_subtabs"] = "🔍 단어 · 숙어 검색"
+        st.session_state["tab4_dict_subtabs"] = vocab_opts[0]
+    if st.session_state.get("tab4_dict_subtabs") not in vocab_opts:
+        st.session_state["tab4_dict_subtabs"] = vocab_opts[0]
 
-    sub_search, sub_exam_vocab, sub_wordbook, sub_quiz = create_lazy_tabs(
-        [
-            "🔍 단어 · 숙어 검색",
-            "📝 기출 어휘 모아보기",
-            "⭐ 나만의 단어장 & PDF",
-            "🎯 영단어 암기 퀴즈",
-        ],
-        key="tab4_dict_subtabs",
+    active_vocab_view = (
+        st.segmented_control(
+            "영단어장 메뉴 선택",
+            options=vocab_opts,
+            required=True,
+            label_visibility="collapsed",
+            key="tab4_dict_subtabs",
+        )
+        or vocab_opts[0]
     )
 
-    with sub_search:
-        if is_container_open(sub_search):
-            _render_dict_search_subtab(ctx)
+    if active_vocab_view == vocab_opts[0]:
+        _render_dict_search_subtab(ctx)
+    elif active_vocab_view == vocab_opts[1]:
+        _render_exam_vocab_subtab(ctx)
+    elif active_vocab_view == vocab_opts[2]:
+        from src.ui.tab4_vocab_quiz import _render_user_wordbook_subtab
 
-    with sub_exam_vocab:
-        if is_container_open(sub_exam_vocab):
-            _render_exam_vocab_subtab(ctx)
+        _render_user_wordbook_subtab(ctx)
+    else:
+        from src.ui.tab4_vocab_quiz import _render_vocab_quiz_fragment
 
-    with sub_wordbook:
-        if is_container_open(sub_wordbook):
-            from src.ui.tab4_vocab_quiz import _render_user_wordbook_subtab
-
-            _render_user_wordbook_subtab(ctx)
-
-    with sub_quiz:
-        if is_container_open(sub_quiz):
-            from src.ui.tab4_vocab_quiz import _render_vocab_quiz_fragment
-
-            _render_vocab_quiz_fragment(ctx)
+        _render_vocab_quiz_fragment(ctx)

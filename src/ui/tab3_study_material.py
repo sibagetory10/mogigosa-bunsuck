@@ -28,6 +28,7 @@ from src.ui.common import (
     sanitize_id_part,
 )
 from src.ui.context import AppContext
+from src.ui.navigation import navigate_to
 from src.ui_styles import render_chips
 
 _SUBJECT_OPTIONS: tuple[SubjectCategory, ...] = ("과학", "수학", "사회", "한국사", "국어", "영어")
@@ -454,7 +455,9 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                 )
             with c2:
                 if st.button(
-                    "🎯 탭 2로 담기",
+                    "이 자료로 출제하기",
+                    icon=":material/bolt:",
+                    type="primary",
                     key=f"{key_prefix}_handoff_{m_idx}_{mat.id}",
                     width="stretch",
                 ):
@@ -462,9 +465,17 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                         "material_id": mat.id,
                         "subject_category": mat.subject_category,
                     }
-                    st.success(
-                        f"✅ `{mat.material_title}` 자료를 담았습니다! 상단 **[🎯 탭 2]**를 클릭하면 해당 과목에서 바로 선택되어 있습니다."
+                    target_route = (
+                        "english"
+                        if mat.subject_category == "영어"
+                        else ("korean" if mat.subject_category == "국어" else "concept")
                     )
+                    if ctx.pages and target_route in ctx.pages:
+                        navigate_to(ctx, target_route)
+                    else:
+                        st.success(
+                            f"✅ `{mat.material_title}` 자료를 담았습니다! 해당 과목 출제 메뉴를 열면 미리 선택되어 있습니다."
+                        )
             with c3:
                 st.download_button(
                     "📦 JSON",

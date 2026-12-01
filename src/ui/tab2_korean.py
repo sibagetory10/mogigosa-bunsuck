@@ -38,7 +38,8 @@ from src.ui.common import (
     try_reserve_credits,
 )
 from src.ui.context import AppContext
-from src.ui_styles import render_chips
+from src.ui.navigation import navigate_to
+from src.ui_styles import render_chips, render_page_header
 
 _KOR_SECTIONS = ["독서", "문학", "화법과 작문", "언어와 매체"]
 
@@ -75,8 +76,8 @@ def _filter_korean_db_sets(
     if not kor_recs:
         st.info(
             "아직 DB에 저장된 **국어 지문 세트**가 없습니다. "
-            "**[📥 탭 1]**에서 국어 모의고사 문제지+해설지 PDF를 먼저 수집·추출하거나, "
-            "우측 **[✍️ 새 국어 지문 직접 붙여넣기]** 탭을 이용해 주세요."
+            "**[기출문제 DB · 수집]** 메뉴에서 국어 모의고사 문제지+해설지 PDF를 먼저 수집·추출하거나, "
+            "**[새 국어 지문 직접 입력]** 탭을 이용해 주세요."
         )
         return False, []
 
@@ -462,10 +463,15 @@ def _execute_korean_transform_jobs(
         charged=actual_credits,
     )
     pool_detail = f"DB 풀 즉시 로드 {cache_hit_cnt}세트 · 신규 AI 생성·DB 저장 {ai_gen_cnt}세트"
-    st.success(
-        f"🎯 총 **{succeeded_sets}개 지문 세트({len(assembled)}문항)**의 수능형 국어 변형 문제 출제가 완료되었습니다! "
-        f"({pool_detail}) 아래 모드 A(시험지 PDF) 또는 모드 B(웹 바로 풀기)에서 확인하세요.{rem_msg}"
+    done_msg = (
+        f"🎯 총 {succeeded_sets}개 지문 세트({len(assembled)}문항)의 수능형 국어 변형 문제 출제가 완료되었습니다! "
+        f"({pool_detail}){rem_msg}"
     )
+    if ctx.pages and "solve" in ctx.pages:
+        st.session_state["solve_flash_banner"] = done_msg
+        navigate_to(ctx, "solve")
+    else:
+        st.success(done_msg)
 
 
 def _render_korean_study_material_selector(
@@ -484,7 +490,7 @@ def _render_korean_study_material_selector(
     if not kor_mats:
         st.info(
             "아직 공용 DB에 등록된 국어 학습자료가 없습니다. "
-            "**[📚 탭 3 → 📝 학습지·수업자료 공용 DB]**에서 국어 프린트/작품 유인물 PDF 또는 이미지를 먼저 등록해 주세요."
+            "**[개념서 · 학습자료 DB]** 메뉴에서 국어 프린트/작품 유인물 PDF 또는 이미지를 먼저 등록해 주세요."
         )
         return False, [], []
 
@@ -494,7 +500,7 @@ def _render_korean_study_material_selector(
             if hm.id == handoff_id:
                 for ps in hm.passages:
                     st.session_state[f"{key_prefix}_sm_p_chk_{hm.id}_{ps.passage_index}"] = True
-                st.info(f"📌 탭 3에서 담은 국어 학습지 **`{hm.material_title}`** 지문이 미리 선택되었습니다.")
+                st.info(f"📌 공용 학습자료 DB에서 담은 국어 학습지 **`{hm.material_title}`** 지문이 미리 선택되었습니다.")
 
     f1, f2, f3 = st.columns([1.0, 1.0, 1.5])
     avail_schools = sorted({m.school_or_source for m in kor_mats if m.school_or_source})
@@ -605,15 +611,27 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
         else "1회 문항 수 **제한 없음**"
     )
 
-    kor_tab_db, kor_tab_sm, kor_tab_direct = st.tabs(
-        [
-            "📂 기출 DB 국어 지문에서 선택 (회차·영역별 검색)",
-            "📝 공용 학습지·수업자료 국어 지문 선택 (Pro · ADMIN)",
-            "✍️ 새 국어 지문 직접 붙여넣기",
-        ]
+    kor_src_opts = [
+        "기출 DB 국어 지문 세트",
+        "공용 내신 학습지 DB (PRO · ADMIN)",
+        "새 국어 지문 직접 입력",
+    ]
+    if st.session_state.get("tab2_kor_handoff_mat_id"):
+        st.session_state["tab2_kor_src_mode"] = kor_src_opts[1]
+    if st.session_state.get("tab2_kor_src_mode") not in kor_src_opts:
+        st.session_state["tab2_kor_src_mode"] = kor_src_opts[0]
+    kor_src_mode = (
+        st.segmented_control(
+            "지문 출처 선택",
+            options=kor_src_opts,
+            required=True,
+            label_visibility="collapsed",
+            key="tab2_kor_src_mode",
+        )
+        or kor_src_opts[0]
     )
 
-    with kor_tab_db:
+    if kor_src_mode == kor_src_opts[0]:
         has_db_recs, filtered_sets = _filter_korean_db_sets(ctx, key_prefix="tab2_kor_tr")
         if has_db_recs:
             if not filtered_sets:
@@ -715,7 +733,7 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
                             force_regenerate=force_regen_db,
                         )
 
-    with kor_tab_sm:
+    elif kor_src_mode == kor_src_opts[1]:
         has_kor_sm, kor_sm_checked, kor_rel_checked = _render_korean_study_material_selector(
             ctx, key_prefix="tab2_kor_sm_tr"
         )
@@ -818,7 +836,7 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
                         force_regenerate=sm_force_regen,
                     )
 
-    with kor_tab_direct:
+    else:
         with st.form("tab2_kor_direct_transform_form", border=True):
             st.markdown("**✍️ 변형할 새 국어 지문을 붙여넣고 영역과 세트 문항 수를 선택하세요:**")
             d_c1, d_c2, d_c3, d_c4 = st.columns([1.3, 0.9, 1.0, 0.8])
@@ -942,23 +960,44 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
 
 
 def _render_tab2_korean_transform_section(ctx: AppContext) -> None:
-    """탭 2 국어 과목 전용: [변형문제 생성]과 [국어 지문 분석지 PDF 생성] 작업 모드로 분리해 렌더링한다."""
-    st.subheader("1️⃣ 국어 작업 모드 선택")
-    kor_sub_mode = st.radio(
-        "수행할 국어 작업을 선택하세요",
-        options=[
-            "🚀 국어 지문 세트 변형문제 생성",
-            "📑 국어 지문 정밀 분석지 PDF 생성",
-        ],
-        horizontal=True,
-        key="tab2_kor_sub_mode",
+    """국어 과목 전용: [국어 지문 세트 변형 출제]와 [국어 지문 정밀 분석지 PDF] 모드를 렌더링한다."""
+    kor_mode_opts = [
+        "국어 지문 세트 변형 출제",
+        "국어 지문 정밀 분석지 PDF",
+    ]
+    if st.session_state.get("tab2_kor_sub_mode") not in kor_mode_opts:
+        st.session_state["tab2_kor_sub_mode"] = kor_mode_opts[0]
+    kor_sub_mode = (
+        st.segmented_control(
+            "국어 작업 모드 선택",
+            options=kor_mode_opts,
+            required=True,
+            label_visibility="collapsed",
+            key="tab2_kor_sub_mode",
+        )
+        or kor_mode_opts[0]
     )
-    if kor_sub_mode.startswith("📑"):
+    if "분석지" in kor_sub_mode:
         from src.ui.tab2_korean_analysis import _render_korean_analysis_submode
 
         _render_korean_analysis_submode(ctx)
     else:
         _render_korean_transform_submode(ctx)
+
+
+def render_korean_workspace_page(ctx: AppContext) -> None:
+    """전용 [국어 변형 · 분석지] 워크스페이스 페이지를 렌더링한다."""
+    render_page_header(
+        "국어 세트 변형 · 지문 분석지",
+        "독서·문학·화작·언매 지문을 2-Gate 검수로 세트 재구성하거나 구조도 포함 분석지 PDF를 제작합니다.",
+        badge="KOREAN 2-GATE",
+    )
+    _pending_sm = st.session_state.pop("_pending_tab2_study_material_handoff", None)
+    if isinstance(_pending_sm, dict) and _pending_sm.get("material_id"):
+        st.session_state["tab2_kor_handoff_mat_id"] = str(_pending_sm["material_id"])
+        st.session_state["tab2_kor_sub_mode"] = "국어 지문 세트 변형 출제"
+        st.session_state["tab2_kor_src_mode"] = "공용 내신 학습지 DB (PRO · ADMIN)"
+    _render_tab2_korean_transform_section(ctx)
 
 
 def render_tab2_korean_transform_section(

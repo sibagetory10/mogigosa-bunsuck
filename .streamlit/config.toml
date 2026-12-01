@@ -9,8 +9,18 @@ gatherUsageStats = false
 
 [theme]
 base = "light"
-primaryColor = "#2563EB"
-backgroundColor = "#F8FAFC"
+primaryColor = "#3182F6"
+backgroundColor = "#F7F8FA"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#0F172A"
-font = "sans serif"
+textColor = "#191F28"
+borderColor = "#E5E8EB"
+baseRadius = "14px"
+buttonRadius = "10px"
+showSidebarBorder = true
+headingFontWeights = [800, 700, 700, 700, 600, 600]
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F2F4F6"
+textColor = "#191F28"
+borderColor = "#E5E8EB"

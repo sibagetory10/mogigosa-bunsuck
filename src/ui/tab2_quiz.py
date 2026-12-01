@@ -100,23 +100,34 @@ def _render_mode_b_solve_fragment(
     rewrite_model: str | None = None,
 ) -> None:
     """모드 B(웹에서 바로 풀기 & 자동 채점 + AI 자동 해설/채팅 + 문항별 개별 재변환) 전용 프래그먼트."""
-    st.markdown("#### ✏️ 실전 풀이 & 자동 채점 + 개념서 기반 AI 자동 해설")
+    st.markdown("#### ✏️ 실전 풀이 & 자동 채점 + AI 자동 해설")
 
-    # 채점 완료 시 상단 성적표 카드 UI
-    if st.session_state.get("graded"):
-        correct_cnt = 0
-        ox_pills: list[str] = []
-        for idx_g, item in enumerate(matched_items, start=1):
-            q: QuestionRecord = item["question"]
-            rw: RewrittenQuestion | None = item.get("rewritten")
-            truth = rw.preserved_answer if rw else q.answer
-            user_val = st.session_state["user_answers"].get(q.id, "")
-            is_ok = normalize_answer(user_val) == normalize_answer(truth) and normalize_answer(user_val) != ""
+    is_graded = bool(st.session_state.get("graded"))
+    user_answers_map: dict[str, Any] = st.session_state.get("user_answers") or {}
+    item_statuses: list[tuple[int, dict[str, Any], bool, bool]] = []
+    correct_cnt = 0
+    unanswered_cnt = 0
+    ox_pills: list[str] = []
+
+    for idx_g, item in enumerate(matched_items, start=1):
+        q: QuestionRecord = item["question"]
+        rw: RewrittenQuestion | None = item.get("rewritten")
+        truth = rw.preserved_answer if rw else q.answer
+        user_val = str(user_answers_map.get(q.id, "") or "")
+        is_answered = normalize_answer(user_val) != ""
+        is_ok = is_answered and (normalize_answer(user_val) == normalize_answer(truth))
+        if not is_answered:
+            unanswered_cnt += 1
+        if is_graded:
             if is_ok:
                 correct_cnt += 1
                 ox_pills.append(f"<span class='score-ox-pill score-ox-ok'>Q{idx_g:02d} ⭕</span>")
             else:
                 ox_pills.append(f"<span class='score-ox-pill score-ox-no'>Q{idx_g:02d} ❌</span>")
+        item_statuses.append((idx_g, item, is_answered, is_ok))
+
+    # 채점 완료 시 상단 성적표 카드 UI
+    if is_graded:
         total_q = len(matched_items)
         score_pct = round((correct_cnt / max(1, total_q)) * 100, 1)
         st.markdown(
@@ -136,18 +147,78 @@ def _render_mode_b_solve_fragment(
             unsafe_allow_html=True,
         )
 
+    if is_graded:
+        wrong_cnt = len(matched_items) - correct_cnt
+        filter_opts = ["전체 문항", "오답 문항만", "정답 문항만"]
+        filter_counts = {
+            "전체 문항": len(matched_items),
+            "오답 문항만": wrong_cnt,
+            "정답 문항만": correct_cnt,
+        }
+    else:
+        filter_opts = ["전체 문항", "미응답 문항"]
+        filter_counts = {
+            "전체 문항": len(matched_items),
+            "미응답 문항": unanswered_cnt,
+        }
+
+    selected_filter = (
+        st.pills(
+            "문항 보기 필터",
+            options=filter_opts,
+            default="전체 문항",
+            format_func=lambda opt: f"{opt} ({filter_counts.get(opt, 0)})",
+            label_visibility="collapsed",
+            key="quiz_question_view_filter",
+        )
+        or "전체 문항"
+    )
+    if selected_filter not in filter_opts:
+        selected_filter = "전체 문항"
+
+    filtered_statuses = [
+        (seq_num, it, is_ans, is_ok)
+        for (seq_num, it, is_ans, is_ok) in item_statuses
+        if (
+            selected_filter == "전체 문항"
+            or (selected_filter == "미응답 문항" and not is_ans)
+            or (selected_filter == "오답 문항만" and not is_ok)
+            or (selected_filter == "정답 문항만" and is_ok)
+        )
+    ]
+
+    if not filtered_statuses:
+        st.info(f"'{selected_filter}' 조건에 해당하는 문항이 없습니다.")
+
     from src.pdf.exam_pdf import _compute_korean_set_ranges, _resolve_korean_item_passage_info
 
     kor_set_starts = _compute_korean_set_ranges(matched_items)
+    kor_group_by_idx: dict[int, tuple[int, int, str, str, str, bool]] = {}
+    for start_i, (s_num, e_num, g_key, s_inst, s_clean_p, s_keep_lines) in kor_set_starts.items():
+        span_len = max(1, e_num - s_num + 1)
+        for offset_i in range(span_len):
+            if start_i + offset_i < len(matched_items):
+                kor_group_by_idx[start_i + offset_i] = (
+                    s_num,
+                    e_num,
+                    g_key,
+                    s_inst,
+                    s_clean_p,
+                    s_keep_lines,
+                )
+    shown_kor_groups: set[str] = set()
 
-    for seq_num, item in enumerate(matched_items, start=1):
+    for seq_num, item, _, _ in filtered_statuses:
         idx_0 = seq_num - 1
-        if idx_0 in kor_set_starts:
-            s_num, e_num, _, s_inst, s_clean_p, s_keep_lines = kor_set_starts[idx_0]
-            st.markdown(
-                _build_korean_set_passage_box_html(s_num, e_num, s_inst, s_clean_p, s_keep_lines),
-                unsafe_allow_html=True,
-            )
+        kor_grp = kor_group_by_idx.get(idx_0)
+        if kor_grp is not None:
+            s_num, e_num, g_key, s_inst, s_clean_p, s_keep_lines = kor_grp
+            if g_key not in shown_kor_groups:
+                shown_kor_groups.add(g_key)
+                st.markdown(
+                    _build_korean_set_passage_box_html(s_num, e_num, s_inst, s_clean_p, s_keep_lines),
+                    unsafe_allow_html=True,
+                )
 
         q = item["question"]
         j = item.get("judgment")
@@ -262,6 +333,19 @@ def _render_mode_b_solve_fragment(
                         "<div style='text-align:right;'><span class='chip chip-green'>📌 원문 그대로 출제</span></div>",
                         unsafe_allow_html=True,
                     )
+                if len(matched_items) > 1:
+                    if st.button(
+                        "제외",
+                        icon=":material/close:",
+                        key=f"quiz_exclude_q_{idx_0}_{q.id}",
+                        width="stretch",
+                    ):
+                        new_items = [it for i_m, it in enumerate(matched_items) if i_m != idx_0]
+                        st.session_state["matched_items"] = new_items
+                        st.session_state["generated_exam_pdf"] = None
+                        st.session_state["generated_exam_pdf_sig"] = ""
+                        st.session_state.get("user_answers", {}).pop(q.id, None)
+                        st.rerun()
 
             # 문제 본문 표시
             if rw is not None:

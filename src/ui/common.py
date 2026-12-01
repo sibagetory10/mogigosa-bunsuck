@@ -99,6 +99,7 @@ def _init_session_defaults() -> None:
         "trigger_retry_failed": False,
         "db_search_submitted": False,
         "db_search_filters": {},
+        "solve_flash_banner": None,
     }
     for k, v in defaults.items():
         if k not in st.session_state:

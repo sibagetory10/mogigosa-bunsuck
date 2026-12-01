@@ -28,7 +28,7 @@ from src.ui.common import (
     sanitize_id_part,
 )
 from src.ui.context import AppContext
-from src.ui_styles import render_chips
+from src.ui_styles import render_chips, render_page_header
 
 
 def _render_ncic_curriculum_manager(key_prefix: str = "ncic", ctx: AppContext | None = None) -> None:
@@ -172,7 +172,7 @@ def _render_concept_book_builder_section(ctx: AppContext, key_prefix: str = "tab
         st.warning(
             "🔒 **공용 개념서·교과서 DB 구축 및 공유 기능은 Pro(VIP) · ADMIN 등급 전용입니다.**\n\n"
             f"현재 로그인 등급: **{TIER_LABELS.get(ctx.current_user.tier, ctx.current_user.tier)} ({ctx.current_user.tier})** — "
-            "관리자에게 Pro(VIP) 승급을 요청하시거나, [🎯 탭 2]의 **개별 개념서 PDF 직접 업로드** 기능을 이용해 주세요."
+            "멤버십을 업그레이드하시거나, **[수·사·과·한 맞춤 출제 → 개념서 · 학습지 PDF 직접 업로드]** 기능을 이용해 주세요."
         )
         return
 
@@ -648,19 +648,31 @@ render_concept_book_builder_section = _render_concept_book_builder_section
 
 
 def render_tab3(ctx: AppContext) -> None:
-    render_ncic_curriculum_manager(key_prefix="tab3", ctx=ctx)
-    tab3_concepts, tab3_study_mats = create_lazy_tabs(
-        [
-            "📚 개념서·교과서 공용 DB",
-            "📝 학습지·수업자료 공용 DB (전 과목)",
-        ],
-        key="tab3_sub_tabs",
+    render_page_header(
+        "개념서 · 내신 학습자료 공용 DB",
+        "공용 개념서·교과서 단원과 전 과목 학교 학습자료 DB를 구축하고 출제 화면으로 바로 연결합니다.",
+        badge="MATERIAL DB",
     )
-    with tab3_concepts:
-        if is_container_open(tab3_concepts):
-            render_concept_book_builder_section(ctx, key_prefix="tab3")
-    with tab3_study_mats:
-        if is_container_open(tab3_study_mats):
-            from src.ui.tab3_study_material import render_study_material_builder_section
+    render_ncic_curriculum_manager(key_prefix="tab3", ctx=ctx)
+    tab3_opts = [
+        "내신 학습지 · 수업자료 공용 DB (전 과목)",
+        "공용 개념서 · 교과서 DB",
+    ]
+    if st.session_state.get("tab3_sub_mode") not in tab3_opts:
+        st.session_state["tab3_sub_mode"] = tab3_opts[0]
+    selected_t3 = (
+        st.segmented_control(
+            "자료 DB 종류 선택",
+            options=tab3_opts,
+            required=True,
+            label_visibility="collapsed",
+            key="tab3_sub_mode",
+        )
+        or tab3_opts[0]
+    )
+    if selected_t3 == tab3_opts[0]:
+        from src.ui.tab3_study_material import render_study_material_builder_section
 
-            render_study_material_builder_section(ctx, key_prefix="tab3_sm")
+        render_study_material_builder_section(ctx, key_prefix="tab3_sm")
+    else:
+        render_concept_book_builder_section(ctx, key_prefix="tab3")

@@ -40,7 +40,8 @@ from src.ui.common import (
     try_reserve_credits,
 )
 from src.ui.context import AppContext
-from src.ui_styles import render_chips
+from src.ui.navigation import navigate_to
+from src.ui_styles import render_chips, render_page_header
 
 def _resolve_tab2_english_rewrite_model(key_suffix: str = "eng") -> tuple[str, bool]:
     """탭 2 영어 지문 변형 모델을 전 등급 동일하게 초경량 Gemini 3.5 Flash-Lite로 통일한다."""
@@ -279,7 +280,12 @@ def _execute_english_transform_jobs(
         ctx.current_user.username if ctx.current_user is not None else "",
         charged=actual_credits,
     )
-    st.success(f"🎯 총 **{len(assembled)}문항**의 수능형 영어 변형 문제 출제가 완료되었습니다! 아래 모드 A(시험지 PDF) 또는 모드 B(웹 바로 풀기)에서 확인하세요.{rem_msg}")
+    done_msg = f"🎯 총 {len(assembled)}문항의 수능형 영어 변형 문제 출제가 완료되었습니다.{rem_msg}"
+    if ctx.pages and "solve" in ctx.pages:
+        st.session_state["solve_flash_banner"] = done_msg
+        navigate_to(ctx, "solve")
+    else:
+        st.success(done_msg)
 def _filter_english_db_passages(
     ctx: AppContext,
     key_prefix: str,
@@ -297,8 +303,8 @@ def _filter_english_db_passages(
     if not eng_reading_recs:
         st.info(
             "아직 DB에 저장된 **영어 독해(18~45번) 지문**이 없습니다. "
-            "**[📥 탭 1]**에서 영어 모의고사 문제지+해설지 PDF를 먼저 수집·추출하거나, "
-            "우측 **[✍️ 새 영어 지문 직접 붙여넣기]** 탭을 이용해 주세요."
+            "**[기출문제 DB · 수집]** 메뉴에서 영어 모의고사 문제지+해설지 PDF를 먼저 수집·추출하거나, "
+            "**[새 영어 지문 직접 입력]** 탭을 이용해 주세요."
         )
         return False, []
 
@@ -407,7 +413,7 @@ def _render_english_study_material_selector(
     if not eng_mats:
         st.info(
             "아직 공용 DB에 등록된 영어 학습자료가 없습니다. "
-            "**[📚 탭 3 → 📝 학습지·수업자료 공용 DB]**에서 영어 프린트/외부지문 PDF 또는 이미지를 먼저 등록해 주세요."
+            "**[개념서 · 학습자료 DB]** 메뉴에서 영어 프린트/외부지문 PDF 또는 이미지를 먼저 등록해 주세요."
         )
         return False, [], []
 
@@ -417,7 +423,7 @@ def _render_english_study_material_selector(
             if hm.id == handoff_id:
                 for ps in hm.passages:
                     st.session_state[f"{key_prefix}_sm_p_chk_{hm.id}_{ps.passage_index}"] = True
-                st.info(f"📌 탭 3에서 담은 영어 학습지 **`{hm.material_title}`** 지문이 미리 선택되었습니다.")
+                st.info(f"📌 공용 학습자료 DB에서 담은 영어 학습지 **`{hm.material_title}`** 지문이 미리 선택되었습니다.")
 
     f1, f2 = st.columns([1.0, 1.5])
     avail_schools = sorted({m.school_or_source for m in eng_mats if m.school_or_source})
@@ -509,15 +515,27 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
     user_max_jobs = get_max_batch_questions(ctx.current_user)
     max_limit_badge = f"1회 최대 **{user_max_jobs}문항**" if user_max_jobs is not None else "1회 문항 수 **제한 없음**"
 
-    eng_tab_db, eng_tab_sm, eng_tab_direct = st.tabs(
-        [
-            "📂 기출 DB 영어 지문에서 선택 (회차·원래 유형별 검색)",
-            "📝 공용 학습지·수업자료 영어 지문 선택 (Pro · ADMIN)",
-            "✍️ 새 영어 지문 직접 붙여넣기",
-        ]
+    eng_src_opts = [
+        "기출 DB 영어 지문",
+        "공용 내신 학습지 DB (PRO · ADMIN)",
+        "새 영어 지문 직접 입력",
+    ]
+    if st.session_state.get("tab2_eng_handoff_mat_id"):
+        st.session_state["tab2_eng_src_mode"] = eng_src_opts[1]
+    if st.session_state.get("tab2_eng_src_mode") not in eng_src_opts:
+        st.session_state["tab2_eng_src_mode"] = eng_src_opts[0]
+    eng_src_mode = (
+        st.segmented_control(
+            "지문 출처 선택",
+            options=eng_src_opts,
+            required=True,
+            label_visibility="collapsed",
+            key="tab2_eng_src_mode",
+        )
+        or eng_src_opts[0]
     )
 
-    with eng_tab_db:
+    if eng_src_mode == eng_src_opts[0]:
         has_db_recs, filtered_passages = _filter_english_db_passages(ctx, key_prefix="tab2_eng_tr")
         if has_db_recs:
             assign_mode = st.radio(
@@ -685,7 +703,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                                 use_precision_mode=use_precision_mode,
                             )
 
-    with eng_tab_sm:
+    elif eng_src_mode == eng_src_opts[1]:
         has_sm, sm_checked, rel_checked = _render_english_study_material_selector(
             ctx, key_prefix="tab2_eng_sm_tr"
         )
@@ -801,7 +819,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                         use_precision_mode=use_precision_mode,
                     )
 
-    with eng_tab_direct:
+    else:
         with st.form("tab2_eng_direct_transform_form", border=True):
             st.markdown("**✍️ 변형할 새 영어 지문을 붙여넣고 원하는 수능 독해 유형을 선택하세요:**")
             d_c1, d_c2 = st.columns([1.2, 1.8])
@@ -925,23 +943,44 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                     use_precision_mode=use_precision_mode,
                 )
 def _render_tab2_english_transform_section(ctx: AppContext) -> None:
-    """탭 2 영어 과목 전용: [변형문제 생성]과 [영어 지문 분석지 PDF 생성] 작업 모드로 분리해 렌더링한다."""
-    st.subheader("1️⃣ 영어 작업 모드 선택")
-    eng_sub_mode = st.radio(
-        "수행할 영어 작업을 선택하세요",
-        options=[
-            "🚀 수능 독해 유형 변형문제 생성",
-            "📑 영어 지문 정밀 분석지 PDF 생성",
-        ],
-        horizontal=True,
-        key="tab2_eng_sub_mode",
+    """영어 과목 전용: [수능 독해 유형 변형 출제]와 [영어 지문 정밀 분석지 PDF] 모드를 렌더링한다."""
+    eng_mode_opts = [
+        "수능 독해 유형 변형 출제",
+        "영어 지문 정밀 분석지 PDF",
+    ]
+    if st.session_state.get("tab2_eng_sub_mode") not in eng_mode_opts:
+        st.session_state["tab2_eng_sub_mode"] = eng_mode_opts[0]
+    eng_sub_mode = (
+        st.segmented_control(
+            "영어 작업 모드 선택",
+            options=eng_mode_opts,
+            required=True,
+            label_visibility="collapsed",
+            key="tab2_eng_sub_mode",
+        )
+        or eng_mode_opts[0]
     )
-    if eng_sub_mode.startswith("📑"):
+    if "분석지" in eng_sub_mode:
         from src.ui.tab2_english_analysis import _render_english_analysis_submode
 
         _render_english_analysis_submode(ctx)
     else:
         _render_english_transform_submode(ctx)
+
+
+def render_english_workspace_page(ctx: AppContext) -> None:
+    """전용 [영어 변형 · 분석지] 워크스페이스 페이지를 렌더링한다."""
+    render_page_header(
+        "영어 변형 · 지문 분석지",
+        "수능·모의고사 11종 독해 유형 변형 문제(Engine v3)와 문장별 정밀 분석지 PDF를 생성합니다.",
+        badge="ENGLISH ENGINE V3",
+    )
+    _pending_sm = st.session_state.pop("_pending_tab2_study_material_handoff", None)
+    if isinstance(_pending_sm, dict) and _pending_sm.get("material_id"):
+        st.session_state["tab2_eng_handoff_mat_id"] = str(_pending_sm["material_id"])
+        st.session_state["tab2_eng_sub_mode"] = "수능 독해 유형 변형 출제"
+        st.session_state["tab2_eng_src_mode"] = "공용 내신 학습지 DB (PRO · ADMIN)"
+    _render_tab2_english_transform_section(ctx)
 
 
 render_tab2_english_transform_section = _render_tab2_english_transform_section

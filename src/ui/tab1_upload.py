@@ -29,12 +29,17 @@ from src.ui.tab1_db_explorer import (
     _render_question_tag_details,
     render_tab1_db_explorer,
 )
+from src.ui_styles import render_page_header
 
 if TYPE_CHECKING:
     from src.pdf_parser import CroppedQuestion
 
 def render_tab1(ctx: AppContext) -> None:
-    st.subheader("1️⃣ 기출 PDF 수집 및 고해상도 자동 크롭 (250 DPI)")
+    render_page_header(
+        "기출문제 DB · 모의고사 수집",
+        "구축된 모의고사 기출 DB를 탐색·다운로드하거나 새 PDF를 업로드해 AI 자동 태깅합니다.",
+        badge="EXAM DATABASE",
+    )
     db_records = ctx.storage.load_db_readonly()
     _render_exam_coverage_board(ctx, db_records=db_records)
 
@@ -46,13 +51,37 @@ def render_tab1(ctx: AppContext) -> None:
         render_tab1_db_explorer(ctx, db_records=db_records)
         return
 
-    collect_mode = st.radio(
-        "수집 방식 선택",
-        options=["📤 수동 업로드 (기본)", "🔗 EBSi 링크 수집 (보조)"],
-        horizontal=True,
+    tab1_opts = ["기출문제 DB 탐색 · 다운로드", "신규 모의고사 PDF 수집 · AI 태깅"]
+    if st.session_state.get("tab1_main_view_mode") not in tab1_opts:
+        st.session_state["tab1_main_view_mode"] = tab1_opts[0]
+    tab1_view = (
+        st.segmented_control(
+            "기출 DB 작업 선택",
+            options=tab1_opts,
+            required=True,
+            label_visibility="collapsed",
+            key="tab1_main_view_mode",
+        )
+        or tab1_opts[0]
+    )
+    if tab1_view == tab1_opts[0]:
+        render_tab1_db_explorer(ctx, db_records=db_records)
+        return
+
+    collect_opts = ["수동 업로드 (기본)", "EBSi 링크 수집 (보조)"]
+    if st.session_state.get("tab1_collect_mode") not in collect_opts:
+        st.session_state["tab1_collect_mode"] = collect_opts[0]
+    collect_mode = (
+        st.segmented_control(
+            "수집 방식 선택",
+            options=collect_opts,
+            required=True,
+            key="tab1_collect_mode",
+        )
+        or collect_opts[0]
     )
 
-    if collect_mode == "🔗 EBSi 링크 수집 (보조)":
+    if collect_mode == collect_opts[1]:
         with st.container(border=True):
             ebsi_url = st.text_input(
                 "EBSi 기출 문제지 URL 입력",
@@ -651,6 +680,3 @@ def render_tab1(ctx: AppContext) -> None:
                                     allow_edit=can_admin_shared_db(ctx.current_user),
                                     allow_delete=False,
                                 )
-
-
-    render_tab1_db_explorer(ctx, db_records=db_records)
