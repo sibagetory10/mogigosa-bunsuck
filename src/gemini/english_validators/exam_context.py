@@ -4,17 +4,14 @@ import difflib
 import re
 from typing import Any
 
-from src.gemini.english_validators.transform_helpers import (
+from src.gemini.english_validators.passage_utils import (
     _ORDER_SEQ_RE,
+    _has_incomplete_english_blank,
+    _needs_english_passage_restoration,
     _normalize_pdf_hyphens,
     _preprocess_english_source_passage,
     _split_english_sentences,
     _strip_stray_exam_qnum_noise,
-)
-from src.gemini.english_validators.transform_validate import (
-    _has_exam_structure_markers,
-    _has_incomplete_english_blank,
-    _needs_english_passage_restoration,
 )
 from src.gemini.usage import _CIRCLED_DIGIT_TO_NUM, _normalize_extracted_answer
 from src.text_formatter import normalize_english_exam_text
@@ -169,34 +166,14 @@ def _is_clean_english_reconstruction(candidate: str, reference_passage: str) -> 
     return overlap >= 0.72
 
 
+_WORD_TOKEN_RE = re.compile(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*")
+
+
 def _extract_english_word_tokens(text: str) -> list[str]:
     """구문 표기(/, [], ())를 제거한 순수 영문 단어 토큰 목록을 추출한다."""
     s = (text or "").replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
     s = re.sub(r"[/\[\]\(\)]", " ", s)
     return re.findall(r"[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*", s)
-
-
-def _resolve_english_exam_point_title(orig_question_type: str = "", exam_point_note: str = "") -> str:
-    """문항 유형(및 노트 내용)에 맞는 기출 포인트 박스 동적 제목을 반환한다."""
-    qt = (orig_question_type or "").strip()
-    note = (exam_point_note or "").strip()
-    if "빈칸" in qt or "[기출 빈칸" in note:
-        return "기출 포인트 (원문 빈칸)"
-    if "무관" in qt or ("흐름" in qt and "관계" in qt) or "[제거된 무관한 문장" in note:
-        return "기출 포인트 (제거된 무관한 문장)"
-    if "순서" in qt or "[정답 순서" in note:
-        return "기출 포인트 (글의 순서)"
-    if "삽입" in qt or "[삽입 문장" in note:
-        return "기출 포인트 (문장 삽입)"
-    if "어법" in qt:
-        return "기출 포인트 (어법)"
-    if "어휘" in qt or "낱말" in qt:
-        return "기출 포인트 (어휘)"
-    if "함축" in qt:
-        return "기출 포인트 (함축 의미)"
-    if "요약" in qt:
-        return "기출 포인트 (요약문)"
-    return "기출 포인트"
 
 
 _HYPHEN_SUFFIX_LEVEL_RE = re.compile(
@@ -332,8 +309,7 @@ def _infer_blank_phrase_by_diff(raw_body_with_blank: str, completed_passage: str
     if not best_sent or best_score < 0.45:
         return ""
 
-    word_re = re.compile(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*")
-    cs_matches = list(word_re.finditer(best_sent))
+    cs_matches = list(_WORD_TOKEN_RE.finditer(best_sent))
     cs_low = [m.group(0).lower().replace("’", "'") for m in cs_matches]
     if not cs_matches:
         return ""
@@ -403,9 +379,8 @@ def _reconcile_words_against_question_body(
     if len(q_body) < 60 or re.search(r"[가-힣]", q_body):
         return raw_p
 
-    word_re = re.compile(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*")
-    p_matches = list(word_re.finditer(raw_p))
-    q_matches = list(word_re.finditer(q_body))
+    p_matches = list(_WORD_TOKEN_RE.finditer(raw_p))
+    q_matches = list(_WORD_TOKEN_RE.finditer(q_body))
     if len(p_matches) < 15 or len(q_matches) < 15:
         return raw_p
 

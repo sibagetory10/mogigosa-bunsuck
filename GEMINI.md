@@ -64,18 +64,18 @@
 - **`app.py` & `src/ui/navigation.py`**: 토스·매쓰플랫 클린 블루 디자인(`Pretendard Variable` + `#F7F8FA`/`#FFFFFF`/`#3182F6` + `.streamlit/config.toml` 네이티브 토큰) 및 `st.navigation` 멀티페이지 SaaS 라우터. 비로그인 시 `position="hidden"` 중앙 랜딩, 로그인 시 좌측 그룹 사이드바(`홈 대시보드` · `수·사·과·한` · `영어` · `국어` · `실전 풀이·PDF 출력` · `나의 시험지` · `영단어장` · `기출 DB` · `개념서·학습자료 DB` · `관리자`)와 `navigate_to()`(`?session=` 보존) 원클릭 화면 전환 제공.
 - **`src/ui/context.py` & `src/ui/common.py`**: 공유 `AppContext`(`pages` 라우트 맵 포함), `init_session_defaults`, `get_cached_storage`, `create_lazy_tabs`/`create_lazy_expander`, 경량 토큰 추적(`src.gemini.usage`), 시험지 자동 저장, 답안 정규화.
 - **`src/ui/auth_sidebar.py`, `guest_landing.py`, `home_dashboard.py`, `payment_modal.py`**: OAuth·세션 복원(`resolve_auth_session`), 재사용 인증 폼(`render_auth_card_body`), 중앙 로그인·3종 요금제 랜딩(`ADMIN` 미노출), 사이드바 컴팩트 계정·크레딧 패널(`render_sidebar_account_panel`), 액션형 홈 대시보드(크레딧·이어풀기·빠른 시작·최근 시험지·DB KPI), `@st.dialog` 결제 신청 모달.
-- **`src/ui/exam_studio.py` & `tab2_quiz.py` [실전 풀이 · PDF 출력]**: 상단 통합 액션 바(순서 섞기·번호순 정렬·초기화·즉시 PDF 다운로드) + `st.segmented_control` 뷰 전환(`웹 실전 풀이` / `PDF 상세 설정`), `st.pills` 문항 필터(`전체`/`미응답`/`오답`/`정답`), 국어 공통 지문 보호, 문항 제외 버튼, 자동 채점·AI 해설·1:1 채팅·개별 재변환.
-- **`src/ui/tab2_transform.py`, `tab2_english.py`, `tab2_english_analysis.py`, `tab2_korean.py`, `tab2_korean_analysis.py`**: 과목별 직행 출제 워크스페이스(`render_concept_workspace_page`, `render_english_workspace_page`, `render_korean_workspace_page`), 출제 완료 시 자동 저장 후 `solve` 스튜디오로 즉시 이동.
-- **`src/ui/tab1_upload.py`~`tab1_db_explorer.py`, `tab3_concept.py`, `tab3_study_material.py`, `tab4_dictionary.py`~`tab4_vocab_quiz.py`, `my_exams_tab.py`, `admin_tab.py`~`admin_pools.py`**: 기출 DB 탐색/수집, 개념서·학습자료 DB(`이 자료로 출제하기` 과목별 자동 이동), 영단어 사전/퀴즈, 보관함(`다시 풀기 · 출력` 즉시 이동), 관리자 콘솔.
+- **`src/ui/exam_studio.py`, `tab2_quiz.py`, `tab2_quiz_actions.py` [실전 풀이 · PDF 출력]**: 상단 통합 액션 바(순서 섞기·번호순 정렬·초기화·즉시 PDF 다운로드) + `st.segmented_control` 뷰 전환(`웹 실전 풀이` / `PDF 상세 설정`), `st.pills` 문항 필터(`전체`/`미응답`/`오답`/`정답`), 국어 공통 지문 보호, 문항 제외 버튼, 자동 채점·AI 해설·1:1 채팅·개별 재변환(`tab2_quiz_actions.py`).
+- **`src/ui/tab2_transform.py`(`tab2_study_material_panel.py`, `tab2_concept_extract.py`), `tab2_english.py`(`tab2_english_runner.py`), `tab2_english_analysis.py`, `tab2_korean.py`(`tab2_korean_runner.py`), `tab2_korean_analysis.py`**: 과목별 직행 출제 워크스페이스(`render_concept_workspace_page`, `render_english_workspace_page`, `render_korean_workspace_page`), 출제 완료 시 자동 저장 후 `solve` 스튜디오로 즉시 이동.
+- **`src/ui/tab1_upload.py`~`tab1_db_explorer.py`(`tab1_db_cards.py`), `tab3_concept.py`, `tab3_study_material.py`, `tab4_dictionary.py`~`tab4_vocab_quiz.py`, `my_exams_tab.py`, `admin_tab.py`~`admin_pools.py`**: 기출 DB 탐색/수집, 개념서·학습자료 DB(`이 자료로 출제하기` 과목별 자동 이동), 영단어 사전/퀴즈, 보관함(`다시 풀기 · 출력` 즉시 이동), 관리자 콘솔.
 
 ### 4.2 Gemini AI 도메인 서비스 (`src/gemini/` & 파사드)
 - **`src/gemini/usage.py` & `src/gemini/core.py`**: 경량 토큰 추적(`bind_usage_tracker`, `submit_with_usage_context`, `ForbiddenTermRemainingError`)과 GenAI 클라이언트·재시도·폴백·비전 최적화·구조화 파싱 분리.
 - **`src/gemini/exam_tagging.py`**: 시험지 헤더 메타데이터 추출, 문제지-해설지 AI 자동 페어링, 스캔본 문항 박스 감지, 과목별 배치 문항 태깅.
 - **`src/gemini/concept_book.py`**: 개념서 표지/목차/본문 단원 추출, 개념 화이트리스트(`ConceptWhitelist`) 추출, 문항-화이트리스트 적합성 매칭.
 - **`src/gemini/rewrite.py`**: 금지 상위 용어 제거 문항 개조(`rewrite_question_for_pdf`), 개념서 근거 해설, 후속 질의응답.
-- **`src/english_v3/` (`routing.py`, `schemas.py`, `preprocessor.py`, `discourse.py`, `transport.py`, `assembler.py`, `rules_gate.py`, `blind_validator.py`, `pipeline.py`, `batch_runner.py`)**: 백지 재설계 수능 영어 11종 변형 엔진 v3 (초경량 좌표/델타 스키마, `순서`/`삽입` 담화 0토큰 조립 + 단일 Blind Solver 통합 검수, 파이썬 하드규칙 Gate 1, 8종 Blind Solver Gate 2, `thinking_level` 차등 라우팅, Standard/Flex/Batch 50% 할인).
-- **`src/gemini/english_tagging.py`, `english_transform.py`, `english.py`(지연 파사드)**: 영어 문항 태깅 및 정밀 지문 분석지 PDF(`generate_english_passage_analysis`) 전용; 변형문제·해설·채팅 export는 `src/english_v3/pipeline.py`로 연결.
-- **`src/gemini/korean.py`**: 국어 지문 노이즈 정제, 세트 지문 동기화, 문학 작품 웹 브리프 조회, 지문 심층 분석·교열, 시각 다이어그램, 2-Gate(하드규칙+Blind Solver) 세트 문항 재구성 및 정답 분산·모드 B 해설/채팅/단일 재출제.
+- **`src/english_v3/` (`__init__.py` PEP 562 지연 export, `routing.py`, `schemas.py`, `preprocessor.py`, `discourse.py`, `transport.py`, `assembler.py`, `rules_gate.py`, `blind_validator.py`, `pipeline.py`, `batch_runner.py`)**: 백지 재설계 수능 영어 11종 변형 엔진 v3 (초경량 좌표/델타 스키마, `순서`/`삽입` 담화 0토큰 조립 + 단일 Blind Solver 통합 검수, 파이썬 하드규칙 Gate 1, 8종 Blind Solver Gate 2, `thinking_level` 차등 라우팅, Standard/Flex/Batch 50% 할인).
+- **`src/gemini/english_tagging.py`, `english_transform.py`, `english_validators/`(`passage_utils.py`, `exam_context.py`, `analysis_validate.py`), `english.py`(지연 파사드)**: 영어 문항 태깅·기출 문맥 복원·정밀 지문 분석지 PDF(`generate_english_passage_analysis`) 전용; 변형문제·해설·채팅 export는 `src/english_v3/pipeline.py`로 연결.
+- **`src/gemini/korean/` (`__init__.py` PEP 562 지연 export, `tagging.py`, `validators.py`, `transform.py`, `analysis.py`)**: 국어 지문 노이즈 정제, 세트 지문 동기화, 문학 작품 웹 브리프 조회, 지문 심층 분석·교열, 시각 다이어그램, 2-Gate(하드규칙+Blind Solver) 세트 문항 재구성 및 정답 분산·모드 B 해설/채팅/단일 재출제.
 - **`src/gemini/dictionary.py`**: 영단어 Gemini 사전 조회(`lookup_english_word_with_gemini`).
 - **`src/gemini/study_material.py`**: 학습지 1쪽 메타데이터 추출, 전 과목 학습자료 구조화(단원·수록문항·지문), 수·사·과·한 쌍둥이/개념 5지선다 변형 출제(2-Gate Blind Solver 검증).
 - **하위 호환 지연 파사드**: `src/gemini/__init__.py` (`_SUBMODULE_EXPORTS`), `src/gemini_service.py`, `src/korean_gemini_service.py`.
@@ -83,12 +83,12 @@
 ### 4.3 코어 스키마 · 인증 · 저장소 · PDF · 교육과정 엔진 (`src/`)
 - **`src/models/` (`question.py`, `concept.py`, `study_material.py`, `korean.py`, `english.py`, `user.py`, `payment.py`, `vocab.py`, `__init__.py`)**: PEP 562 지연 export 기반 Pydantic v2 스키마 패키지(연관 기출 추천 `find_related_exam_passages_for_material` 포함).
 - **`src/auth/` (`tokens.py`, `oauth.py`, `accounts.py`, `quota.py`, `payments.py`, `__init__.py`)**: PBKDF2 인증, 서명 세션 토큰, Google OAuth 2.0, 30일 유료 만료·환불 부채 상계·결제 승인 서비스, 등급·크레딧 쿼터 관리.
-- **`src/storage/` (`base.py`, `exam_store.py`, `study_material_store.py`, `user_exams_store.py`, `payment_store.py`, `english_pool_store.py`, `korean_pool_store.py`, `analysis_pool_store.py`, `vocab_store.py`, `__init__.py`)**: `StorageManager` — `threading.RLock` + 원자적 파일 교체(`_atomic_write_text`/`_bytes`), `mtime_ns`/`size` 캐시, 읽기 전용 `load_db_readonly()` & O(1) `get_db_summary_counts()`.
+- **`src/storage/` (`base.py` 상한 256 캐시, `exam_store.py` `load_db_readonly`/`load_users_readonly`, `study_material_store.py`, `user_exams_store.py`, `payment_store.py`, `english_pool_store.py`, `korean_pool_store.py`, `analysis_pool_store.py`, `vocab_store.py`, `__init__.py`)**: `StorageManager` — `threading.RLock` + 원자적 파일 교체(`_atomic_write_text`/`_bytes`), `mtime_ns`/`size` 캐시, O(1) `get_db_summary_counts()`.
 - **`src/curriculum_2022/` (`catalog.py`, `importers.py`, `grounding.py`, `__init__.py`)**: 2022 개정 교육과정 편제표·NCIC 성취기준 로드·파싱·검증.
-- **`src/pdf_parser/` (`common.py`, `metadata_and_pairing.py`, `concept_slicer.py`, `study_material_parser.py`, `exam_cropper.py`, `english_source_extractor.py`, `__init__.py`)**: PyMuPDF 기반 문항 영역 크롭, 2단 레이아웃 파싱, 개념서 슬라이싱, 다중 이미지 PDF 병합·전 페이지 학습지 파싱, 해설지 매칭, 영어 `[해석]` DP 정렬.
-- **`src/pdf/` (`styles.py`, `common.py`, `poetry_renderer.py`, `korean_analysis_pdf.py`, `english_analysis_pdf.py`, `exam_pdf.py`, `vocab_pdf.py`, `__init__.py`)**: 맞춤형 2단 시험지, 국어·영어 지문 분석지, 영단어장 PDF 렌더링.
+- **`src/pdf_parser/` (`common.py`, `metadata_and_pairing.py`, `concept_slicer.py`, `study_material_parser.py`, `exam_cropper.py`, `english_pdf_layout.py`, `english_problem_extractor.py`, `english_translation_extractor.py`, `english_sentence_aligner.py`, `english_source_extractor.py`, `__init__.py`)**: PyMuPDF 기반 문항 영역 크롭, 2단 레이아웃 파싱, 개념서 슬라이싱, 다중 이미지 PDF 병합·전 페이지 학습지 파싱, 해설지 매칭, 영어 `[해석]` DP 정렬.
+- **`src/pdf/` (`styles.py`, `common.py`, `poetry_renderer.py`, `korean_analysis_pdf.py`, `english_analysis_pdf.py`, `exam_pdf_blocks.py`, `exam_pdf.py`, `vocab_pdf.py`, `__init__.py`)**: 맞춤형 2단 시험지, 국어·영어 지문 분석지, 영단어장 PDF 렌더링.
 - **`src/diagram_renderer/` (`primitives.py`, `academic_charts.py`, `literature_charts.py`, `card_layouts.py`, `__init__.py`)**: Pillow 기반 국어·영어 지문 시각 구조도 PNG 렌더링.
-- **`src/text_formatter.py`, `src/ui_styles.py`, `src/exporters.py`, `src/ebsi_fetcher.py`**: 화학/수식 첨자 및 영어/국어 블록 포매팅, 반응형 CSS, JSONL/HTML/MD 내보내기, EBSi 연동.
+- **`src/text_formatter/` (`general.py`, `english.py`, `korean.py`, `__init__.py`), `src/ui_styles.py`, `src/exporters.py`, `src/ebsi_fetcher.py`**: 화학/수식 첨자 및 영어/국어 블록 포매팅, 반응형 CSS, JSONL/HTML/MD 내보내기, EBSi 연동.
 
 ---
 
@@ -120,3 +120,4 @@
    - **국어 (`normalize_korean_group_id`)**: `[4~9]` 등을 `4~9`로 정규화하며 세트 내 문항들은 동일 지문을 공유한다(`_sync_korean_group_passages`).
 4. **하위 호환 파사드 동기화**: `src/gemini/` 하위 모듈에 심볼을 추가·이름 변경할 때는 `src/gemini/__init__.py`의 `_SUBMODULE_EXPORTS` 및 `src/gemini_service.py` / `src/korean_gemini_service.py` 파사드 export도 함께 맞춘다.
 5. **실서버 자동 배포 주의**: Oracle Cloud Ubuntu 24.04 단일 프로세스 `mogigosa.service` + 1분 주기 `mogigosa-autoupdate.timer` (`scripts/oracle_auto_update.sh`)가 `origin/main`의 새 커밋을 감지해 자동 `git pull --ff-only` 및 서비스 재시작을 수행한다. `main` 푸시 전 반드시 문법·임포트 오류가 없는지 확인한다.
+6. **AI 가독성·모듈 크기 규약**: 단일 `.py` 파일은 가급적 `600줄 / 30 KB` 이하로 유지해 부분 탐색 없이 한 번에 읽고 안전하게 수정할 수 있게 하고, 신규 패키지 파사드는 PEP 562 지연 `__getattr__`로 콜드 임포트 비용을 최소화한다.

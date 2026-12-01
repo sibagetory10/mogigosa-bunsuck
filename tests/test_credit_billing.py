@@ -333,7 +333,7 @@ class CreditBillingTests(unittest.TestCase):
     def test_same_tier_extension_stacks_and_cross_tier_resets_30_days(self) -> None:
         self._setup_payment_settings()
         register_user(self.storage, "pay_u3", "결제유저3", "1234")
-        t0 = datetime(2026, 11, 1, 10, 0, 0, tzinfo=KST)
+        t0 = datetime.now(KST).replace(hour=10, minute=0, second=0, microsecond=0)
 
         _, _, ord1 = submit_payment_order(self.storage, "pay_u3", "PRO", "유저3", now_dt=t0)
         assert ord1 is not None
@@ -459,7 +459,7 @@ class CreditBillingTests(unittest.TestCase):
 
     def test_duplicate_extension_refund_restores_prior_paid_subscription(self) -> None:
         self._setup_payment_settings()
-        now_dt = datetime(2026, 11, 1, 10, 0, 0, tzinfo=KST)
+        now_dt = datetime.now(KST).replace(hour=10, minute=0, second=0, microsecond=0)
         register_user(self.storage, "sc_c", "중복연장", "1234")
 
         _, _, ord1 = submit_payment_order(self.storage, "sc_c", "PRO", "중복연장", now_dt=now_dt)

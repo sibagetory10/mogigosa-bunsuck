@@ -231,7 +231,7 @@ def maybe_sweep_expired_users(
     )
     today = cur_dt.strftime("%Y-%m-%d")
     current_month = cur_dt.strftime("%Y-%m")
-    users = storage.load_users()
+    users = storage.load_users_readonly()
     if not users:
         return 0
 
@@ -249,10 +249,20 @@ def maybe_sweep_expired_users(
 
 def get_user_by_username(storage: StorageManager, username: str) -> UserRecord | None:
     norm = normalize_username(username)
+    today = get_kst_today_str()
+    admin_names = resolve_admin_config().admin_usernames
+
+    # Fast-path: deep-copy only the single matched user if no state rollover/expiration occurred.
+    readonly_users = storage.load_users_readonly()
+    matched_ro = next((u for u in readonly_users if u.username == norm), None)
+    if matched_ro is None:
+        return None
+    cand = matched_ro.model_copy(deep=True)
+    if not _sync_user_state(cand, today, admin_names, expired_events_out=[]):
+        return cand
+
     with _storage_lock(storage):
         users = storage.load_users()
-        today = get_kst_today_str()
-        admin_names = resolve_admin_config().admin_usernames
         changed = False
         found: UserRecord | None = None
         expired_events: list[dict[str, object]] = []

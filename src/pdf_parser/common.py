@@ -9,6 +9,46 @@ from PIL import Image
 
 QUESTION_START_RE = re.compile(r"^(\d{1,2})\s*\.(?!\d)\s*(.*)$")
 SHARED_PASSAGE_RE = re.compile(r"^[\[\【]\s*(\d{1,2})\s*[~\-～–—∼〜]\s*(\d{1,2})\s*(?:번)?\s*[\]\】]")
+_PDF_HYPHEN_CHARS_RE = re.compile(r"[\u00ad\u2010\u2011\u2012\u2212\uf02d]")
+_PDF_ENDASH_ALNUM_RE = re.compile(r"(?<=[A-Za-z0-9])\u2013(?=[A-Za-z0-9])")
+
+
+def _normalize_pdf_hyphens(text: str) -> str:
+    """PDF 추출 텍스트의 소프트 하이픈·PUA 하이픈·유니코드 대시를 ASCII '-'로 정규화한다."""
+    if not text:
+        return ""
+    out = _PDF_HYPHEN_CHARS_RE.sub("-", text)
+    out = _PDF_ENDASH_ALNUM_RE.sub("-", out)
+    return out
+
+
+def _has_vector_hyphen_between(
+    x_gap_start: float,
+    x_gap_end: float,
+    line_y0: float,
+    line_y1: float,
+    drawings: list[dict] | None,
+) -> bool:
+    """두 span 사이 간격 안에 벡터 선분으로 그려진 짧은 수평 하이픈이 있는지 판별한다."""
+    if not drawings:
+        return False
+    line_h = max(4.0, line_y1 - line_y0)
+    y_lo = line_y0 + 0.15 * line_h
+    y_hi = line_y1 - 0.15 * line_h
+    x_lo = x_gap_start - 1.5
+    x_hi = x_gap_end + 1.5
+    for d in drawings:
+        rect = d.get("rect")
+        if not rect:
+            continue
+        rw = float(rect.x1 - rect.x0)
+        rh = float(rect.y1 - rect.y0)
+        if 1.5 <= rw <= 11.0 and rh <= 2.2:
+            rcx = (rect.x0 + rect.x1) / 2.0
+            rcy = (rect.y0 + rect.y1) / 2.0
+            if x_lo <= rcx <= x_hi and y_lo <= rcy <= y_hi:
+                return True
+    return False
 
 
 @dataclass

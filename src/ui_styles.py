@@ -733,12 +733,3 @@ def render_chips(items: list[str], variant: str = "blue", limit: int = 80) -> No
     if len(items) > limit:
         html_chips += f"<span class='chip chip-amber'>+{len(items) - limit}개 더</span>"
     st.markdown(f"<div class='chip-container'>{html_chips}</div>", unsafe_allow_html=True)
-
-
-def _html_escape(text: str) -> str:
-    return (
-        text.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )

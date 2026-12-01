@@ -109,10 +109,10 @@ class ExamStoreMixin:
                     ),
                 ).encode("utf-8")
 
-                (exam_dir / "문제목록.json").write_bytes(json_bytes)
-                (exam_dir / "ai_index.jsonl").write_bytes(ai_jsonl_bytes)
-                (exam_dir / "기출정리.md").write_bytes(md_bytes)
-                (exam_dir / "기출정리.html").write_bytes(html_bytes)
+                _atomic_write_bytes(exam_dir / "문제목록.json", json_bytes)
+                _atomic_write_bytes(exam_dir / "ai_index.jsonl", ai_jsonl_bytes)
+                _atomic_write_bytes(exam_dir / "기출정리.md", md_bytes)
+                _atomic_write_bytes(exam_dir / "기출정리.html", html_bytes)
                 written_dirs.append(exam_dir)
 
             return written_dirs
@@ -152,56 +152,66 @@ class ExamStoreMixin:
 
             return " / ".join(errors) if errors else None
 
-    def load_users(self) -> list[UserRecord]:
+    def _load_users_ref_unlocked(self) -> tuple[UserRecord, ...]:
+        """users.json을 mtime/size 캐시에서 읽어 불변 튜플 참조로 반환한다 (deep-copy 없음)."""
         from src.models.user import LEGACY_TIER_MAP, UserRecord
 
-        with self._lock:
-            if not self.users_path.exists():
-                return []
-            sig = _file_stat_sig(self.users_path)
-            if sig is None or sig[1] == 0:
-                return []
-            cache_key = f"users::{self.users_path.resolve()}"
-            with _GLOBAL_CACHE_LOCK:
-                cached = _GLOBAL_JSON_CACHE.get(cache_key)
-                if cached is not None and cached[0] == sig:
-                    return [u.model_copy(deep=True) for u in cached[1]]
+        if not self.users_path.exists():
+            return ()
+        sig = _file_stat_sig(self.users_path)
+        if sig is None or sig[1] == 0:
+            return ()
+        cache_key = f"users::{self.users_path.resolve()}"
+        with _GLOBAL_CACHE_LOCK:
+            cached = _GLOBAL_JSON_CACHE.get(cache_key)
+            if cached is not None and cached[0] == sig:
+                return cached[1]
 
-            last_err: Exception | None = None
-            for attempt in range(3):
-                try:
-                    text = self.users_path.read_text(encoding="utf-8")
-                    if not text.strip():
-                        time.sleep(0.05)
-                        continue
-                    raw = json.loads(text)
-                    if not isinstance(raw, list):
-                        raise ValueError(f"users.json 루트가 리스트가 아닙니다 (type: {type(raw)})")
-                    needs_migration = any(
-                        isinstance(item, dict)
-                        and (
-                            str(item.get("tier", "")).strip().upper() in LEGACY_TIER_MAP
-                            or "custom_api_key" not in item
-                        )
-                        for item in raw
+        last_err: Exception | None = None
+        for attempt in range(3):
+            try:
+                text = self.users_path.read_text(encoding="utf-8")
+                if not text.strip():
+                    time.sleep(0.05)
+                    continue
+                raw = json.loads(text)
+                if not isinstance(raw, list):
+                    raise ValueError(f"users.json 루트가 리스트가 아닙니다 (type: {type(raw)})")
+                needs_migration = any(
+                    isinstance(item, dict)
+                    and (
+                        str(item.get("tier", "")).strip().upper() in LEGACY_TIER_MAP
+                        or "custom_api_key" not in item
                     )
-                    users = [UserRecord.model_validate(item) for item in raw]
-                    if needs_migration:
-                        self.save_users(users)
-                    new_sig = _file_stat_sig(self.users_path) or sig
-                    with _GLOBAL_CACHE_LOCK:
-                        _GLOBAL_JSON_CACHE[cache_key] = (new_sig, users)
-                    return [u.model_copy(deep=True) for u in users]
-                except Exception as exc:
-                    last_err = exc
-                    if attempt < 2:
-                        time.sleep(0.05)
+                    for item in raw
+                )
+                users_list = [UserRecord.model_validate(item) for item in raw]
+                if needs_migration:
+                    self.save_users(users_list)
+                users = tuple(users_list)
+                new_sig = _file_stat_sig(self.users_path) or sig
+                with _GLOBAL_CACHE_LOCK:
+                    _GLOBAL_JSON_CACHE[cache_key] = (new_sig, users)
+                return users
+            except Exception as exc:
+                last_err = exc
+                if attempt < 2:
+                    time.sleep(0.05)
 
-            # 끝까지 실패 시 기존 파일을 빈 리스트로 덮어쓰지 않도록 방어 로직
-            raise RuntimeError(
-                f"{self.users_path} 파일이 존재하지만 파싱에 실패했습니다 ({last_err}). "
-                "기존 사용자 목록을 빈 리스트([])로 덮어쓰는 데이터 증발을 방지하기 위해 중단합니다."
-            )
+        # 끝까지 실패 시 기존 파일을 빈 리스트로 덮어쓰지 않도록 방어 로직
+        raise RuntimeError(
+            f"{self.users_path} 파일이 존재하지만 파싱에 실패했습니다 ({last_err}). "
+            "기존 사용자 목록을 빈 리스트([])로 덮어쓰는 데이터 증발을 방지하기 위해 중단합니다."
+        )
+
+    def load_users_readonly(self) -> tuple[UserRecord, ...]:
+        """읽기 전용 화면·조회용으로 deep-copy 없이 캐시된 회원 튜플을 반환한다."""
+        with self._lock:
+            return self._load_users_ref_unlocked()
+
+    def load_users(self) -> list[UserRecord]:
+        with self._lock:
+            return [u.model_copy(deep=True) for u in self._load_users_ref_unlocked()]
 
     def save_users(self, users: list[UserRecord]) -> str | None:
         with self._lock:
@@ -216,7 +226,7 @@ class ExamStoreMixin:
                 with _GLOBAL_CACHE_LOCK:
                     _GLOBAL_JSON_CACHE[f"users::{self.users_path.resolve()}"] = (
                         new_sig,
-                        [u.model_copy(deep=True) for u in users],
+                        tuple(u.model_copy(deep=True) for u in users),
                     )
             return None
 
@@ -314,9 +324,9 @@ class ExamStoreMixin:
         exam_name: str = "",
     ) -> str | None:
         with self._lock:
-            (self.crops_dir / filename).write_bytes(png_bytes)
+            _atomic_write_bytes(self.crops_dir / filename, png_bytes)
             if subject_category and exam_name:
-                (self._local_exam_dir(subject_category, exam_name) / filename).write_bytes(png_bytes)
+                _atomic_write_bytes(self._local_exam_dir(subject_category, exam_name) / filename, png_bytes)
             return None
 
     def save_pdf_file(
@@ -327,9 +337,9 @@ class ExamStoreMixin:
         exam_name: str = "",
     ) -> str | None:
         with self._lock:
-            (self.pdfs_dir / filename).write_bytes(pdf_bytes)
+            _atomic_write_bytes(self.pdfs_dir / filename, pdf_bytes)
             if subject_category and exam_name:
-                (self._local_exam_dir(subject_category, exam_name) / filename).write_bytes(pdf_bytes)
+                _atomic_write_bytes(self._local_exam_dir(subject_category, exam_name) / filename, pdf_bytes)
             return None
 
     def _resolve_exam_meta_for_file(
@@ -341,7 +351,7 @@ class ExamStoreMixin:
         with self._lock:
             if subject_category and exam_name:
                 return subject_category, exam_name
-            for rec in self.load_db():
+            for rec in self._load_db_ref_unlocked():
                 if filename in (rec.image_filename, rec.source_pdf, rec.answer_pdf):
                     return rec.subject_category, rec.exam_name
             return subject_category, exam_name
@@ -364,7 +374,7 @@ class ExamStoreMixin:
                 org_path = self.organized_dir / _safe_segment(subj) / _safe_segment(exam) / filename
                 if org_path.exists():
                     data = org_path.read_bytes()
-                    local_path.write_bytes(data)
+                    _atomic_write_bytes(local_path, data)
                     return data
             return None
 
@@ -386,7 +396,7 @@ class ExamStoreMixin:
                 org_path = self.organized_dir / _safe_segment(subj) / _safe_segment(exam) / filename
                 if org_path.exists():
                     data = org_path.read_bytes()
-                    local_path.write_bytes(data)
+                    _atomic_write_bytes(local_path, data)
                     return data
             return None
 

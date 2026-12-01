@@ -7,8 +7,22 @@ import threading
 from pathlib import Path
 from typing import Any
 
+class _BoundedCacheDict(dict):
+    """FIFO 상한(max_entries)으로 장기 실행 서버의 JSON 캐시 메모리 증가를 제한한다."""
+
+    def __init__(self, max_entries: int = 256) -> None:
+        super().__init__()
+        self._max_entries = max(16, int(max_entries))
+
+    def __setitem__(self, key: Any, value: Any) -> None:
+        if key not in self and len(self) >= self._max_entries:
+            oldest = next(iter(self))
+            super().pop(oldest, None)
+        super().__setitem__(key, value)
+
+
 _GLOBAL_CACHE_LOCK = threading.RLock()
-_GLOBAL_JSON_CACHE: dict[str, tuple[Any, Any]] = {}
+_GLOBAL_JSON_CACHE: dict[str, tuple[Any, Any]] = _BoundedCacheDict(256)
 _GLOBAL_STORAGE_STATS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 STORAGE_STATS_TTL_SECONDS = 60.0
 

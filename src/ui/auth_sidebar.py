@@ -609,22 +609,6 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
             st.rerun()
 
 
-def render_auth_and_sidebar(
-    storage: StorageManager,
-    creds: Any,
-    google_login_cfg: Any,
-) -> AppContext:
-    """하위 호환 래퍼: 세션 해석 및 사이드바 계정/인증 패널을 렌더링한다."""
-    ctx = resolve_auth_session(storage, creds, google_login_cfg)
-    if ctx.current_user is None:
-        with st.sidebar:
-            st.markdown("## 👤 계정 & 멤버십")
-            render_auth_card_body(storage, google_login_cfg, key_prefix="sidebar")
-    else:
-        render_sidebar_account_panel(ctx)
-    return ctx
-
-
 def render_guest_landing() -> None:
     """하위 호환 래퍼: 게스트 요금제 비교 뷰를 렌더링한다."""
     t_col1, t_col2, t_col3 = st.columns(3)

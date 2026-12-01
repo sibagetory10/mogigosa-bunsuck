@@ -11,6 +11,17 @@ from src.pdf.common import _build_korean_story_font_bundle, _render_story_pdf
 from src.pdf.poetry_renderer import _highlight_poem_line_html, _render_poetry_work_png_pages
 from src.pdf.styles import _KOREAN_ANALYSIS_CSS
 
+_KOR_REFLOW_HEADER_RE = re.compile(r"^(?:\[\d{1,2}\s*[~\-～]\s*\d{1,2}\]|\([가나다라]\)|<[가-힣\s]+>|-\s*.*-\s*$)")
+_KOR_REFLOW_SENT_END_RE = re.compile(r"[.?!…\"”’\)\]]\s*$")
+_KOR_FLOW_SPLIT_RE = re.compile(r"\s*(?:→|->|\r?\n)+\s*")
+_KOR_FLOW_STAGE_PAREN_RE = re.compile(
+    r"^(도입|전개|심화(?:/전환)?|전환|결론|발단|위기|절정|결말|서론|본론)\s*\((.+)\)$"
+)
+_KOR_FLOW_STAGE_COLON_RE = re.compile(
+    r"^(도입|전개|심화(?:/전환)?|전환|결론|발단|위기|절정|결말|서론|본론)\s*[:：]\s*(.+)$"
+)
+
+
 def _join_korean_wrapped_line(prev_line: str, next_line: str) -> str:
     """2단 PDF 줄바꿈으로 끊긴 두 줄을 이어 붙일 때 단어·조사 중간에 불필요한 공백이 들어가지 않도록 보정한다."""
     if not prev_line:
@@ -105,8 +116,6 @@ def _clean_and_reflow_korean_passage(passage_text: str, is_poetry_or_literature:
     paragraphs: list[str] = []
     cur_para = ""
     prev_raw_ln = ""
-    header_re = re.compile(r"^(?:\[\d{1,2}\s*[~\-～]\s*\d{1,2}\]|\([가나다라]\)|<[가-힣\s]+>|-\s*.*-\s*$)")
-    sentence_end_re = re.compile(r"[.?!…\"”’\)\]]\s*$")
 
     for ln, is_indented in cleaned:
         if not ln:
@@ -115,7 +124,7 @@ def _clean_and_reflow_korean_passage(passage_text: str, is_poetry_or_literature:
                 cur_para = ""
                 prev_raw_ln = ""
             continue
-        if header_re.match(ln):
+        if _KOR_REFLOW_HEADER_RE.match(ln):
             if cur_para:
                 paragraphs.append(cur_para)
                 cur_para = ""
@@ -123,7 +132,7 @@ def _clean_and_reflow_korean_passage(passage_text: str, is_poetry_or_literature:
             paragraphs.append(ln)
             continue
         if cur_para:
-            if sentence_end_re.search(prev_raw_ln) and (is_indented or len(prev_raw_ln) <= short_end_thresh):
+            if _KOR_REFLOW_SENT_END_RE.search(prev_raw_ln) and (is_indented or len(prev_raw_ln) <= short_end_thresh):
                 paragraphs.append(cur_para)
                 cur_para = ln
             else:
@@ -143,20 +152,14 @@ def _format_structure_flow_html(flow_text: str) -> str:
     raw = (flow_text or "").strip()
     if not raw:
         return ""
-    parts = [p.strip() for p in re.split(r"\s*(?:→|->|\r?\n)+\s*", raw) if p.strip()]
-    stage_paren_re = re.compile(
-        r"^(도입|전개|심화(?:/전환)?|전환|결론|발단|위기|절정|결말|서론|본론)\s*\((.+)\)$"
-    )
-    stage_colon_re = re.compile(
-        r"^(도입|전개|심화(?:/전환)?|전환|결론|발단|위기|절정|결말|서론|본론)\s*[:：]\s*(.+)$"
-    )
+    parts = [p.strip() for p in _KOR_FLOW_SPLIT_RE.split(raw) if p.strip()]
     formatted: list[str] = []
     for part in parts:
-        m_paren = stage_paren_re.match(part)
+        m_paren = _KOR_FLOW_STAGE_PAREN_RE.match(part)
         if m_paren:
             formatted.append(f"<b>{html.escape(m_paren.group(1))}</b> : {html.escape(m_paren.group(2).strip())}")
             continue
-        m_colon = stage_colon_re.match(part)
+        m_colon = _KOR_FLOW_STAGE_COLON_RE.match(part)
         if m_colon:
             formatted.append(f"<b>{html.escape(m_colon.group(1))}</b> : {html.escape(m_colon.group(2).strip())}")
             continue

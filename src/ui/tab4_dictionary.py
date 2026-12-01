@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import html as _html
 import json
 import re
@@ -52,6 +53,7 @@ def _parse_key_vocab_entry(raw: str) -> tuple[str, str]:
     return txt, ""
 
 
+@functools.lru_cache(maxsize=256)
 def _build_word_match_pattern(term: str) -> re.Pattern[str] | None:
     """단어·숙어 및 흔한 굴절형(-s/-es/-ies, -d/-ed/-ied, -ing)까지 탐지하는 정규식을 생성한다."""
     clean = normalize_english_dict_key(term)

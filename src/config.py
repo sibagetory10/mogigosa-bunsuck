@@ -4,11 +4,6 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-try:
-    import streamlit as st
-except ImportError:  # pragma: no cover
-    st = None  # type: ignore[assignment]
-
 FLASH_LITE_MODEL: str = "gemini-3.5-flash-lite"
 FLASH_LITE_LABEL: str = "Gemini 3.5 Flash-Lite"
 FLASH_3_6_MODEL: str = "gemini-3.6-flash"
@@ -122,6 +117,8 @@ class AdminConfig:
 def _safe_get_secret(candidate_keys: list[str]):
     """st.secrets가 없거나 키가 없는 환경에서도 예외 없이 값을 조회한다."""
     try:
+        import streamlit as st
+
         secrets_obj = st.secrets
         for key in candidate_keys:
             if key in secrets_obj:

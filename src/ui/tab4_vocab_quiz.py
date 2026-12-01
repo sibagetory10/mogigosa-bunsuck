@@ -313,7 +313,7 @@ def _load_quiz_pool(ctx: AppContext, source_choice: str, username: str) -> list[
     if source_choice == "내 단어장 (전체)":
         return ctx.storage.load_user_vocab(username) if username else []
     if source_choice == "기출 핵심 어휘 DB":
-        rows = _collect_exam_vocab_rows(ctx.storage.load_db())
+        rows = _collect_exam_vocab_rows(ctx.storage.load_db_readonly())
         return [
             UserVocabItem(
                 headword=r["headword"],
