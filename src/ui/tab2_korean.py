@@ -611,18 +611,14 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
         else "1회 문항 수 **제한 없음**"
     )
 
-    kor_src_opts = [
-        "기출 DB 국어 지문 세트",
-        "공용 내신 학습지 DB (PRO · ADMIN)",
-        "새 국어 지문 직접 입력",
-    ]
+    kor_src_opts = ["기출 DB", "학습지 DB", "직접 입력"]
     if st.session_state.get("tab2_kor_handoff_mat_id"):
         st.session_state["tab2_kor_src_mode"] = kor_src_opts[1]
     if st.session_state.get("tab2_kor_src_mode") not in kor_src_opts:
         st.session_state["tab2_kor_src_mode"] = kor_src_opts[0]
     kor_src_mode = (
         st.segmented_control(
-            "지문 출처 선택",
+            "지문 출처",
             options=kor_src_opts,
             required=True,
             label_visibility="collapsed",
@@ -695,7 +691,7 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
                         )
 
                     run_kor_db_btn = st.form_submit_button(
-                        f"🚀 선택한 기출 국어 지문 세트 변형문제 생성 (세트당 {CREDIT_COST_KOREAN_SET_TRANSFORM}C · 캐시 풀 동일)",
+                        f"국어 세트 생성 ({CREDIT_COST_KOREAN_SET_TRANSFORM}C/세트)",
                         type="primary",
                         width="stretch",
                     )
@@ -761,7 +757,7 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
                     f"선택된 세트: 학습지 **{len(kor_sm_checked)}개** + 연관 기출 **{len(kor_rel_checked)}개** = 총 **{tot_kor_sets}세트**"
                 )
                 run_kor_sm_btn = st.form_submit_button(
-                    f"🚀 선택한 학습지·연관기출 국어 세트 변형문제 생성 (세트당 {CREDIT_COST_KOREAN_SET_TRANSFORM}C)",
+                    f"국어 세트 생성 ({CREDIT_COST_KOREAN_SET_TRANSFORM}C/세트)",
                     type="primary",
                     width="stretch",
                 )
@@ -894,7 +890,7 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
                 f"세트당 {direct_q_cnt}문항 자유 유형 2-Gate 자동 재구성"
             )
             run_kor_direct_btn = st.form_submit_button(
-                f"🚀 직접 입력한 국어 지문으로 수능형 변형 문제 생성 (세트당 {CREDIT_COST_KOREAN_SET_TRANSFORM}C · 캐시 풀 동일)",
+                f"국어 세트 생성 ({CREDIT_COST_KOREAN_SET_TRANSFORM}C/세트)",
                 type="primary",
                 width="stretch",
             )
@@ -960,16 +956,13 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
 
 
 def _render_tab2_korean_transform_section(ctx: AppContext) -> None:
-    """국어 과목 전용: [국어 지문 세트 변형 출제]와 [국어 지문 정밀 분석지 PDF] 모드를 렌더링한다."""
-    kor_mode_opts = [
-        "국어 지문 세트 변형 출제",
-        "국어 지문 정밀 분석지 PDF",
-    ]
+    """국어 과목 전용: [세트 변형]과 [분석지 PDF] 모드를 렌더링한다."""
+    kor_mode_opts = ["세트 변형", "분석지 PDF"]
     if st.session_state.get("tab2_kor_sub_mode") not in kor_mode_opts:
         st.session_state["tab2_kor_sub_mode"] = kor_mode_opts[0]
     kor_sub_mode = (
         st.segmented_control(
-            "국어 작업 모드 선택",
+            "국어 작업",
             options=kor_mode_opts,
             required=True,
             label_visibility="collapsed",
@@ -986,17 +979,16 @@ def _render_tab2_korean_transform_section(ctx: AppContext) -> None:
 
 
 def render_korean_workspace_page(ctx: AppContext) -> None:
-    """전용 [국어 변형 · 분석지] 워크스페이스 페이지를 렌더링한다."""
+    """전용 [국어] 워크스페이스 페이지를 렌더링한다."""
     render_page_header(
-        "국어 세트 변형 · 지문 분석지",
-        "독서·문학·화작·언매 지문을 2-Gate 검수로 세트 재구성하거나 구조도 포함 분석지 PDF를 제작합니다.",
-        badge="KOREAN 2-GATE",
+        "국어",
+        "지문 세트 변형 문제와 분석지 PDF를 만듭니다.",
     )
     _pending_sm = st.session_state.pop("_pending_tab2_study_material_handoff", None)
     if isinstance(_pending_sm, dict) and _pending_sm.get("material_id"):
         st.session_state["tab2_kor_handoff_mat_id"] = str(_pending_sm["material_id"])
-        st.session_state["tab2_kor_sub_mode"] = "국어 지문 세트 변형 출제"
-        st.session_state["tab2_kor_src_mode"] = "공용 내신 학습지 DB (PRO · ADMIN)"
+        st.session_state["tab2_kor_sub_mode"] = "세트 변형"
+        st.session_state["tab2_kor_src_mode"] = "학습지 DB"
     _render_tab2_korean_transform_section(ctx)
 
 

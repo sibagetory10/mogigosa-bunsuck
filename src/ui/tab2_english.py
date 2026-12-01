@@ -515,18 +515,14 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
     user_max_jobs = get_max_batch_questions(ctx.current_user)
     max_limit_badge = f"1회 최대 **{user_max_jobs}문항**" if user_max_jobs is not None else "1회 문항 수 **제한 없음**"
 
-    eng_src_opts = [
-        "기출 DB 영어 지문",
-        "공용 내신 학습지 DB (PRO · ADMIN)",
-        "새 영어 지문 직접 입력",
-    ]
+    eng_src_opts = ["기출 DB", "학습지 DB", "직접 입력"]
     if st.session_state.get("tab2_eng_handoff_mat_id"):
         st.session_state["tab2_eng_src_mode"] = eng_src_opts[1]
     if st.session_state.get("tab2_eng_src_mode") not in eng_src_opts:
         st.session_state["tab2_eng_src_mode"] = eng_src_opts[0]
     eng_src_mode = (
         st.segmented_control(
-            "지문 출처 선택",
+            "지문 출처",
             options=eng_src_opts,
             required=True,
             label_visibility="collapsed",
@@ -538,24 +534,25 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
     if eng_src_mode == eng_src_opts[0]:
         has_db_recs, filtered_passages = _filter_english_db_passages(ctx, key_prefix="tab2_eng_tr")
         if has_db_recs:
-            assign_mode = st.radio(
-                "목표 변형 유형 지정 방식",
-                options=[
-                    "⚡ 일괄 유형 적용 (선택 지문 전체에 동일 유형 적용)",
-                    "🎯 지문별 개별 유형 지정 (지문마다 원하는 유형 복수 선택)",
-                ],
-                horizontal=True,
-                key="tab2_eng_assign_mode",
+            assign_opts = ["일괄 유형", "지문별 유형"]
+            if st.session_state.get("tab2_eng_assign_mode") not in assign_opts:
+                st.session_state["tab2_eng_assign_mode"] = assign_opts[0]
+            assign_mode = (
+                st.segmented_control(
+                    "유형 지정",
+                    options=assign_opts,
+                    required=True,
+                    label_visibility="collapsed",
+                    key="tab2_eng_assign_mode",
+                )
+                or assign_opts[0]
             )
-            is_per_passage_mode = assign_mode.startswith("🎯")
+            is_per_passage_mode = assign_mode == assign_opts[1]
 
             if not filtered_passages:
-                st.warning("조건에 맞는 영어 독해 지문이 없습니다. 필터를 완화하거나 상단 제외 문항 포함 체크박스를 켜 보세요.")
+                st.warning("조건에 맞는 지문이 없습니다.")
             else:
-                st.caption(
-                    f"총 **{len(filtered_passages)}개** 영어 독해 지문이 조회되었습니다. "
-                    f"(과금 방지를 위해 기본 미선택 상태이며, 현재 등급은 {max_limit_badge} 생성 가능합니다.)"
-                )
+                st.caption(f"{len(filtered_passages)}개 지문 · {max_limit_badge}")
                 with st.form("tab2_eng_db_transform_form", border=True):
                     cap_txt = f"최대 {user_max_jobs}건" if user_max_jobs is not None else "문항 수 제한 없음"
                     st.caption(
@@ -654,7 +651,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                         )
 
                     run_eng_db_btn = st.form_submit_button(
-                        f"🚀 선택한 기출 영어 지문 수능형 변형 문제 생성 (문항당 {CREDIT_COST_ENGLISH_VARIANT}C · 캐시 풀 동일)",
+                        f"변형 문제 생성 ({CREDIT_COST_ENGLISH_VARIANT}C/문항)",
                         type="primary",
                         width="stretch",
                     )
@@ -742,7 +739,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                     f"선택된 지문: 학습지 **{len(sm_checked)}개** + 연관 기출 **{len(rel_checked)}개** = 총 **{tot_sel_passages}개**"
                 )
                 run_eng_sm_btn = st.form_submit_button(
-                    f"🚀 선택한 학습지·연관기출 영어 변형문제 생성 (문항당 {CREDIT_COST_ENGLISH_VARIANT}C)",
+                    f"변형 문제 생성 ({CREDIT_COST_ENGLISH_VARIANT}C/문항)",
                     type="primary",
                     width="stretch",
                 )
@@ -877,7 +874,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                 f"선택 유형 {len(direct_types)}개 × 지문 수"
             )
             run_eng_direct_btn = st.form_submit_button(
-                f"🚀 직접 입력한 영어 지문으로 수능형 변형 문제 생성 (문항당 {CREDIT_COST_ENGLISH_VARIANT}C · 캐시 풀 동일)",
+                f"변형 문제 생성 ({CREDIT_COST_ENGLISH_VARIANT}C/문항)",
                 type="primary",
                 width="stretch",
             )
@@ -943,16 +940,13 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                     use_precision_mode=use_precision_mode,
                 )
 def _render_tab2_english_transform_section(ctx: AppContext) -> None:
-    """영어 과목 전용: [수능 독해 유형 변형 출제]와 [영어 지문 정밀 분석지 PDF] 모드를 렌더링한다."""
-    eng_mode_opts = [
-        "수능 독해 유형 변형 출제",
-        "영어 지문 정밀 분석지 PDF",
-    ]
+    """영어 과목 전용: [변형 출제]와 [분석지 PDF] 모드를 렌더링한다."""
+    eng_mode_opts = ["변형 출제", "분석지 PDF"]
     if st.session_state.get("tab2_eng_sub_mode") not in eng_mode_opts:
         st.session_state["tab2_eng_sub_mode"] = eng_mode_opts[0]
     eng_sub_mode = (
         st.segmented_control(
-            "영어 작업 모드 선택",
+            "영어 작업",
             options=eng_mode_opts,
             required=True,
             label_visibility="collapsed",
@@ -969,17 +963,16 @@ def _render_tab2_english_transform_section(ctx: AppContext) -> None:
 
 
 def render_english_workspace_page(ctx: AppContext) -> None:
-    """전용 [영어 변형 · 분석지] 워크스페이스 페이지를 렌더링한다."""
+    """전용 [영어] 워크스페이스 페이지를 렌더링한다."""
     render_page_header(
-        "영어 변형 · 지문 분석지",
-        "수능·모의고사 11종 독해 유형 변형 문제(Engine v3)와 문장별 정밀 분석지 PDF를 생성합니다.",
-        badge="ENGLISH ENGINE V3",
+        "영어",
+        "수능 독해 변형 문제와 지문 분석지 PDF를 만듭니다.",
     )
     _pending_sm = st.session_state.pop("_pending_tab2_study_material_handoff", None)
     if isinstance(_pending_sm, dict) and _pending_sm.get("material_id"):
         st.session_state["tab2_eng_handoff_mat_id"] = str(_pending_sm["material_id"])
-        st.session_state["tab2_eng_sub_mode"] = "수능 독해 유형 변형 출제"
-        st.session_state["tab2_eng_src_mode"] = "공용 내신 학습지 DB (PRO · ADMIN)"
+        st.session_state["tab2_eng_sub_mode"] = "변형 출제"
+        st.session_state["tab2_eng_src_mode"] = "학습지 DB"
     _render_tab2_english_transform_section(ctx)
 
 

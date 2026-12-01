@@ -100,7 +100,6 @@ def _render_mode_b_solve_fragment(
     rewrite_model: str | None = None,
 ) -> None:
     """모드 B(웹에서 바로 풀기 & 자동 채점 + AI 자동 해설/채팅 + 문항별 개별 재변환) 전용 프래그먼트."""
-    st.markdown("#### ✏️ 실전 풀이 & 자동 채점 + AI 자동 해설")
 
     is_graded = bool(st.session_state.get("graded"))
     user_answers_map: dict[str, Any] = st.session_state.get("user_answers") or {}
@@ -149,46 +148,47 @@ def _render_mode_b_solve_fragment(
 
     if is_graded:
         wrong_cnt = len(matched_items) - correct_cnt
-        filter_opts = ["전체 문항", "오답 문항만", "정답 문항만"]
+        filter_opts = ["전체", "오답", "정답"]
         filter_counts = {
-            "전체 문항": len(matched_items),
-            "오답 문항만": wrong_cnt,
-            "정답 문항만": correct_cnt,
+            "전체": len(matched_items),
+            "오답": wrong_cnt,
+            "정답": correct_cnt,
         }
     else:
-        filter_opts = ["전체 문항", "미응답 문항"]
+        filter_opts = ["전체", "미응답"]
         filter_counts = {
-            "전체 문항": len(matched_items),
-            "미응답 문항": unanswered_cnt,
+            "전체": len(matched_items),
+            "미응답": unanswered_cnt,
         }
 
+    if st.session_state.get("quiz_question_view_filter") not in filter_opts:
+        st.session_state["quiz_question_view_filter"] = "전체"
     selected_filter = (
         st.pills(
             "문항 보기 필터",
             options=filter_opts,
-            default="전체 문항",
             format_func=lambda opt: f"{opt} ({filter_counts.get(opt, 0)})",
             label_visibility="collapsed",
             key="quiz_question_view_filter",
         )
-        or "전체 문항"
+        or "전체"
     )
     if selected_filter not in filter_opts:
-        selected_filter = "전체 문항"
+        selected_filter = "전체"
 
     filtered_statuses = [
         (seq_num, it, is_ans, is_ok)
         for (seq_num, it, is_ans, is_ok) in item_statuses
         if (
-            selected_filter == "전체 문항"
-            or (selected_filter == "미응답 문항" and not is_ans)
-            or (selected_filter == "오답 문항만" and not is_ok)
-            or (selected_filter == "정답 문항만" and is_ok)
+            selected_filter == "전체"
+            or (selected_filter == "미응답" and not is_ans)
+            or (selected_filter == "오답" and not is_ok)
+            or (selected_filter == "정답" and is_ok)
         )
     ]
 
     if not filtered_statuses:
-        st.info(f"'{selected_filter}' 조건에 해당하는 문항이 없습니다.")
+        st.info(f"'{selected_filter}' 문항이 없습니다.")
 
     from src.pdf.exam_pdf import _compute_korean_set_ranges, _resolve_korean_item_passage_info
 
@@ -404,7 +404,6 @@ def _render_mode_b_solve_fragment(
                 )
 
             # 답안 입력 UI (객관식 1~5 터치 버튼 또는 주관식 입력)
-            st.markdown("**내 답안 선택 / 입력:**")
             current_ans = st.session_state["user_answers"].get(q.id, "")
             is_mc = True if (is_eng_item or is_kor_item) else is_multiple_choice_question(q, rw)
 
@@ -415,7 +414,7 @@ def _render_mode_b_solve_fragment(
                     with omr_cols[int(opt_num) - 1]:
                         selected = normalize_answer(current_ans) == opt_num
                         if st.button(
-                            f"{CIRCLED_MAP[opt_num]} ({opt_num}번)",
+                            CIRCLED_MAP[opt_num],
                             key=f"omr_{q.id}_{opt_num}",
                             type="primary" if selected else "secondary",
                             width="stretch",
@@ -425,10 +424,10 @@ def _render_mode_b_solve_fragment(
                 st.markdown("</div>", unsafe_allow_html=True)
             else:
                 typed = st.text_input(
-                    "주관식 답안 입력",
+                    "답안 입력",
                     value=current_ans,
                     key=f"short_{q.id}",
-                    placeholder="정답을 입력하세요",
+                    placeholder="정답 입력",
                 )
                 st.session_state["user_answers"][q.id] = typed
 
@@ -442,28 +441,25 @@ def _render_mode_b_solve_fragment(
                 disp_truth = CIRCLED_MAP.get(normalize_answer(truth_ans), truth_ans)
                 disp_user = CIRCLED_MAP.get(normalize_answer(current_ans), current_ans) or "미입력"
                 if is_correct:
-                    st.success(f"⭕ **정답입니다!** (내 답: {disp_user} / 정답: {disp_truth})")
+                    st.success(f"⭕ **정답** (내 답 {disp_user} / 정답 {disp_truth})")
                 else:
-                    st.error(f"❌ **오답입니다.** (내 답: {disp_user} / 정답: {disp_truth})")
+                    st.error(f"❌ **오답** (내 답 {disp_user} / 정답 {disp_truth})")
 
-                with st.expander("📖 빠른 정답 해설 보기", expanded=not is_correct):
+                with st.expander("빠른 해설", expanded=not is_correct):
                     if rw is not None:
                         st.markdown(format_explanation_text(rw.pdf_grounded_explanation, for_markdown=True))
                     else:
                         st.markdown(format_explanation_text(q.official_explanation, for_markdown=True))
                     if is_eng_item:
-                        st.caption(
-                            "💡 토큰 절약을 위해 생성 단계에서는 1~2줄 핵심 정답 근거만 수록됩니다. "
-                            "구문 분석 및 ①~⑤ 오답 분석은 아래 [✨ AI 자동 해설] 버튼을 클릭해 생성하세요."
-                        )
+                        st.caption("구문·오답 분석은 [AI 해설]을 눌러 확인하세요.")
                     st.caption(concept_ref_str)
 
-            # ✨ AI 자동 해설 버튼 & 🔄 이 문제 다시 변환 버튼
+            # AI 해설 버튼 & 다시 생성 버튼
             regen_cost = CREDIT_COST_ENGLISH_VARIANT if is_eng_item else CREDIT_COST_CONCEPT_REWRITE
             uname_quiz = ctx.current_user.username if ctx.current_user is not None else ""
-            ai_col1, ai_col2, _ = st.columns([1.15, 1.35, 1.3])
+            ai_col1, ai_col2, _ = st.columns([1.05, 1.2, 1.55])
             with ai_col1:
-                if st.button("✨ AI 자동 해설 (0C)", key=f"ai_btn_{q.id}", width="stretch"):
+                if st.button("AI 해설 (0C)", icon=":material/auto_awesome:", key=f"ai_btn_{q.id}", width="stretch"):
                     if not active_gemini_key:
                         st.error(f"사용 가능한 Gemini API 키({active_key_label})가 설정되지 않았습니다.")
                     elif is_eng_item:
@@ -550,7 +546,7 @@ def _render_mode_b_solve_fragment(
                                     st.error(f"AI 해설 생성 실패: {exc}")
 
             with ai_col2:
-                if st.button(f"🔄 이 문제 다시 변환 ({regen_cost}C)", key=f"re_rw_btn_{q.id}", width="stretch"):
+                if st.button(f"다시 생성 ({regen_cost}C)", icon=":material/refresh:", key=f"re_rw_btn_{q.id}", width="stretch"):
                     if not active_gemini_key:
                         st.error(f"사용 가능한 Gemini API 키({active_key_label})가 설정되지 않았습니다.")
                     elif not is_eng_item and not is_kor_item and eff_whitelist is None:
@@ -833,7 +829,7 @@ def _render_mode_b_solve_fragment(
     # 하단 채점하기 버튼
     grade_c1, grade_c2 = st.columns([2, 1])
     with grade_c1:
-        if st.button("📝 채점하기", type="primary", width="stretch"):
+        if st.button("채점하기", icon=":material/check_circle:", type="primary", width="stretch"):
             st.session_state["graded"] = True
             _record_english_seen_for_user(ctx, matched_items)
             _record_korean_seen_for_user(ctx, matched_items)
@@ -858,7 +854,7 @@ def _render_mode_b_solve_fragment(
             )
             st.rerun(scope="fragment")
     with grade_c2:
-        if st.button("🔄 답안 초기화", width="stretch"):
+        if st.button("초기화", icon=":material/restart_alt:", width="stretch"):
             st.session_state["user_answers"] = {}
             st.session_state["graded"] = False
             st.rerun(scope="fragment")

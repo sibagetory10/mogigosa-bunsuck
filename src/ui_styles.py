@@ -39,8 +39,8 @@ def inject_responsive_css() -> None:
             color: var(--tds-ink);
         }
         .block-container {
-            padding-top: 1.5rem;
-            padding-bottom: 3.2rem;
+            padding-top: 1.15rem;
+            padding-bottom: 2.8rem;
             padding-left: clamp(0.85rem, 2.5vw, 2.3rem);
             padding-right: clamp(0.85rem, 2.5vw, 2.3rem);
             max-width: 1400px;
@@ -107,8 +107,8 @@ def inject_responsive_css() -> None:
 
         /* 공통 페이지 헤더 */
         .tds-page-header {
-            padding: 0.15rem 0 0.9rem 0;
-            margin-bottom: 1.05rem;
+            padding: 0 0 0.65rem 0;
+            margin-bottom: 0.85rem;
             border-bottom: 1px solid var(--tds-border);
         }
         .tds-page-badge {
@@ -119,19 +119,19 @@ def inject_responsive_css() -> None:
             background: var(--tds-blue-tint);
             padding: 0.2rem 0.62rem;
             border-radius: 999px;
-            margin-bottom: 0.45rem;
+            margin-bottom: 0.35rem;
             letter-spacing: 0.02em;
         }
         .tds-page-title {
-            margin: 0 0 0.25rem 0;
-            font-size: clamp(1.35rem, 2.3vw, 1.78rem);
+            margin: 0 0 0.2rem 0;
+            font-size: clamp(1.25rem, 2vw, 1.58rem);
             font-weight: 800;
             line-height: 1.28;
             color: var(--tds-ink);
         }
         .tds-page-subtitle {
             margin: 0;
-            font-size: clamp(0.86rem, 1.3vw, 0.96rem);
+            font-size: 0.86rem;
             color: var(--tds-ink-sub);
             line-height: 1.5;
         }

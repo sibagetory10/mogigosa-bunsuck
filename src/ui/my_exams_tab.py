@@ -9,11 +9,7 @@ from src.ui_styles import render_page_header
 
 
 def _render_my_exams_tab(ctx: AppContext) -> None:
-    render_page_header(
-        "나의 시험지 보관함",
-        "생성한 시험지 PDF와 웹 실전 풀이 기록이 계정별·과목별로 자동 보관됩니다.",
-        badge="MY EXAMS",
-    )
+    render_page_header("내 시험지")
     if ctx.current_user is None:
         st.info("로그인 후 이용할 수 있습니다.")
         return
@@ -25,17 +21,17 @@ def _render_my_exams_tab(ctx: AppContext) -> None:
     ]
     if not all_exams:
         with st.container(border=True):
-            st.markdown("#### 아직 저장된 시험지가 없습니다")
-            st.caption("과목별 출제 화면에서 PDF를 만들거나 문제를 풀고 채점하면 이곳에 자동 저장됩니다.")
+            st.markdown("#### 저장된 시험지가 없습니다")
+            st.caption("문제를 생성하거나 채점하면 자동으로 저장됩니다.")
             b1, b2, b3 = st.columns(3)
             with b1:
-                if st.button("수·사·과·한 출제", icon=":material/calculate:", key="myex_go_concept", width="stretch"):
+                if st.button("수·사·과·한", icon=":material/calculate:", key="myex_go_concept", width="stretch"):
                     navigate_to(ctx, "concept")
             with b2:
-                if st.button("영어 변형 출제", icon=":material/translate:", key="myex_go_eng", width="stretch"):
+                if st.button("영어", icon=":material/translate:", key="myex_go_eng", width="stretch"):
                     navigate_to(ctx, "english")
             with b3:
-                if st.button("국어 변형 출제", icon=":material/menu_book:", key="myex_go_kor", width="stretch"):
+                if st.button("국어", icon=":material/menu_book:", key="myex_go_kor", width="stretch"):
                     navigate_to(ctx, "korean")
         return
 
@@ -51,7 +47,6 @@ def _render_my_exams_tab(ctx: AppContext) -> None:
         st.pills(
             "과목별 필터",
             options=subj_options,
-            default="전체",
             format_func=lambda s: f"{s} ({len(all_exams)}건)" if s == "전체" else f"{s} ({subj_counts.get(s, 0)}건)",
             label_visibility="collapsed",
             key="my_exams_subject_filter",
@@ -103,10 +98,10 @@ def _render_my_exams_tab(ctx: AppContext) -> None:
                 else:
                     st.caption("📄 PDF 미생성 (풀이 전용)")
 
-            b_c1, b_c2, _ = st.columns([1.5, 1.1, 3.4])
+            b_c1, b_c2, _ = st.columns([1.1, 1.0, 3.9])
             with b_c1:
                 if st.button(
-                    "다시 풀기 · 출력",
+                    "풀기",
                     icon=":material/play_arrow:",
                     type="primary",
                     key=f"my_exam_load_{ex_id}",

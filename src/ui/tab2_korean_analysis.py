@@ -452,7 +452,7 @@ def _render_korean_analysis_submode(ctx: AppContext) -> None:
                             checked_an_sets.append(s_entry)
 
                     run_kor_db_analysis_btn = st.form_submit_button(
-                        f"📑 선택한 기출 국어 지문 분석지 PDF 생성 (세트당 {CREDIT_COST_KOREAN_ANALYSIS}C · 캐시 풀 동일)",
+                        f"분석지 PDF 생성 ({CREDIT_COST_KOREAN_ANALYSIS}C/세트)",
                         type="primary",
                         width="stretch",
                     )
@@ -517,7 +517,7 @@ def _render_korean_analysis_submode(ctx: AppContext) -> None:
                     f"선택된 세트: 학습지 **{len(kor_sm_an_checked)}개** + 연관 기출 **{len(kor_rel_an_checked)}개** = 총 **{tot_kor_an}세트**"
                 )
                 run_kor_sm_an_btn = st.form_submit_button(
-                    f"📑 선택한 학습지·연관기출 국어 분석지 PDF 생성 (세트당 {CREDIT_COST_KOREAN_ANALYSIS}C)",
+                    f"분석지 PDF 생성 ({CREDIT_COST_KOREAN_ANALYSIS}C/세트)",
                     type="primary",
                     width="stretch",
                 )
@@ -619,7 +619,7 @@ def _render_korean_analysis_submode(ctx: AppContext) -> None:
                     key="tab2_kor_an_direct_force_regen",
                 )
             run_kor_direct_analysis_btn = st.form_submit_button(
-                f"📑 직접 입력한 국어 지문 분석지 PDF 생성 (세트당 {CREDIT_COST_KOREAN_ANALYSIS}C · 캐시 풀 동일)",
+                f"분석지 PDF 생성 ({CREDIT_COST_KOREAN_ANALYSIS}C/세트)",
                 type="primary",
                 width="stretch",
             )

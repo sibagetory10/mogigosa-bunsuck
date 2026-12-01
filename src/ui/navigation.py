@@ -37,7 +37,7 @@ def navigate_to(ctx: AppContext, route_key: str) -> None:
 def build_sidebar_navigation(ctx: AppContext) -> Any:
     """로그인 사용자용 좌측 사이드바 그룹 네비게이션을 구성하고 선택된 StreamlitPage를 반환한다."""
     matched_cnt = len(st.session_state.get("matched_items") or [])
-    solve_title = f"실전 풀이 · PDF 출력 ({matched_cnt})" if matched_cnt > 0 else "실전 풀이 · PDF 출력"
+    solve_title = f"풀이 · PDF ({matched_cnt})" if matched_cnt > 0 else "풀이 · PDF"
 
     def _page_home() -> None:
         from src.ui.home_dashboard import render_home_dashboard_page
@@ -86,26 +86,26 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
 
     p_home = st.Page(
         _page_home,
-        title="홈 대시보드",
+        title="홈",
         icon=NAV_ICONS["home"],
         url_path="home",
         default=True,
     )
     p_concept = st.Page(
         _page_concept,
-        title="수·사·과·한 맞춤 출제",
+        title="수·사·과·한",
         icon=NAV_ICONS["concept"],
         url_path="concept",
     )
     p_english = st.Page(
         _page_english,
-        title="영어 변형 · 분석지",
+        title="영어",
         icon=NAV_ICONS["english"],
         url_path="english",
     )
     p_korean = st.Page(
         _page_korean,
-        title="국어 변형 · 분석지",
+        title="국어",
         icon=NAV_ICONS["korean"],
         url_path="korean",
     )
@@ -117,25 +117,25 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
     )
     p_my_exams = st.Page(
         _page_my_exams,
-        title="나의 시험지 보관함",
+        title="내 시험지",
         icon=NAV_ICONS["my_exams"],
         url_path="my-exams",
     )
     p_vocab = st.Page(
         _page_vocab,
-        title="수능 영단어장 · 퀴즈",
+        title="영단어장",
         icon=NAV_ICONS["vocab"],
         url_path="vocab",
     )
     p_exam_db = st.Page(
         _page_exam_db,
-        title="기출문제 DB · 수집",
+        title="기출 DB",
         icon=NAV_ICONS["exam_db"],
         url_path="exam-db",
     )
     p_material_db = st.Page(
         _page_material_db,
-        title="개념서 · 학습자료 DB",
+        title="교재 · 학습지 DB",
         icon=NAV_ICONS["material_db"],
         url_path="material-db",
     )
@@ -153,14 +153,14 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
     }
 
     nav_groups: dict[str, list[Any]] = {
-        "워크스페이스": [p_home, p_concept, p_english, p_korean, p_solve],
-        "보관함 · 단어장": [p_my_exams, p_vocab],
-        "공용 DB 센터": [p_exam_db, p_material_db],
+        "출제 · 풀이": [p_home, p_concept, p_english, p_korean, p_solve],
+        "보관함": [p_my_exams, p_vocab],
+        "자료 DB": [p_exam_db, p_material_db],
     }
 
     if ctx.is_admin:
         pending_pay_cnt = ctx.storage.count_pending_payment_orders()
-        admin_title = f"관리자 콘솔 ({pending_pay_cnt})" if pending_pay_cnt > 0 else "관리자 콘솔"
+        admin_title = f"관리자 ({pending_pay_cnt})" if pending_pay_cnt > 0 else "관리자"
 
         def _page_admin() -> None:
             from src.ui.admin_tab import render_admin_panel
@@ -174,7 +174,7 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
             url_path="admin",
         )
         pages_map["admin"] = p_admin
-        nav_groups["시스템 관리"] = [p_admin]
+        nav_groups["관리"] = [p_admin]
 
     ctx.pages = pages_map
 
@@ -183,7 +183,6 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
             """
             <div class="sidebar-brand">
               <span class="sidebar-brand-title">📘 모기모기</span>
-              <span class="sidebar-brand-pill">2022 개정</span>
             </div>
             """,
             unsafe_allow_html=True,

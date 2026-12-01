@@ -27,8 +27,8 @@ class UINavigationTests(unittest.TestCase):
         at.run()
         self.assertEqual(len(at.exception), 0, f"Unexpected exceptions: {at.exception}")
         all_markdown = "\n".join(m.value for m in at.markdown)
-        self.assertIn("모기모기 시작하기", all_markdown)
-        self.assertIn("무료 체험", all_markdown)
+        self.assertIn("시작하기", all_markdown)
+        self.assertIn("FREE", all_markdown)
         self.assertNotIn("최고 관리자", all_markdown)
 
     def test_authenticated_pages_render_without_exceptions(self) -> None:

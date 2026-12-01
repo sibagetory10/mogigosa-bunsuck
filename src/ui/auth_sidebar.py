@@ -304,7 +304,7 @@ def render_auth_card_body(
 
     if auth_mode == "로그인":
         with st.form(f"{key_prefix}_login_form"):
-            login_id = st.text_input("아이디 (학번 또는 영문 ID)", placeholder="예: 2026101")
+            login_id = st.text_input("아이디", placeholder="아이디 입력")
             login_pw = st.text_input("비밀번호", type="password")
             login_submit = st.form_submit_button("로그인", type="primary", width="stretch")
         if login_submit:
@@ -320,24 +320,24 @@ def render_auth_card_body(
                 st.error(msg)
         if google_login_cfg.is_configured:
             st.markdown(
-                "<div style='text-align:center; font-size:0.78rem; color:#8B95A1; margin:0.5rem 0 0.3rem;'>또는</div>",
+                "<div style='text-align:center; font-size:0.78rem; color:#8B95A1; margin:0.45rem 0 0.25rem;'>또는</div>",
                 unsafe_allow_html=True,
             )
             _login_state = create_google_oauth_state("login", storage=storage)
             _render_google_oauth_link_button(
                 build_google_authorize_url(google_login_cfg, _login_state),
-                "Google 계정으로 로그인",
+                "Google로 로그인",
             )
     else:
         with st.form(f"{key_prefix}_signup_form"):
-            reg_id = st.text_input("아이디 (영문·숫자 3~30자)", placeholder="예: student01")
+            reg_id = st.text_input("아이디", placeholder="영문·숫자 3~30자")
             reg_nick = st.text_input("이름", placeholder="예: 김민준")
-            reg_pw = st.text_input("비밀번호 (4자 이상)", type="password")
+            reg_pw = st.text_input("비밀번호", type="password", placeholder="4자 이상")
             reg_pw2 = st.text_input("비밀번호 확인", type="password")
-            reg_submit = st.form_submit_button("무료로 시작하기", type="primary", width="stretch")
+            reg_submit = st.form_submit_button("가입하기", type="primary", width="stretch")
         if reg_submit:
             if reg_pw != reg_pw2:
-                st.error("비밀번호 확인이 일치하지 않습니다.")
+                st.error("비밀번호가 일치하지 않습니다.")
             else:
                 ok, msg, new_user = register_user(storage, reg_id, reg_nick, reg_pw)
                 if ok and new_user is not None:
@@ -351,13 +351,13 @@ def render_auth_card_body(
                     st.error(msg)
         if google_login_cfg.is_configured:
             st.markdown(
-                "<div style='text-align:center; font-size:0.78rem; color:#8B95A1; margin:0.5rem 0 0.3rem;'>또는</div>",
+                "<div style='text-align:center; font-size:0.78rem; color:#8B95A1; margin:0.45rem 0 0.25rem;'>또는</div>",
                 unsafe_allow_html=True,
             )
             _signup_state = create_google_oauth_state("login", storage=storage)
             _render_google_oauth_link_button(
                 build_google_authorize_url(google_login_cfg, _signup_state),
-                "Google 계정으로 간편 가입",
+                "Google로 가입",
             )
 
 
@@ -459,24 +459,22 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
         if tier_code == "ADMIN":
             pending_pay_cnt = storage.count_pending_payment_orders()
             if pending_pay_cnt > 0:
-                st.warning(
-                    f"🔔 입금 승인 대기 **{pending_pay_cnt}건**이 있습니다. 좌측 **[관리자 콘솔]** 메뉴에서 확인해 주세요."
-                )
+                st.warning(f"입금 대기 **{pending_pay_cnt}건** · [관리자] 메뉴에서 확인하세요.")
         else:
             _my_pending_pay = any(
                 o.username == current_user.username and o.status == "PENDING"
                 for o in storage.load_payment_orders()
             )
             if _my_pending_pay:
-                _pay_btn_label = "입금 승인 대기 · 내역 보기"
+                _pay_btn_label = "승인 대기 · 내역"
                 _pay_btn_icon = ":material/hourglass_top:"
                 _pay_btn_type = "secondary"
             elif tier_code == "FREE":
-                _pay_btn_label = "멤버십 업그레이드"
+                _pay_btn_label = "요금제 업그레이드"
                 _pay_btn_icon = ":material/workspace_premium:"
                 _pay_btn_type = "primary"
             else:
-                _pay_btn_label = "멤버십 연장 · 변경"
+                _pay_btn_label = "요금제 관리"
                 _pay_btn_icon = ":material/payments:"
                 _pay_btn_type = "secondary"
 
@@ -494,7 +492,7 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
                 open_payment_dialog(storage, current_user)
 
         _show_credit_ledger = st.toggle(
-            "크레딧 사용 내역",
+            "사용 내역",
             key="sidebar_toggle_my_credit_ledger",
         )
         if _show_credit_ledger:
@@ -530,7 +528,7 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
                     )
 
         _show_acc_link = st.toggle(
-            "계정 · 로그인 연동",
+            "계정 연동",
             key="sidebar_toggle_account_link",
         )
         if _show_acc_link:

@@ -288,10 +288,7 @@ def _render_payment_admin_section(
 
 
 def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
-    st.subheader("🛡️ 관리자 회원 관리 (등급 설정 · 실제 API 토큰 & 원화 비용 모니터링)")
-    st.caption(
-        "가입한 회원 목록 및 실제 API 토큰·비용 내역은 `./exam_db/users.json`에 영구 저장되며 Google Drive 연동 시 자동 동기화됩니다."
-    )
+    st.subheader("회원 · 결제 관리")
 
     col_top1, col_top2 = st.columns([2, 1])
     with col_top1:
@@ -711,16 +708,12 @@ def _render_db_admin_hub(ctx: AppContext) -> None:
 
 
 def _render_admin_panel(ctx: AppContext) -> None:
-    render_page_header(
-        "관리자 콘솔",
-        "회원 등급·입금 승인, 실매출·원가율 모니터링, DB·캐시 풀 및 서버 동기화를 관리합니다.",
-        badge="ADMIN",
-    )
+    render_page_header("관리자")
     tab_members, tab_db, tab_server = create_lazy_tabs(
         [
-            "👥 회원 · 결제 · 비용",
-            "🗄️ DB · 캐시 풀 관리",
-            "⚙️ 서버 · Git 동기화",
+            "회원 · 결제",
+            "DB · 풀",
+            "서버",
         ],
         key="admin_main_tabs",
     )

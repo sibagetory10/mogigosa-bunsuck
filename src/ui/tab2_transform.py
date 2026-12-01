@@ -60,25 +60,19 @@ from src.ui_styles import render_chips, render_page_header
 
 
 def _render_tab2_concept_source_tabs(ctx: AppContext) -> None:
-    st.subheader("1️⃣ 기준 개념서·학습지 범위 설정 (공용 DB 선택 또는 PDF 직접 업로드)")
-
     handoff_notice = st.session_state.pop("tab2_sm_handoff_notice", "")
     if handoff_notice:
         st.info(handoff_notice)
-        st.session_state["tab2_concept_src_mode"] = "내신 학습지 · 수업자료 DB (PRO · ADMIN)"
+        st.session_state["tab2_concept_src_mode"] = "학습지 DB"
 
-    src_options = [
-        "공용 개념서 · 교과서 DB (PRO · ADMIN)",
-        "내신 학습지 · 수업자료 DB (PRO · ADMIN)",
-        "개념서 · 학습지 PDF 직접 업로드",
-    ]
+    src_options = ["개념서 DB", "학습지 DB", "PDF 업로드"]
     cur_src = st.session_state.get("tab2_concept_src_mode")
     if cur_src not in src_options:
         st.session_state["tab2_concept_src_mode"] = src_options[0]
 
     selected_src = (
         st.segmented_control(
-            "범위 소스 선택",
+            "범위 선택",
             options=src_options,
             required=True,
             label_visibility="collapsed",
@@ -201,17 +195,15 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
 
                 mode_sm_match, mode_sm_variant = st.tabs(
                     [
-                        "🔍 방식 1: 모의고사 기출 DB에서 관련 문제 찾기 & 학습지 용어 개조",
-                        f"✨ 방식 2: 선택 학습지 자체 변형문제 출제 (쌍둥이 · 개념 신규 · {CREDIT_COST_STUDY_MATERIAL_VARIANT}C/문항)",
+                        "기출 매칭 · 개조",
+                        f"학습지 변형 ({CREDIT_COST_STUDY_MATERIAL_VARIANT}C/문항)",
                     ]
                 )
 
                 with mode_sm_match:
-                    st.caption(
-                        "체크한 학습지들에 실제로 등장한 개념·용어만 화이트리스트로 묶어 아래 **[2️⃣~3️⃣ 기출 매칭 & 상위 문제 자동 개조]**와 연결합니다."
-                    )
+                    st.caption("선택한 학습지의 개념·용어만 허용해 기출 DB에서 문제를 찾습니다.")
                     if st.button(
-                        "📚 선택 학습지 지식 화이트리스트 적용 (기출 DB 매칭 준비)",
+                        "학습지 범위 적용",
                         type="primary",
                         width="stretch",
                         key="tab2_sm_apply_wl_btn",
@@ -236,10 +228,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                             )
 
                 with mode_sm_variant:
-                    st.caption(
-                        "학습지에 수록된 문항의 **쌍둥이 변형** 또는 개념 요약 기반 **신규 5지선다 문제**를 출제하며, "
-                        "허용 용어 검사 + 정답 은닉 Blind Solver 2단계 검증을 거칩니다."
-                    )
+                    st.caption("수록 문항의 쌍둥이 변형 또는 개념 기반 5지선다 문제를 출제합니다.")
                     embedded_entries: list[tuple[StudyMaterialRecord, Any]] = []
                     for m in selected_mats:
                         for eq in m.embedded_questions:
@@ -814,22 +803,22 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
     # 추출된 화이트리스트 표시
     whitelist: ConceptWhitelist | None = st.session_state.get("concept_whitelist")
     if whitelist is not None:
-        st.markdown("### 📋 현재 적용된 개념서 지식 화이트리스트 (이 범위만 학습한 것으로 간주)")
+        st.markdown("#### 적용된 허용 개념 · 용어")
         with st.container(border=True):
-            book_badge = f"**기준 교재:** `{whitelist.book_title}` | " if whitelist.book_title else ""
-            st.write(f"{book_badge}**추정 과목:** `{whitelist.subject_guess}` | **범위 요약:** {whitelist.pdf_summary}")
+            book_badge = f"**{whitelist.book_title}** · " if whitelist.book_title else ""
+            st.write(f"{book_badge}`{whitelist.subject_guess}` · {whitelist.pdf_summary}")
             if whitelist.units:
                 unit_badges = [f"{u.unit_name} ({u.page_range})" for u in whitelist.units]
-                st.caption("📖 **적용 단원 및 페이지:** " + " · ".join(unit_badges))
+                st.caption("단원: " + " · ".join(unit_badges))
             w_c1, w_c2 = st.columns(2)
             with w_c1:
-                st.markdown(f"**이 범위에 실제로 설명된 개념·원리 (`pdf_concepts`, {len(whitelist.pdf_concepts)}개)**")
+                st.markdown(f"**허용 개념 ({len(whitelist.pdf_concepts)}개)**")
                 render_chips(whitelist.pdf_concepts, variant="blue", limit=100)
             with w_c2:
-                st.markdown(f"**이 범위에 실제로 등장하는 허용 용어 (`pdf_vocabulary`, {len(whitelist.pdf_vocabulary)}개)**")
+                st.markdown(f"**허용 용어 ({len(whitelist.pdf_vocabulary)}개)**")
                 render_chips(whitelist.pdf_vocabulary, variant="green", limit=120)
 
-            with st.expander("✏️ 필요 시 허용 개념/용어 수동 보완하기"):
+            with st.expander("직접 수정"):
                 edited_concepts = st.text_area(
                     "허용 개념 (쉼표 또는 줄바꿈 구분)",
                     value="\n".join(whitelist.pdf_concepts),
@@ -854,7 +843,7 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
         # 2단계 & 3단계: 기출 매칭·필터링 & 상위 과목 문제 자동 개조
         # -------------------------------------------------------------------
         st.markdown("---")
-        st.subheader("2️⃣~3️⃣ 엄격한 범위 내 기출 매칭 & 상위 문제 자동 개조")
+        st.subheader("기출 매칭 · 개조")
 
         is_premium = can_use_premium_features(ctx.current_user)
         match_model = EXAM_TAGGING_MODEL
@@ -866,16 +855,16 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
             with st.form("tab2_extract_options_form", border=False):
                 opt_c1, opt_c2, opt_c3 = st.columns(3)
                 with opt_c1:
-                    filter_subject = st.selectbox("과목 필터", ["전체", "수학", "사회", "과학", "한국사"], index=0)
+                    filter_subject = st.selectbox("과목", ["전체", "수학", "사회", "과학", "한국사"], index=0)
                 with opt_c2:
-                    filter_grade = st.selectbox("학년 수준 필터", ["전체", "고1 이하", "고2 이하"], index=0)
+                    filter_grade = st.selectbox("학년", ["전체", "고1 이하", "고2 이하"], index=0)
                 with opt_c3:
-                    count_mode = st.radio("추출 문항 수", ["전체", "N문제 지정"], horizontal=True)
+                    count_mode = st.radio("문항 수", ["전체", "N문제 지정"], horizontal=True)
                     max_allowed_n = tab2_max_batch or 100
                     default_n = min(5, max_allowed_n)
                     target_n = int(
                         st.number_input(
-                            "지정 문항 수 (N · 'N문제 지정' 선택 시 적용)",
+                            "지정 수 (N)",
                             min_value=1,
                             max_value=max_allowed_n,
                             value=default_n,
@@ -885,16 +874,16 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
 
                 chk_c1, chk_c2 = st.columns(2)
                 with chk_c1:
-                    only_single = st.checkbox("단일 개념 문항만 보기 (`is_single_concept`)", value=False)
+                    only_single = st.checkbox("단일 개념만", value=False)
                 with chk_c2:
                     auto_rewrite_mode = st.checkbox(
-                        "✨ 상위 과목 문제 자동 개조 모드 (PDF-Grounded Rewriter)",
+                        "상위 용어 자동 개조",
                         value=True,
-                        help="풀이 원리는 PDF로 해결되지만 범위 외 상위 용어(mol, 엔탈피, 한계효용 등)가 포함된 문항을 PDF 내부 용어만으로 자동 개조합니다.",
+                        help="범위 밖 상위 용어가 포함된 기출을 개념서 용어로 자동 개조합니다.",
                     )
 
                 run_extract_btn = st.form_submit_button(
-                    f"🚀 기출 매칭 & 개념서 맞춤 문제 추출·개조 실행 (원문 {CREDIT_COST_CONCEPT_MATCH_ORIG}C · 개조 {CREDIT_COST_CONCEPT_REWRITE}C / 문항)",
+                    f"문제 추출 · 개조 (원문 {CREDIT_COST_CONCEPT_MATCH_ORIG}C · 개조 {CREDIT_COST_CONCEPT_REWRITE}C)",
                     type="primary",
                 )
 
@@ -911,7 +900,7 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                 elif not ensure_credit_quota(ctx, CREDIT_COST_CONCEPT_MATCH_ORIG, "수·사·과·한 문제 추출·개조"):
                     pass
                 elif not db_list:
-                    st.warning("저장된 기출 DB가 비어 있습니다. 먼저 [탭 1]에서 모의고사를 수집·태깅해 주세요.")
+                    st.warning("저장된 기출 DB가 비어 있습니다. [기출 DB]에서 모의고사를 먼저 수집해 주세요.")
                 else:
                     # 1차 메타데이터 필터링 (비영어·비국어 과목 전용 · 과거 '사회'로 저장된 한국사 문항 호환 포함)
                     candidates: list[QuestionRecord] = []
@@ -1200,20 +1189,17 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
 
 
 def render_concept_workspace_page(ctx: AppContext) -> None:
-    """전용 [수·사·과·한 맞춤 출제] 워크스페이스 페이지를 렌더링한다."""
+    """전용 [수·사·과·한] 워크스페이스 페이지를 렌더링한다."""
     render_page_header(
-        "수·사·과·한 개념 맞춤 출제",
-        "공용 개념서·내신 학습지·개인 PDF의 허용 용어 범위만 반영해 기출을 매칭·개조하거나 쌍둥이 변형 문제를 출제합니다.",
-        badge="CONCEPT & TWIN",
+        "수·사·과·한",
+        "개념서·학습지 범위로 기출을 개조하거나 변형 문제를 만듭니다.",
     )
 
     _pending_sm = st.session_state.pop("_pending_tab2_study_material_handoff", None)
     if isinstance(_pending_sm, dict) and _pending_sm.get("material_id"):
         _p_mat_id = str(_pending_sm["material_id"])
         st.session_state[f"tab2_sm_chk_{_p_mat_id}"] = True
-        st.session_state["tab2_sm_handoff_notice"] = (
-            "📌 공용 학습자료 DB에서 담은 학습지가 **[내신 학습지 · 수업자료 DB]**에 미리 체크되어 있습니다."
-        )
+        st.session_state["tab2_sm_handoff_notice"] = "담은 학습지가 미리 선택되었습니다."
 
     _render_concept_matching_and_extract_section(ctx)
 

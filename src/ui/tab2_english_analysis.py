@@ -505,7 +505,7 @@ def _render_english_analysis_submode(ctx: AppContext) -> None:
                             checked_an_rows.append((rec_p, q_label))
 
                     run_eng_db_analysis_btn = st.form_submit_button(
-                        f"📑 선택한 기출 영어 지문 분석지 PDF 생성 (지문당 {CREDIT_COST_ENGLISH_ANALYSIS}C · 캐시 풀 동일)",
+                        f"분석지 PDF 생성 ({CREDIT_COST_ENGLISH_ANALYSIS}C/지문)",
                         type="primary",
                         width="stretch",
                     )
@@ -571,7 +571,7 @@ def _render_english_analysis_submode(ctx: AppContext) -> None:
                     f"선택된 지문: 학습지 **{len(sm_an_checked)}개** + 연관 기출 **{len(rel_an_checked)}개** = 총 **{tot_an_sel}개**"
                 )
                 run_eng_sm_an_btn = st.form_submit_button(
-                    f"📑 선택한 학습지·연관기출 영어 분석지 PDF 생성 (지문당 {CREDIT_COST_ENGLISH_ANALYSIS}C)",
+                    f"분석지 PDF 생성 ({CREDIT_COST_ENGLISH_ANALYSIS}C/지문)",
                     type="primary",
                     width="stretch",
                 )
@@ -658,7 +658,7 @@ def _render_english_analysis_submode(ctx: AppContext) -> None:
                     key="tab2_eng_an_direct_force_regen",
                 )
             run_eng_direct_analysis_btn = st.form_submit_button(
-                f"📑 직접 입력한 영어 지문 분석지 PDF 생성 (지문당 {CREDIT_COST_ENGLISH_ANALYSIS}C · 캐시 풀 동일)",
+                f"분석지 PDF 생성 ({CREDIT_COST_ENGLISH_ANALYSIS}C/지문)",
                 type="primary",
                 width="stretch",
             )

@@ -43,32 +43,22 @@ def _build_study_material_id(title: str, subject_category: str, school_or_source
 
 def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "tab3_sm") -> None:
     """프로(PRO)·울트라(ULTRA)·관리자(ADMIN)용 전 과목 학습지·수업자료 공용 DB 구축 & 관리 UI."""
-    st.subheader("📝 학습지·수업자료 공용 DB 구축 (전 과목 · PDF / 다중 이미지 지원)")
-    st.caption(
-        "학교 프린트, 탐구 활동지, 외부지문 유인물, 부교재 발췌본을 PDF 또는 촬영 이미지(JPG/PNG 여러 장)로 올리면 "
-        "1쪽부터 누락 없이 개념·허용용어·수록문항(도표 포함)·국어/영어 지문을 구조화하여 공용 DB(`./concept_db/study_materials`)에 저장합니다."
-    )
-
     if not can_access_shared_concept_db(ctx.current_user):
-        st.warning(
-            "🔒 **공용 학습지·수업자료 DB 구축 및 열람 기능은 PRO · ULTRA · ADMIN 등급 전용입니다.**\n\n"
-            f"현재 로그인 등급: **{TIER_LABELS.get(ctx.current_user.tier, ctx.current_user.tier)} ({ctx.current_user.tier})** — "
-            "멤버십 업그레이드 후 전 과목 공용 학습자료 DB를 바로 이용하실 수 있습니다."
-        )
+        st.warning("공용 학습지 DB는 PRO · ULTRA · ADMIN 전용입니다.")
         return
 
     with st.container(border=True):
-        st.markdown("#### ➕ 새 학습지·수업자료 업로드 및 AI 구조화")
+        st.markdown("#### 학습지 등록")
         up_kind_label = st.radio(
-            "업로드 형식 선택",
+            "형식",
             options=[
-                "📄 PDF 파일 업로드",
-                "🖼️ 스캔·촬영 이미지 다중 업로드 (JPG · PNG 자동 PDF 병합)",
+                "PDF 업로드",
+                "이미지 다중 업로드 (JPG · PNG)",
             ],
             horizontal=True,
             key=f"{key_prefix}_up_kind",
         )
-        is_image_mode = up_kind_label.startswith("🖼️")
+        is_image_mode = up_kind_label.startswith("이미지")
 
         sm_pdf_bytes: bytes | None = None
         sm_sig = ""
@@ -455,7 +445,7 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                 )
             with c2:
                 if st.button(
-                    "이 자료로 출제하기",
+                    "출제하기",
                     icon=":material/bolt:",
                     type="primary",
                     key=f"{key_prefix}_handoff_{m_idx}_{mat.id}",

@@ -35,28 +35,21 @@ if TYPE_CHECKING:
     from src.pdf_parser import CroppedQuestion
 
 def render_tab1(ctx: AppContext) -> None:
-    render_page_header(
-        "기출문제 DB · 모의고사 수집",
-        "구축된 모의고사 기출 DB를 탐색·다운로드하거나 새 PDF를 업로드해 AI 자동 태깅합니다.",
-        badge="EXAM DATABASE",
-    )
+    render_page_header("기출 DB")
     db_records = ctx.storage.load_db_readonly()
     _render_exam_coverage_board(ctx, db_records=db_records)
 
     if not can_contribute_shared_db(ctx.current_user):
-        st.info(
-            "🔒 **기출 모의고사 PDF 업로드 및 AI 자동 태깅은 PRO · ULTRA · ADMIN 전용 기능입니다.**\n\n"
-            "무료(`FREE`) 등급에서는 아래 구축된 **공용 기출 DB 탐색 및 시험지·해설지 내려받기(0C 무료)**를 이용하실 수 있습니다."
-        )
+        st.info("PDF 업로드·AI 태깅은 PRO · ULTRA 전용입니다. DB 탐색 및 다운로드는 무료입니다.")
         render_tab1_db_explorer(ctx, db_records=db_records)
         return
 
-    tab1_opts = ["기출문제 DB 탐색 · 다운로드", "신규 모의고사 PDF 수집 · AI 태깅"]
+    tab1_opts = ["DB 탐색", "PDF 수집"]
     if st.session_state.get("tab1_main_view_mode") not in tab1_opts:
         st.session_state["tab1_main_view_mode"] = tab1_opts[0]
     tab1_view = (
         st.segmented_control(
-            "기출 DB 작업 선택",
+            "기출 DB 작업",
             options=tab1_opts,
             required=True,
             label_visibility="collapsed",
@@ -68,14 +61,15 @@ def render_tab1(ctx: AppContext) -> None:
         render_tab1_db_explorer(ctx, db_records=db_records)
         return
 
-    collect_opts = ["수동 업로드 (기본)", "EBSi 링크 수집 (보조)"]
+    collect_opts = ["파일 업로드", "EBSi 링크"]
     if st.session_state.get("tab1_collect_mode") not in collect_opts:
         st.session_state["tab1_collect_mode"] = collect_opts[0]
     collect_mode = (
         st.segmented_control(
-            "수집 방식 선택",
+            "수집 방식",
             options=collect_opts,
             required=True,
+            label_visibility="collapsed",
             key="tab1_collect_mode",
         )
         or collect_opts[0]
@@ -84,11 +78,11 @@ def render_tab1(ctx: AppContext) -> None:
     if collect_mode == collect_opts[1]:
         with st.container(border=True):
             ebsi_url = st.text_input(
-                "EBSi 기출 문제지 URL 입력",
+                "EBSi 문제지 URL",
                 placeholder="https://www.ebsi.co.kr/...",
             )
-            if st.button("🌐 EBSi 링크에서 공개 PDF 추출 시도", width="content"):
-                with st.spinner("EBSi 페이지에서 공개 PDF 링크 확인 중..."):
+            if st.button("공개 PDF 추출", width="content"):
+                with st.spinner("EBSi PDF 확인 중..."):
                     from src.ebsi_fetcher import attempt_ebsi_pdf_fetch
 
                     ebsi_res = attempt_ebsi_pdf_fetch(ebsi_url)
@@ -101,22 +95,27 @@ def render_tab1(ctx: AppContext) -> None:
                     st.success(ebsi_res.message)
                 else:
                     st.warning(ebsi_res.message)
-                    st.info("👉 아래 [수동 업로드] 영역에 내려받은 문제지·해설지 PDF를 직접 올려주세요.")
 
     with st.container(border=True):
-        upload_mode_label = st.radio(
-            "업로드 방식 선택",
-            options=["📄 파일 선택 (1개 또는 여러 개)", "📁 폴더 통째로 업로드 (하위 폴더 포함)"],
-            horizontal=True,
-            key="tab1_upload_mode",
-            help="여러 개의 PDF를 드래그/다중 선택하거나, 모의고사 폴더 자체를 선택해 한 번에 대기열에 넣을 수 있습니다. 분석·태깅·저장은 PDF 1개씩 순차 진행됩니다.",
+        up_mode_opts = ["파일 선택", "폴더 업로드"]
+        if st.session_state.get("tab1_upload_mode") not in up_mode_opts:
+            st.session_state["tab1_upload_mode"] = up_mode_opts[0]
+        upload_mode_label = (
+            st.segmented_control(
+                "업로드 방식",
+                options=up_mode_opts,
+                required=True,
+                label_visibility="collapsed",
+                key="tab1_upload_mode",
+            )
+            or up_mode_opts[0]
         )
         is_dir_upload = "폴더" in upload_mode_label
         accept_mode: bool | str = "directory" if is_dir_upload else True
         unified_up_label = (
-            "📁 모의고사 폴더 통째로 업로드 (문제지·해설지 구분 없이 한 번에 선택 — AI 자동 분류 및 표지 매칭)"
+            "모의고사 폴더 선택 (문제지·해설지 자동 분류)"
             if is_dir_upload
-            else "📄 모의고사 PDF 한 번에 업로드 (문제지 + 해설지를 구분 없이 모두 선택 — AI 자동 분류 및 표지 매칭)"
+            else "모의고사 PDF 선택 (문제지·해설지 자동 분류)"
         )
 
         raw_all_uploads = st.file_uploader(

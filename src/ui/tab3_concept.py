@@ -648,21 +648,14 @@ render_concept_book_builder_section = _render_concept_book_builder_section
 
 
 def render_tab3(ctx: AppContext) -> None:
-    render_page_header(
-        "개념서 · 내신 학습자료 공용 DB",
-        "공용 개념서·교과서 단원과 전 과목 학교 학습자료 DB를 구축하고 출제 화면으로 바로 연결합니다.",
-        badge="MATERIAL DB",
-    )
+    render_page_header("교재 · 학습지 DB")
     render_ncic_curriculum_manager(key_prefix="tab3", ctx=ctx)
-    tab3_opts = [
-        "내신 학습지 · 수업자료 공용 DB (전 과목)",
-        "공용 개념서 · 교과서 DB",
-    ]
+    tab3_opts = ["학습지 DB", "개념서 DB"]
     if st.session_state.get("tab3_sub_mode") not in tab3_opts:
         st.session_state["tab3_sub_mode"] = tab3_opts[0]
     selected_t3 = (
         st.segmented_control(
-            "자료 DB 종류 선택",
+            "자료 DB 종류",
             options=tab3_opts,
             required=True,
             label_visibility="collapsed",
