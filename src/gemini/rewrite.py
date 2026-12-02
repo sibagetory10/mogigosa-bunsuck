@@ -13,13 +13,77 @@ from src.gemini.core import (
     _parse_structured,
     optimize_image_for_vision,
 )
-from src.models import ConceptWhitelist, QuestionRecord, RewrittenQuestion
+from src.gemini.usage import RewriteValidationError, _normalize_extracted_answer
+from src.models import (
+    ConceptWhitelist,
+    QuestionRecord,
+    RewrittenQuestion,
+    RewrittenQuestionBlindVerdict,
+)
 from src.text_formatter import (
     find_forbidden_terms_in_text,
     format_chemical_scripts,
     format_explanation_text,
+    has_visual_reference,
     normalize_exam_layout_text,
 )
+
+
+def _verify_rewritten_question_blind(
+    client: Any,
+    model_name: str,
+    rewritten: RewrittenQuestion,
+    crop_png_bytes: bytes | None = None,
+    *,
+    attach_visual: bool = False,
+) -> RewrittenQuestionBlindVerdict:
+    """원본 정답·해설을 숨긴 채 개조 문항만 독립 풀이해 논리 완결성·근거 보존·단일 정답 여부를 검증한다."""
+    choices_str = "\n".join(
+        f"{i}) {c}" for i, c in enumerate((rewritten.rewritten_choices or [])[:5], start=1)
+    )
+    system_inst = (
+        "당신은 개조된 시험 문항의 논리 완결성과 정답 유일성을 검증하는 독립 검수관(Blind Solver)입니다.\n"
+        "제공된 개조 문제(및 시각 자료가 첨부된 경우 해당 그림/표)만 보고 직접 풀이한 뒤 엄격히 판정하세요:\n"
+        "1. `is_unambiguous_and_valid`: 주어진 조건만으로 단 하나의 정답이 명확히 도출되면 True, 조건 누락·선지 모순·그림 없이는 해석 불가·복수 정답이 보이면 False.\n"
+        "2. `has_logic_or_premise_loss`: 용어 치환 과정에서 핵심 비교 근거(시기·차수·수치·주체)가 삭제되었거나(예: '시행 시기가 이르다'가 정답인데 지문에서 시기 구분 단서를 지움), "
+        "개념 정의가 자기모순으로 왜곡되었거나, 원문과 무관한 타 단원 용어를 억지로 끼워 넣었으면 True.\n"
+        "3. `solved_answer`: 객관식이면 `'1'`~`'5'` 중 단일 숫자, 주관식이면 정확한 계산값.\n"
+        "4. `defect_reason`: 결함이 있으면 구체적 사유를 적고, 완벽하면 빈 문자열 `\"\"`."
+    )
+    choices_block = f"\n\n[선지]\n{choices_str}" if choices_str else "\n\n(단답형/주관식 문항)"
+    vis_note_block = (
+        f"\n[그림 용어 안내]\n{rewritten.visual_term_note}"
+        if (rewritten.visual_term_note or "").strip()
+        else ""
+    )
+    prompt = f"[개조된 문제]\n{rewritten.rewritten_stem}{choices_block}{vis_note_block}"
+
+    contents: Any
+    if attach_visual and crop_png_bytes:
+        contents = [
+            types.Part.from_bytes(
+                data=optimize_image_for_vision(crop_png_bytes),
+                mime_type="image/png",
+            ),
+            prompt,
+        ]
+    else:
+        contents = prompt
+
+    return _generate_structured_with_fallback(
+        client=client,
+        model_name=model_name,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            system_instruction=system_inst,
+            response_mime_type="application/json",
+            response_schema=RewrittenQuestionBlindVerdict,
+            temperature=0.0,
+        ),
+        fast_mode=True,
+        schema_cls=RewrittenQuestionBlindVerdict,
+        max_parse_retries=2,
+    )
 
 
 def rewrite_question_for_pdf(
@@ -43,14 +107,16 @@ def rewrite_question_for_pdf(
     system_inst = (
         "당신은 고난도 교육과정 기반 문항 리라이터(PDF-Grounded Rewriter)입니다.\n"
         "다음 절대 원칙을 반드시 지키세요:\n"
-        "1. 업로드된 개념서 PDF에 있는 개념(pdf_concepts)과 용어(pdf_vocabulary), 그리고 일반 일상 한국어만 사용하세요.\n"
-        "2. 범위 외 상위 용어 목록(out_of_scope_terms) 및 개념서에 없는 상위 단위/용어(`M`, `몰 농도`, `몰농도`, `mol`, `몰수`, `분자량`, `화학식량`, `엔탈피` 등)는 개조된 지문, <자료>, <보기>, 선지 어디에도 절대 남기지 마세요.\n"
-        "3. **핵심 원리 억지 동어반복 치환 금지**: 개념서 범위를 벗어나는 실험/원리 개념 자체를 동어반복 문장으로 어색하게 풀어쓰지 말고, 개념서 허용 용어와 구체적 수치·입자 수 비율로 논리가 온전히 성립되게 표현하세요.\n"
-        "4. **자연스러운 국문 문장 구조 유지**: 용어 치환 후 문장 끝이 어색하게 끊기지 않도록(예: `'질량: x g x는?'` 금지 → `'질량을 x g이라 할 때, x는?'`) 조사와 어미를 매끄러운 시험지 문체로 다듬으세요.\n"
-        "5. **구조화 줄바꿈 (필수)**: 한 문단으로 뭉치지 않도록 도입 발문 / `<자료>`·`<조건>`·`<실험 과정>` / 질문 문장 / `<보기>` / `(단, ...)` 사이는 빈 줄(`\\n\\n`)로 띄우고, 자료 안의 각 항목(`◦`, `(가)`, `(나)`)과 `<보기>`의 `ㄱ.`, `ㄴ.`, `ㄷ.` 및 `pdf_grounded_explanation`의 풀이 단계(`1.`, `2.`, `ㄱ.`, `ㄴ.`)는 반드시 각각 줄바꿈(`\\n`)해 별도의 줄에 적으세요.\n"
-        "6. **그림·그래프 시각 자료 안내(`visual_term_note`)**: 원본 그림·표·그래프의 축이나 범례에 상위 단위(예: `mol`, `M`)가 그려져 있다면, `visual_term_note`에 예: `그림 속 'mol'은 본문의 '입자 수'와 같은 의미로 해석합니다`처럼 학생용 안내 문구를 작성하세요(시각 자료에 상위 용어가 없으면 빈 문자열 `\"\"`).\n"
-        "7. 문제의 수학적·논리적 구조, 수치 조건, 정답의 참/거짓 판정 로직은 원본과 **100% 동일하게** 유지하며 `preserved_answer`도 원본 정답과 동일해야 합니다.\n"
-        "8. `rewritten_choices`는 객관식이면 5개 항목 리스트(선지 번호 ①~⑤ 제외하고 내용만), 주관식이면 빈 리스트 []로 반환하세요."
+        "1. 업로드된 개념서/학습지 PDF에 있는 개념(pdf_concepts)과 용어(pdf_vocabulary), 그리고 일반 일상 한국어만 사용하세요.\n"
+        "2. 범위 외 상위 용어 목록(out_of_scope_terms) 및 개념서에 없는 상위 단위/용어(`M`, `몰 농도`, `몰농도`, `mol`, `몰수`, `분자량`, `화학식량`, `엔탈피` 및 상위 선택과목 용어)는 개조된 지문, <자료>, <보기>, 선지 어디에도 절대 남기지 마세요.\n"
+        "3. **풀이 핵심 근거(시기·차수·수치·비교 기준) 보존 필수**: 용어 치환 과정에서 정답 판별에 필수적인 선후 관계, 시기 단서, 수치 조건, 비교 주체를 절대 삭제하거나 모순되게 바꾸지 마세요.\n"
+        "4. **타 단원 무관 용어 억지 창작 금지**: 오답 선지나 자료를 다듬을 때 원본 문항의 주제를 벗어나 개념서의 다른 단원 용어(예: 지역 개발 문제에 '공동체주의', '계층 양극화')를 뜬금없이 끼워 넣지 마세요.\n"
+        "5. **핵심 원리 억지 동어반복 치환 금지**: 개념서 허용 용어와 구체적 수치·입자 수·일상적 표현으로 논리가 온전히 성립되게 표현하세요.\n"
+        "6. **텍스트 완결성 및 자연스러운 국문 문장 구조 유지**: 원본에 그래프·지도·회로 등 필수 그림이 없고 텍스트 자료/게시글/대화문만 있는 경우 텍스트 `<자료>`만으로 100% 완결되게 작성하고 '위 그림과 같이' 같은 참조를 쓰지 마세요. 조사와 어미는 매끄러운 시험지 문체로 다듬으세요.\n"
+        "7. **구조화 줄바꿈 (필수)**: 한 문단으로 뭉치지 않도록 도입 발문 / `<자료>`·`<조건>`·`<실험 과정>` / 질문 문장 / `<보기>` / `(단, ...)` 사이는 빈 줄(`\\n\\n`)로 띄우고, 자료 안의 각 항목(`◦`, `(가)`, `(나)`)과 `<보기>`의 `ㄱ.`, `ㄴ.`, `ㄷ.` 및 `pdf_grounded_explanation`의 풀이 단계(`1.`, `2.`, `ㄱ.`, `ㄴ.`)는 각각 줄바꿈(`\\n`)해 별도의 줄에 적으세요. 해설에는 결론만 쓰지 말고 구체적 근거·수치·선지 판별을 순수 한국어로 적으세요.\n"
+        "8. **그림·그래프 시각 자료 안내(`visual_term_note`)**: 원본 그림·표·그래프의 축이나 범례에 상위 단위(예: `mol`, `M`)가 그려져 있다면, `visual_term_note`에 예: `그림 속 'mol'은 본문의 '입자 수'와 같은 의미로 해석합니다`처럼 학생용 안내 문구를 작성하세요(시각 자료에 상위 용어가 없으면 빈 문자열 `\"\"`).\n"
+        "9. 문제의 수학적·논리적 구조, 수치 조건, 정답의 참/거짓 판정 로직은 원본과 **100% 동일하게** 유지하며 `preserved_answer`도 원본 정답과 동일해야 합니다.\n"
+        "10. `rewritten_choices`는 객관식이면 5개 항목 리스트(선지 번호 ①~⑤ 제외하고 내용만), 주관식이면 빈 리스트 []로 반환하세요."
     )
 
     q_text = (getattr(question, "question_text", "") or "").strip()
@@ -114,12 +180,38 @@ def rewrite_question_for_pdf(
         rw.pdf_grounded_explanation = format_explanation_text(rw.pdf_grounded_explanation, for_markdown=False)
         return rw
 
+    subj_cat = getattr(question, "subject_category", "") or ""
+    expected_ans = _normalize_extracted_answer(question.answer)
+    is_mc_expected = expected_ans in {"1", "2", "3", "4", "5"}
+
+    def _collect_gate1_issues(rw_obj: RewrittenQuestion) -> tuple[list[str], list[str]]:
+        residuals = find_forbidden_terms_in_text(
+            [rw_obj.rewritten_stem, *rw_obj.rewritten_choices],
+            out_of_scope_terms=out_of_scope_terms,
+            allowed_vocab=whitelist.pdf_vocabulary,
+            subject_category=subj_cat,
+        )
+        issues: list[str] = []
+        if residuals:
+            issues.append(
+                f"개조 지문/선지에 범위 외 금지 용어 {residuals}가 여전히 남아 있습니다. "
+                "발문, <자료>, <보기>, 선지에서 단 한 글자도 남기지 말고 개념서 허용 용어(pdf_vocabulary)로 100% 치환하세요."
+            )
+        if is_mc_expected:
+            choices_clean = [c.strip() for c in (rw_obj.rewritten_choices or []) if c.strip()]
+            if len(choices_clean) != 5:
+                issues.append(f"객관식 문항인데 선지가 {len(choices_clean)}개입니다. 반드시 서로 다른 5개 선지를 작성하세요.")
+            elif len({re.sub(r"\s+", "", c) for c in choices_clean}) < 5:
+                issues.append("5개 선지 중 중복되는 선지가 있습니다. 서로 다른 5개 선지로 구성하세요.")
+        return residuals, issues
+
     initial_note = extra_feedback.strip()
     if previous_attempt is not None:
         prev_residuals = find_forbidden_terms_in_text(
             [previous_attempt.rewritten_stem, *previous_attempt.rewritten_choices],
             out_of_scope_terms=out_of_scope_terms,
             allowed_vocab=whitelist.pdf_vocabulary,
+            subject_category=subj_cat,
         )
         if prev_residuals:
             add_msg = (
@@ -132,28 +224,76 @@ def rewrite_question_for_pdf(
             initial_note = "이전 변환 결과의 문장을 더 자연스러운 국문 시험지 문체로 다듬고, 개념서 허용 용어만 사용해 완전히 재변환하세요."
 
     rewritten = _invoke_rewrite(correction_note=initial_note)
-    residual_terms = find_forbidden_terms_in_text(
-        [rewritten.rewritten_stem, *rewritten.rewritten_choices],
-        out_of_scope_terms=out_of_scope_terms,
-        allowed_vocab=whitelist.pdf_vocabulary,
-    )
+    residual_terms, gate1_issues = _collect_gate1_issues(rewritten)
 
-    if residual_terms:
-        retry_note = (
-            f"후처리 검증 결과 개조 지문/선지에 범위 외 금지 용어 {residual_terms}가 여전히 남아 있습니다! "
-            "해당 용어나 단위를 발문, <자료>, <보기>, 선지에서 단 한 글자도 남기지 말고 "
-            "개념서 허용 용어(pdf_vocabulary) 및 구체적 수치/입자 수 표현으로 100% 치환해 다시 작성하세요."
-        )
-        rewritten = _invoke_rewrite(correction_note=retry_note)
-        residual_after_retry = find_forbidden_terms_in_text(
-            [rewritten.rewritten_stem, *rewritten.rewritten_choices],
-            out_of_scope_terms=out_of_scope_terms,
-            allowed_vocab=whitelist.pdf_vocabulary,
-        )
+    if gate1_issues:
+        rewritten = _invoke_rewrite(correction_note="\n".join(gate1_issues))
+        residual_after_retry, gate1_after = _collect_gate1_issues(rewritten)
         if residual_after_retry:
             raise ForbiddenTermRemainingError(
                 f"재개조 후에도 범위 외 금지 용어({', '.join(residual_after_retry)})가 잔존하여 문항을 제외했습니다."
             )
+        if gate1_after:
+            raise RewriteValidationError(f"개조 문항 형식 검증 미통과: {' / '.join(gate1_after)}")
+
+    # Gate 2: 정답 은닉 Blind Solver 검증 및 논리 결함 시 1회 타겟 재개조
+    def _has_rw_visual(rw_obj: RewrittenQuestion) -> bool:
+        return bool(crop_png_bytes) and (
+            has_visual_reference(rw_obj.rewritten_stem)
+            or has_visual_reference(" ".join(rw_obj.rewritten_choices or []))
+            or bool((getattr(rw_obj, "visual_term_note", "") or "").strip())
+        )
+
+    verdict = _verify_rewritten_question_blind(
+        client=client,
+        model_name=model_name,
+        rewritten=rewritten,
+        crop_png_bytes=crop_png_bytes,
+        attach_visual=_has_rw_visual(rewritten),
+    )
+    solved_norm = _normalize_extracted_answer(verdict.solved_answer)
+    ans_mismatch = bool(expected_ans) and (solved_norm != expected_ans)
+    if (not verdict.is_unambiguous_and_valid) or verdict.has_logic_or_premise_loss or ans_mismatch:
+        repair_note = (
+            "독립 풀이 검수(Blind Solver)에서 논리 결함 또는 근거 부족이 발견되었습니다:\n"
+            f"- 검수 판정: valid={verdict.is_unambiguous_and_valid}, premise_loss={verdict.has_logic_or_premise_loss}, "
+            f"도출 정답='{solved_norm}' vs 원본 정답='{expected_ans}'\n"
+            f"- 구체적 결함 사유: {verdict.defect_reason or '조건 누락, 근거 증발, 또는 정답 불일치'}\n"
+            "반드시 ① 원본 정답의 핵심 판별 근거(시기·비교·수치 조건)를 유지하고, "
+            "② 타 단원 무관 용어 창작 및 금지 용어 잔존 없이 단 하나의 정답만 성립하도록 전면 수정하세요."
+        )
+        rewritten = _invoke_rewrite(correction_note=repair_note)
+        residual_g2, gate1_g2 = _collect_gate1_issues(rewritten)
+        if residual_g2:
+            raise ForbiddenTermRemainingError(
+                f"재개조 후에도 범위 외 금지 용어({', '.join(residual_g2)})가 잔존하여 문항을 제외했습니다."
+            )
+        if gate1_g2:
+            raise RewriteValidationError(f"재개조 후 형식 검증 미통과: {' / '.join(gate1_g2)}")
+
+        verdict_retry = _verify_rewritten_question_blind(
+            client=client,
+            model_name=model_name,
+            rewritten=rewritten,
+            crop_png_bytes=crop_png_bytes,
+            attach_visual=_has_rw_visual(rewritten),
+        )
+        solved_retry = _normalize_extracted_answer(verdict_retry.solved_answer)
+        if (
+            (not verdict_retry.is_unambiguous_and_valid)
+            or verdict_retry.has_logic_or_premise_loss
+            or (bool(expected_ans) and solved_retry != expected_ans)
+        ):
+            raise RewriteValidationError(
+                "개조 문항 Blind Solver 논리·정답 검증 미통과"
+                + (f": {verdict_retry.defect_reason}" if verdict_retry.defect_reason else f" (의도 {expected_ans} != 풀이 {solved_retry})")
+            )
+
+    if "Blind Solver" not in (rewritten.self_verification_note or ""):
+        base_note = (rewritten.self_verification_note or "").strip()
+        rewritten.self_verification_note = (
+            f"{base_note} | Blind Solver 독립 풀이 및 논리 검증 통과".strip(" |")
+        )
 
     return rewritten
 

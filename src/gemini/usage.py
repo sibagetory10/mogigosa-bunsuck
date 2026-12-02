@@ -23,6 +23,10 @@ class ForbiddenTermRemainingError(ValueError):
     """개조 후처리 검증에서 범위 외 금지 용어가 재개조 후에도 잔존할 때 발생하는 오류."""
 
 
+class RewriteValidationError(ValueError):
+    """개조 후처리 Blind Solver 검증에서 논리 파탄·근거 누락·정답 불일치가 해소되지 않을 때 발생하는 오류."""
+
+
 T = TypeVar("T")
 
 

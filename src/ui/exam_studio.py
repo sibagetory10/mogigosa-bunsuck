@@ -351,8 +351,9 @@ def render_exam_studio_page(ctx: AppContext) -> None:
                         include_orig_fig = False
                     else:
                         include_orig_fig = st.checkbox(
-                            "원본 도표·이미지 포함",
+                            "개조 문항의 필수 도표·그림만 포함",
                             value=True,
+                            help="개조 문항 본문이 그림·그래프·표를 참조할 때만 원본 이미지를 첨부합니다. 텍스트 개조 문항에는 원본 문제가 노출되지 않습니다.",
                             key="studio_pdf_fig_in",
                         )
 

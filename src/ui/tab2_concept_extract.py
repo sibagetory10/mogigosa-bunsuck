@@ -27,7 +27,7 @@ from src.auth import (
     resolve_active_gemini_api_key,
 )
 from src.config import CONCEPT_SCOPE_MODEL, EXAM_TAGGING_MODEL
-from src.gemini.usage import ForbiddenTermRemainingError
+from src.gemini.usage import ForbiddenTermRemainingError, RewriteValidationError
 from src.models import (
     ConceptUnit,
     ConceptWhitelist,
@@ -36,6 +36,7 @@ from src.models import (
     StudyMaterialRecord,
     build_whitelist_from_concept_units,
     build_whitelist_from_study_materials,
+    infer_subject_category,
     resolve_question_concept_reference,
 )
 from src.text_formatter import has_visual_reference
@@ -119,10 +120,20 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
         tab2_max_batch = get_max_batch_questions(ctx.current_user)
 
         with st.container(border=True):
+            subj_options = ["전체", "수학", "사회", "과학", "한국사"]
+            wl_sig = f"{whitelist.book_title}::{whitelist.subject_guess}::{len(whitelist.units)}"
+            if st.session_state.get("_tab2_last_wl_subj_sig") != wl_sig:
+                st.session_state["_tab2_last_wl_subj_sig"] = wl_sig
+                inferred_subj = infer_subject_category(whitelist.subject_guess or "", whitelist.book_title or "", default="과학")
+                if inferred_subj in ("수학", "사회", "과학", "한국사"):
+                    st.session_state["tab2_extract_filter_subject"] = inferred_subj
+            if st.session_state.get("tab2_extract_filter_subject") not in subj_options:
+                st.session_state["tab2_extract_filter_subject"] = "전체"
+
             with st.form("tab2_extract_options_form", border=False):
                 opt_c1, opt_c2, opt_c3 = st.columns(3)
                 with opt_c1:
-                    filter_subject = st.selectbox("과목", ["전체", "수학", "사회", "과학", "한국사"], index=0)
+                    filter_subject = st.selectbox("과목", subj_options, key="tab2_extract_filter_subject")
                 with opt_c2:
                     filter_grade = st.selectbox("학년", ["전체", "고1 이하", "고2 이하"], index=0)
                 with opt_c3:
@@ -241,6 +252,12 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                             st.session_state["match_diagnostics"] = diagnostics
 
                             if not selected_pairs:
+                                src_lbl_now = str(st.session_state.get("concept_source_label") or "")
+                                sm_hint = (
+                                    " 기출 DB에 없는 학습지 고유 개념(사상가·사례·표)은 위 **[학습지 변형]** 탭에서 바로 5지선다 문제로 출제할 수 있습니다."
+                                    if src_lbl_now.startswith("학습지:")
+                                    else ""
+                                )
                                 st.warning(
                                     "선택한 개념서 범위의 개념만으로 풀 수 있는 문항이 없습니다."
                                     + (
@@ -248,6 +265,7 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                                         if skipped_needs_rewrite > 0
                                         else ""
                                     )
+                                    + sm_hint
                                 )
                                 st.session_state["matched_items"] = []
                             else:
@@ -355,6 +373,9 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                                                         except ForbiddenTermRemainingError as fexc:
                                                             failed_indices.add(idx)
                                                             st.warning(f"⛔ {q_done.id} 금지 용어 잔존으로 제외: {fexc}")
+                                                        except RewriteValidationError as rexc:
+                                                            failed_indices.add(idx)
+                                                            st.warning(f"⛔ {q_done.id} 개조 논리·정답 검증 미통과로 제외: {rexc}")
                                                         except Exception as exc:
                                                             failed_indices.add(idx)
                                                             st.error(f"{q_done.id} 개조 실패 (원본 제외): {exc}")

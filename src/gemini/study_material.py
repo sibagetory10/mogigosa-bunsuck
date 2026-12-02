@@ -511,6 +511,7 @@ def generate_study_material_variant_question(
         [draft.rewritten_stem, *draft.rewritten_choices],
         out_of_scope_terms=[],
         allowed_vocab=whitelist.pdf_vocabulary,
+        subject_category=subject_category,
     )
     if forbidden_found:
         gate1_issues.append(

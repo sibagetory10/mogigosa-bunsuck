@@ -55,6 +55,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "ConceptWhitelist",
         "QuestionMatchJudgment",
         "RewrittenQuestion",
+        "RewrittenQuestionBlindVerdict",
         "TocExtractionOutput",
         "TocUnitItem",
         "build_whitelist_from_concept_units",

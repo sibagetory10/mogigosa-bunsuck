@@ -36,6 +36,7 @@ from src.models import (
     QuestionRecord,
     TocExtractionOutput,
 )
+from src.text_formatter import find_forbidden_terms_in_text
 
 
 def _extract_concept_toc_with_ai(
@@ -736,6 +737,79 @@ def extract_concept_whitelist(
     return wl
 
 
+def _norm_term_key(term: str) -> str:
+    return re.sub(r"\s+", "", (term or "").strip()).lower()
+
+
+def _enforce_match_out_of_scope_terms(
+    judgments: list[QuestionMatchJudgment],
+    candidates: list[QuestionRecord],
+    whitelist: ConceptWhitelist,
+) -> list[QuestionMatchJudgment]:
+    """
+    AI 매칭 이후 문항 원문·해설·상위 용어(advanced_terms)를 결정론적으로 재검사해
+    학습지/개념서 허용 용어 밖의 전문 용어가 감지되면 out_of_scope_terms 보강 및 needs_rewriting=True로 승격한다.
+    """
+    q_map = {q.id: q for q in candidates}
+    allowed_vocab: list[str] = list(whitelist.pdf_vocabulary or [])
+    for u in whitelist.units or []:
+        for tv in u.allowed_terms_and_units or []:
+            if tv and tv not in allowed_vocab:
+                allowed_vocab.append(tv)
+
+    allowed_keys = {_norm_term_key(v) for v in allowed_vocab if (v or "").strip()}
+    for v in allowed_vocab:
+        base_v = re.sub(r"\([^)]*\)", "", v or "").strip()
+        if base_v:
+            allowed_keys.add(_norm_term_key(base_v))
+
+    for j in judgments:
+        if not j.is_solvable_by_pdf_only:
+            continue
+        q = q_map.get(j.question_id)
+        if q is None:
+            continue
+
+        merged_oos: list[str] = []
+        seen_oos: set[str] = set()
+
+        def _push_oos(term: str) -> None:
+            clean = (term or "").strip()
+            if not clean:
+                return
+            k = _norm_term_key(clean)
+            if not k or k in allowed_keys or k in seen_oos:
+                return
+            if len(k) < 2 and clean != "M":
+                return
+            seen_oos.add(k)
+            merged_oos.append(clean)
+
+        for t in j.out_of_scope_terms or []:
+            _push_oos(t)
+        for adv_t in getattr(q, "advanced_terms", None) or []:
+            _push_oos(adv_t)
+
+        text_pool = [
+            getattr(q, "question_text", "") or "",
+            getattr(q, "official_explanation", "") or "",
+            " ".join(getattr(q, "required_terms", None) or []),
+        ]
+        det_hits = find_forbidden_terms_in_text(
+            text_pool,
+            out_of_scope_terms=merged_oos,
+            allowed_vocab=allowed_vocab,
+            subject_category=getattr(q, "subject_category", "") or "",
+        )
+        for h in det_hits:
+            _push_oos(h)
+
+        j.out_of_scope_terms = merged_oos
+        if merged_oos:
+            j.needs_rewriting = True
+    return judgments
+
+
 def match_questions_to_whitelist(
     api_key: str,
     model_name: str,
@@ -749,18 +823,25 @@ def match_questions_to_whitelist(
     client = _build_client(api_key)
     selected_unit_names = [u.unit_name for u in whitelist.units if u.unit_name]
     system_inst = (
-        "당신은 기출 문항과 개념서 PDF 범위의 정합성을 판정하는 매우 엄격한 교육과정 심사관입니다.\n"
-        "억지 매칭·억지 개조를 차단하기 위해 아래 규칙을 반드시 지키세요:\n"
+        "당신은 기출 문항과 개념서·학습지 PDF 범위의 정합성을 판정하는 매우 엄격한 교육과정 심사관입니다.\n"
+        "억지 매칭·범위 이탈·상위 용어 무개조 유출을 차단하기 위해 아래 규칙을 반드시 지키세요:\n"
         "1. is_solvable_by_pdf_only (엄격 일치 필수):\n"
-        "   - 후보 문항의 **단원(unit_name)**과 **본질 원리(core_principles)**, 그리고 **실제 풀이(official_explanation)**가 "
-        "사용자가 선택한 개념서 단원 목록(`whitelist.units`)의 핵심 주제 및 `pdf_concepts`와 **직접 일치**하고, "
+        "   - 후보 문항의 **단원(unit_name)**, **원문 발문·자료·선지(txt)**, **본질 원리(prin)**, **실제 풀이(exp)**가 "
+        "사용자가 선택한 단원 목록(`whitelist.units`)의 핵심 주제 및 `pdf_concepts`와 **직접 일치**하고, "
         "해당 범위(+ 초중등 기초 연산·독해)만으로 **100% 완전히 해결 가능할 때만 True**로 판정하세요.\n"
         "   - **반드시 False로 제외해야 하는 경우:**\n"
-        "     (a) 선택한 단원과 무관한 다른 단원 문항 (예: '산, 염기와 중화 반응' 단원을 선택했는데 '동적 평형', '가역 반응', '물 분자의 이온화' 단원 문항이 섞인 경우)\n"
-        "     (b) 개념서 범위를 벗어나는 상위 실험 기법·계산 원리 (예: 고1 통합과학 범위를 벗어난 '중화 적정 실험', '피펫 분취 및 희석 계산', '이상기체 상태방정식' 등)를 말장난식 용어 치환으로 우회해야만 풀리는 문항\n"
-        "     (c) 개념서에 없는 상위 원리·공식이 하나라도 필수인 문항\n"
-        "2. out_of_scope_terms: 문항의 required_terms 중 pdf_vocabulary에 없는 상위/범위 외 전문 용어·단위(`M`, `몰농도`, `mol`, `몰수`, `분자량`, `화학식량`, `엔탈피` 등)를 빠짐없이 적으세요.\n"
-        "3. needs_rewriting: is_solvable_by_pdf_only가 True이고 out_of_scope_terms가 1개 이상이면 True, 용어까지 모두 개념서 범위 안이면 False입니다.\n"
+        "     (a) 선택한 단원과 무관한 다른 단원 문항 (예: '산, 염기와 중화 반응' 단원을 선택했는데 '동적 평형', '가역 반응', '물 분자의 이온화' 문항이 섞인 경우)\n"
+        "     (b) **동일 사상가·인물·사건의 타 세부 주제 혼입**: 학습지에 특정 사상가의 일부 주제만 있는데(예: 롤스의 '정의의 원칙·원초적 상황·무지의 베일') 그 사상가의 다른 주제(예: 롤스의 '시민 불복종')가 출제된 문항은 **반드시 False**\n"
+        "     (c) **단순 키워드·지명 우연 일치**: 학습지 지도/사례에 지명이나 단어가 스쳤다고 다른 교과 핵심 주제를 매칭하는 경우 **반드시 False** (예: 학습지 '혁신도시' 지도에 '나주'가 적혔다고 한국지리 '담양·나주 지역 특성 지도 찾기' 문항을 매칭하거나, '사회 복지'가 있다고 '헌법의 기본 원리·경제 민주화·복지 국가의 원리' 문항을 매칭하는 경우)\n"
+        "     (d) **상위 선택과목 고유 프레임·실험·암기 원리**: 개념서/학습지에 없는 상위 실험 기법·계산 원리·선택과목 암기 틀(예: 화학 '중화 적정/피펫 희석/이상기체 상태방정식', 한국지리 '제1차·제4차 국토 종합 개발 계획 차수별 시기 암기', 사회·문화 '사회적 소수자 4가지 성립 요건 판별')에 의존하여 말장난 치환 시 근거가 무너지는 문항은 **반드시 False**\n"
+        "     (e) 개념서/학습지에 없는 상위 원리·공식·개념이 단 하나라도 필수인 문항\n"
+        "2. out_of_scope_terms (전수 검출 필수):\n"
+        "   - 문항의 `terms`, `adv`뿐 아니라 **실제 원문(`txt`: 발문·자료·보기·선지)**을 꼼꼼히 확인해 `pdf_vocabulary`에 없는 상위/선택과목 전문 용어·단위를 빠짐없이 적으세요.\n"
+        "   - 예시(과학): `M`, `몰농도`, `mol`, `몰수`, `분자량`, `화학식량`, `엔탈피` 등\n"
+        "   - 예시(사회): `상호 부조의 원리`, `사전 예방적 성격`, `사후 처방적 성격`, `선별적 복지`, `보편적 복지`, `부정적 낙인`, `강제 가입 원칙`, `사회적 소수자`, `생득적 요인`, `후천적 요인`, `역류 효과`, `균형 개발`, `정형적 분배 원리`, `호혜성의 요구` 등 (단, `pdf_vocabulary`에 명시되어 있으면 제외)\n"
+        "3. needs_rewriting (원문 통과 엄격 금지):\n"
+        "   - `is_solvable_by_pdf_only`가 True일 때, `out_of_scope_terms`가 **1개라도 존재하면 반드시 `needs_rewriting=True`**입니다. 상위 선택과목 용어가 섞인 문항을 절대 `needs_rewriting=False`(원문 그대로 출제)로 두지 마세요.\n"
+        "   - 원리도 100% 일치하고 원문·선지 용어까지 모두 `pdf_vocabulary` 및 일상 한국어 범위 안일 때만 `needs_rewriting=False`입니다.\n"
         "4. matched_unit_name 및 matched_page_range: is_solvable_by_pdf_only가 True인 경우, "
         "제공된 [개념서 단원별 상세 목록] 중 이 문항의 핵심 원리가 수록된 가장 정확한 단원명(`unit_name`)과 페이지 범위(`page_range`, 예: 'p.184~189')를 그대로 적으세요."
     )
@@ -768,13 +849,13 @@ def match_questions_to_whitelist(
     units_block = ""
     if whitelist.units:
         unit_lines = [
-            f"- 단원명: {u.unit_name} | 페이지: {u.page_range} | 핵심 개념: {u.core_concepts[:15]} | 허용 용어: {u.allowed_terms_and_units[:20]}"
+            f"- 단원명: {u.unit_name} | 페이지: {u.page_range} | 핵심 개념: {u.core_concepts[:60]} | 허용 용어: {u.allowed_terms_and_units[:80]}"
             for u in whitelist.units
         ]
         units_block = "[개념서 단원별 상세 목록 — 이 단원 외 타 단원 문항은 모두 제외]\n" + "\n".join(unit_lines) + "\n\n"
 
     all_judgments: list[QuestionMatchJudgment] = []
-    batch_size = 25
+    batch_size = 12
 
     for i in range(0, len(candidates), batch_size):
         batch = candidates[i : i + batch_size]
@@ -787,6 +868,8 @@ def match_questions_to_whitelist(
                     "gr": q.min_grade,
                     "prin": q.core_principles,
                     "terms": q.required_terms,
+                    "adv": getattr(q, "advanced_terms", []) or [],
+                    "txt": re.sub(r"\s+", " ", (getattr(q, "question_text", "") or "").strip())[:900],
                     "exp": q.official_explanation,
                 },
                 ensure_ascii=False,
@@ -820,7 +903,7 @@ def match_questions_to_whitelist(
         )
         all_judgments.extend(batch_res.judgments)
 
-    return all_judgments
+    return _enforce_match_out_of_scope_terms(all_judgments, candidates, whitelist)
 
 
 def extract_concept_book_cover_metadata(

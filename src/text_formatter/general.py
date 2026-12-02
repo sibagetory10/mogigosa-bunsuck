@@ -87,6 +87,43 @@ _DEFAULT_HIGHER_TERMS: tuple[str, ...] = (
     "M",
 )
 
+_SUBJECT_HIGHER_TERMS: dict[str, tuple[str, ...]] = {
+    "과학": _DEFAULT_HIGHER_TERMS,
+    "사회": (
+        "시민 불복종",
+        "정형적 분배 원리",
+        "정형적 원리",
+        "호혜성의 요구",
+        "상호 부조의 원리",
+        "사전 예방적 성격",
+        "사후 처방적 성격",
+        "선별적 복지",
+        "보편적 복지",
+        "부정적 낙인",
+        "강제 가입 원칙",
+        "강제 가입의 원칙",
+        "사회적 소수자",
+        "생득적 요인",
+        "역류 효과",
+        "경제 민주화",
+        "복지 국가의 원리",
+        "제1차 국토 종합",
+        "제4차 국토 종합",
+        "국토 종합 개발 계획",
+        "국토 종합 계획",
+    ),
+    "수학": (
+        "도함수",
+        "부정적분",
+        "정적분",
+        "미분계수",
+        "극한값",
+        "등비급수",
+        "조건부 확률",
+        "정규분포",
+    ),
+}
+
 
 def format_chemical_scripts(text: str) -> str:
     """생 화학식·이온 전하·변수 첨자를 읽기 쉬운 유니코드 위·아래첨자로 변환한다."""
@@ -229,7 +266,11 @@ def format_explanation_text(text: str, for_markdown: bool = False) -> str:
     out = re.sub(r"(?<![\n \t])[ \t]+(?=[◦•○●▪※▶])", "\n", out)
     out = re.sub(r"(?<=[.?!:;])[ \t]+(?=[①②③④⑤])", "\n", out)
     out = re.sub(r"(?<![\n \t])[ \t]+(?=[ㄱㄴㄷㄹㅁ][.)]\s)", "\n", out)
-    out = re.sub(r"(?<=[.?!\)])\s+(?=(?:따라서|결론적으로|그러므로|정답은|\[참고)\s?)", "\n", out)
+    out = re.sub(
+        r"(?<=[.?!\)])(?<![0-9][.)])\s+(?=(?:따라서|결론적으로|그러므로|정답은|\[참고)\s?)",
+        "\n",
+        out,
+    )
     out = "\n".join(ln.rstrip() for ln in out.split("\n"))
     out = re.sub(r"\n{3,}", "\n\n", out).strip()
     if for_markdown:
@@ -383,6 +424,8 @@ def find_forbidden_terms_in_text(
     texts: Sequence[str],
     out_of_scope_terms: Sequence[str],
     allowed_vocab: Sequence[str],
+    *,
+    subject_category: str = "",
 ) -> list[str]:
     """
     개조된 발문·선지 텍스트에 개념서 허용 범위 밖의 금지 용어/단위가 남아있는지 검사해 잔존 목록을 반환한다.
@@ -394,9 +437,14 @@ def find_forbidden_terms_in_text(
         if base_v:
             allowed_keys.add(_norm_vocab_key(base_v))
 
+    subject_terms = (
+        _SUBJECT_HIGHER_TERMS.get(subject_category.strip(), ())
+        if subject_category and subject_category.strip()
+        else _DEFAULT_HIGHER_TERMS
+    )
     candidates: list[str] = []
     seen_c: set[str] = set()
-    for t in [*(out_of_scope_terms or []), *_DEFAULT_HIGHER_TERMS]:
+    for t in [*(out_of_scope_terms or []), *subject_terms]:
         clean = (t or "").strip()
         if not clean:
             continue

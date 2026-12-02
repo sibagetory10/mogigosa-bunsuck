@@ -300,7 +300,6 @@ def _render_single_quiz_question_card(
                     bool(sm_meta and sm_meta.get("keep_original_figure"))
                     or has_visual_reference(rw.rewritten_stem)
                     or has_visual_reference(" ".join(rw.rewritten_choices or []))
-                    or has_visual_reference(getattr(q, "question_text", ""))
                     or bool(vis_term_note)
                 )
                 if needs_visual_display and crop_b:

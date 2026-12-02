@@ -158,12 +158,38 @@ def _extract_lines_in_column(
     return lines
 
 
+def _is_exam_end_footer_line(text: str, y0: float, page_h: float) -> bool:
+    """시험지 끝 페이지 하반부의 '● 확인 사항 / 답안지의 해당란...' 및 저작권 안내 라인을 감지한다."""
+    if y0 <= 0.55 * page_h:
+        return False
+    t = (text or "").strip()
+    if not t:
+        return False
+    if re.search(r"확\s*인\s*사\s*항", t):
+        return True
+    if any(
+        kw in t
+        for kw in (
+            "답안지의 해당란에",
+            "필요한 내용을 정확히 기입",
+            "이 문제지에 관한 저작권",
+        )
+    ):
+        return True
+    if re.search(r"기입\s*\(?\s*표기\s*\)?\s*했는지\s*확인", t):
+        return True
+    return False
+
+
 def _is_footer_or_header_noise(text: str, y0: float, page_h: float) -> bool:
     # 본문 중앙에서 우연히 단어가 겹치는 오탐을 막기 위해 상·하단 여백 구간 위주로 필터링
     t = (text or "").strip()
     in_top_margin = y0 < 0.095 * page_h
     in_bottom_margin = y0 > 0.895 * page_h
     in_margin = in_top_margin or in_bottom_margin
+
+    if _is_exam_end_footer_line(t, y0, page_h):
+        return True
 
     always_noise = (
         "이 문제지에 관한 저작권",
@@ -174,8 +200,8 @@ def _is_footer_or_header_noise(text: str, y0: float, page_h: float) -> bool:
         return True
     if re.match(r"^(?:국어|수학|영어|한국사|사회탐구|과학탐구|직업탐구|제2외국어)\s*영역$", t):
         return True
-    # 단독 1~2자리 쪽번호('7', '[10]' 등)는 약간 더 넓은 상·하단 여백까지 필터링 (마침표 붙은 문항번호 '39.'는 제외)
-    if (y0 < 0.115 * page_h or y0 > 0.885 * page_h) and re.match(r"^\[?\s*\d{1,2}\s*\]?$", t):
+    # 단독 1~2자리 쪽번호('7', '[10]', '36', '2' 등)는 약간 더 넓은 상·하단 여백까지 필터링 (마침표 붙은 문항번호 '39.'는 제외)
+    if (y0 < 0.115 * page_h or y0 > 0.865 * page_h) and re.match(r"^\[?\s*\d{1,2}\s*\]?$", t):
         return True
     if not in_margin:
         return False
@@ -208,20 +234,22 @@ def _collect_content_boxes_in_column(
     col_x0: float,
     col_x1: float,
     page_h: float,
+    bottom_limit: float | None = None,
 ) -> list[tuple[float, float, float, float]]:
-    """정밀 크롭 경계 계산을 위해 컬럼 내 텍스트/이미지/도형 박스를 수집한다 (상·하단 헤더/푸터 제외)."""
+    """정밀 크롭 경계 계산을 위해 컬럼 내 텍스트/이미지/도형 박스를 수집한다 (상·하단 헤더/푸터·확인사항 제외)."""
     boxes: list[tuple[float, float, float, float]] = []
+    eff_bottom = min(0.905 * page_h, bottom_limit) if bottom_limit is not None else (0.905 * page_h)
 
     for block in page_dict.get("blocks", []):
         btype = block.get("type")
         bx0, by0, bx1, by1 = block["bbox"]
-        if by1 < 0.055 * page_h or by0 > 0.905 * page_h:
+        if by1 < 0.055 * page_h or by0 >= eff_bottom:
             continue
 
         if btype == 0:
             for ln in block.get("lines", []):
                 lx0, ly0, lx1, ly1 = ln["bbox"]
-                if ly1 < 0.055 * page_h or ly0 > 0.905 * page_h:
+                if ly1 < 0.055 * page_h or ly0 >= eff_bottom:
                     continue
                 ln_text = "".join(sp.get("text", "") for sp in ln.get("spans", [])).strip()
                 if not ln_text or _is_footer_or_header_noise(ln_text, ly0, page_h):
@@ -237,7 +265,7 @@ def _collect_content_boxes_in_column(
             bcx = (bx0 + bx1) / 2.0
             overlap_x = min(col_x1, bx1) - max(col_x0, bx0)
             if (col_x0 <= bcx <= col_x1) or overlap_x > 16.0:
-                boxes.append((max(col_x0, bx0), by0, min(col_x1, bx1), by1))
+                boxes.append((max(col_x0, bx0), by0, min(col_x1, bx1), min(eff_bottom, by1)))
 
     for d in page.get_drawings():
         rect = d.get("rect")
@@ -249,15 +277,20 @@ def _collect_content_boxes_in_column(
             continue
         if rw > 0.85 * page.rect.width:
             continue
-        # 상·하단 헤더/푸터 가로 구분선 및 페이지 번호 박스 제외
+        # 상·하단 헤더/푸터 가로 구분선 및 페이지 번호 박스/모서리 꺾쇠 장식 제외
         if rect.y1 < 0.095 * page_h and rh < 6.0 and rw > 0.25 * (col_x1 - col_x0):
+            continue
+        if rect.y0 > 0.865 * page_h and rw <= 55.0 and rh <= 55.0:
             continue
         dcx = (rect.x0 + rect.x1) / 2.0
         if not (col_x0 <= dcx <= col_x1):
             continue
-        if rect.y1 < 0.055 * page_h or rect.y0 > 0.90 * page_h:
+        if rect.y1 < 0.055 * page_h or rect.y0 >= eff_bottom:
             continue
-        boxes.append((max(col_x0, rect.x0), rect.y0, min(col_x1, rect.x1), rect.y1))
+        # 하반부 확인 사항 박스 테두리 등이 eff_bottom 아래로 뻗어 있으면 제외
+        if rect.y0 > 0.55 * page_h and rect.y1 > eff_bottom + 4.0:
+            continue
+        boxes.append((max(col_x0, rect.x0), rect.y0, min(col_x1, rect.x1), min(eff_bottom, rect.y1)))
 
     return boxes
 
@@ -472,9 +505,30 @@ def parse_exam_pdf(
                     )
                     seen_q_nums.add(q_num)
 
+                # 컬럼 하단 확인 사항('● 확인 사항', '답안지의 해당란에...') 및 하단 단독 쪽번호 경계 계산
+                footer_stop_ys = [
+                    ln["y0"]
+                    for ln in lines
+                    if _is_exam_end_footer_line(ln["text"], ln["y0"], page_h)
+                    or (
+                        ln["y0"] > 0.865 * page_h
+                        and re.match(r"^\[?\s*\d{1,2}\s*\]?$", (ln["text"] or "").strip())
+                    )
+                ]
+                col_bottom_limit = min(
+                    [0.905 * page_h] + [max(0.20 * page_h, fy - 6.0) for fy in footer_stop_ys]
+                )
+
                 content_boxes = [
                     b
-                    for b in _collect_content_boxes_in_column(page, page_dict, col_x0, col_x1, page_h)
+                    for b in _collect_content_boxes_in_column(
+                        page,
+                        page_dict,
+                        col_x0,
+                        col_x1,
+                        page_h,
+                        bottom_limit=col_bottom_limit,
+                    )
                     if b[3] > top_header_y1
                 ]
 
@@ -644,8 +698,8 @@ def parse_exam_pdf(
                     elif trailing_passage_cuts_col:
                         y_bottom_limit = pending_passage_y0 - 6.0
                     else:
-                        # 각 단 맨 아래 문항은 하단 푸터('12 국어', '영역 7', 쪽번호) 위쪽까지만 확보
-                        y_bottom_limit = 0.905 * page_h
+                        # 각 단 맨 아래 문항은 확인사항 박스·하단 푸터('12 국어', 쪽번호) 위쪽까지만 확보
+                        y_bottom_limit = col_bottom_limit
 
                     matched_boxes = [
                         b
@@ -669,17 +723,18 @@ def parse_exam_pdf(
 
                     pad_x = 12.0
                     pad_y = 8.0
+                    max_col_clip_y1 = min(0.908 * page_h, col_bottom_limit)
                     clip = pymupdf.Rect(
                         max(col_x0 + 2.0, min_x - pad_x),
                         max(top_header_y1, min_y - pad_y),
                         min(col_x1 - 2.0, max_x + pad_x),
                         min(
-                            0.908 * page_h if (is_last_in_col and not trailing_passage_cuts_col) else y_bottom_limit,
+                            max_col_clip_y1 if (is_last_in_col and not trailing_passage_cuts_col) else y_bottom_limit,
                             max_y + pad_y,
                         ),
                     )
                     if clip.y1 <= clip.y0:
-                        clip.y1 = min(0.908 * page_h, clip.y0 + 120.0)
+                        clip.y1 = min(max_col_clip_y1, clip.y0 + 120.0)
 
                     if clip.width < 0.30 * page_w:
                         clip.x0 = max(col_x0 + 4.0, col_x0 + 12.0)
@@ -765,7 +820,7 @@ def parse_exam_pdf(
                     and pending_passage_start_q is not None
                     and pending_passage_end_q is not None
                 ):
-                    p_bottom = 0.895 * page_h
+                    p_bottom = min(0.895 * page_h, col_bottom_limit)
                     p_boxes = [
                         b
                         for b in content_boxes
@@ -776,7 +831,7 @@ def parse_exam_pdf(
                             max(col_x0 + 2.0, min(b[0] for b in p_boxes) - 10.0),
                             max(0.055 * page_h, min(pending_passage_y0, min(b[1] for b in p_boxes)) - 6.0),
                             min(col_x1 - 2.0, max(b[2] for b in p_boxes) + 10.0),
-                            min(0.902 * page_h, max(b[3] for b in p_boxes) + 8.0),
+                            min(min(0.902 * page_h, col_bottom_limit), max(b[3] for b in p_boxes) + 8.0),
                         )
                         p_pix = page.get_pixmap(dpi=effective_dpi, clip=p_clip, alpha=False)
                         p_txt = "\n".join(

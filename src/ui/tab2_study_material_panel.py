@@ -173,7 +173,10 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                 )
 
                 with mode_sm_match:
-                    st.caption("선택한 학습지의 개념·용어만 허용해 기출 DB에서 문제를 찾습니다.")
+                    st.caption(
+                        "기출 DB에서 학습지 범위와 100% 일치하는 문항만 엄격 선별·개조합니다. "
+                        "(범위 이탈 기출은 자동 차단됩니다.)"
+                    )
                     if st.button(
                         "학습지 범위 적용",
                         type="primary",
@@ -200,7 +203,10 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                             )
 
                 with mode_sm_variant:
-                    st.caption("수록 문항의 쌍둥이 변형 또는 개념 기반 5지선다 문제를 출제합니다.")
+                    st.caption(
+                        "기출 DB에 없는 학습지 고유 개념·탐구·사례까지 빠짐없이 "
+                        "수록 문항 쌍둥이 변형 또는 신규 5지선다 문제를 직접 출제합니다."
+                    )
                     embedded_entries: list[tuple[StudyMaterialRecord, Any]] = []
                     for m in selected_mats:
                         for eq in m.embedded_questions:

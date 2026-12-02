@@ -16,7 +16,7 @@ from src.auth import (
     resolve_active_gemini_api_key,
 )
 from src.config import EXAM_TAGGING_MODEL
-from src.gemini.usage import ForbiddenTermRemainingError
+from src.gemini.usage import ForbiddenTermRemainingError, RewriteValidationError
 from src.models import (
     ConceptUnit,
     ConceptWhitelist,
@@ -300,6 +300,9 @@ def _handle_regen_question_click(
     except ForbiddenTermRemainingError as fexc:
         actual_regen_c = 0
         st.warning(f"⛔ 재변환 후에도 금지 용어가 남아 반영하지 않았습니다 (크레딧 자동 환불): {fexc}")
+    except RewriteValidationError as rexc:
+        actual_regen_c = 0
+        st.warning(f"⛔ 재변환 논리·정답 검증을 통과하지 못해 반영하지 않았습니다 (크레딧 자동 환불): {rexc}")
     except Exception as exc:
         actual_regen_c = 0
         st.error(f"문항 재변환 실패 (크레딧 자동 환불): {exc}")

@@ -35,11 +35,36 @@ from src.pdf.exam_pdf_blocks import (
 )
 from src.text_formatter import (
     format_explanation_text,
+    has_visual_reference,
     render_english_inline_html,
     render_korean_inline_html,
     split_korean_passage_units,
     split_stem_blocks,
 )
+
+
+def _should_embed_original_image_for_rewritten(
+    item: dict[str, Any],
+    rewritten: Any,
+    crop_bytes: bytes | None,
+    include_original_for_rewritten: bool,
+) -> bool:
+    """개조 문항 본문·선지가 그림/도표를 실제로 참조하거나 도표 유지가 명시된 경우에만 원본 이미지를 삽입한다."""
+    if not include_original_for_rewritten or not crop_bytes:
+        return False
+    if _is_english_item_dict(item) or _is_korean_item_dict(item):
+        return False
+    sm_meta = item.get("study_material_meta") or {}
+    if isinstance(sm_meta, dict) and bool(sm_meta.get("keep_original_figure")):
+        return True
+    stem_txt = getattr(rewritten, "rewritten_stem", "") or ""
+    choices_txt = " ".join(getattr(rewritten, "rewritten_choices", None) or [])
+    vis_note = (getattr(rewritten, "visual_term_note", "") or "").strip()
+    return bool(
+        has_visual_reference(stem_txt)
+        or has_visual_reference(choices_txt)
+        or vis_note
+    )
 
 
 def _get_exam_col_rects(
@@ -259,19 +284,29 @@ def _render_answer_and_explanation_pages(
         ac_x0, ac_x1, _ = ans_col_rects[ans_col_idx]
         ac_w = ac_x1 - ac_x0
         eh = _measure_html_height(exp_html, ac_w, max_h=2400.0, css=eff_css, archive=arch)
-        if ans_y + eh > page_h - margin_bottom and ans_y > ans_col_rects[ans_col_idx][2] + 5.0:
+        eh_box = eh + 8.0
+        if ans_y + eh_box > page_h - margin_bottom and ans_y > ans_col_rects[ans_col_idx][2] + 5.0:
             advance_ans_col()
             ac_x0, ac_x1, _ = ans_col_rects[ans_col_idx]
             ac_w = ac_x1 - ac_x0
 
-        ans_page.insert_htmlbox(
-            pymupdf.Rect(ac_x0, ans_y, ac_x1, min(page_h - margin_bottom, ans_y + eh + 4.0)),
+        box_rect = pymupdf.Rect(ac_x0, ans_y, ac_x1, min(page_h - margin_bottom, ans_y + eh_box))
+        _spare, scale = ans_page.insert_htmlbox(
+            box_rect,
             exp_html,
             css=eff_css,
             archive=arch,
             scale_low=1,
         )
-        ans_y += eh + 6.0
+        if scale < 0:
+            ans_page.insert_htmlbox(
+                box_rect,
+                exp_html,
+                css=eff_css,
+                archive=arch,
+                scale_low=0.82,
+            )
+        ans_y += eh + 8.0
 
     _draw_page_footer(ans_page, doc.page_count, True, top_line_y=ans_div_top)
 
@@ -490,7 +525,7 @@ def generate_custom_exam_pdf(
         hdr_html = (
             f"<div class='q-header'><span class='q-num'>{idx_num}.</span> "
             f"<span class='badge'>{badge_lbl}</span> "
-            f"<span class='meta'>{meta_lbl}</span></div>"
+            f"<span class='meta'>{meta_lbl}</span>{ref_html}</div>"
         )
         if is_eng_item:
             chunks.append(hdr_html + _build_stem_blocks_html(stem_txt, is_english=True))
@@ -542,8 +577,6 @@ def generate_custom_exam_pdf(
             else:
                 body = _esc_pdf(c_txt.strip())
             chunks.append(f"<div class='choice-item'><b>{sym}</b> {body}</div>")
-        if ref_html:
-            chunks.append(ref_html)
 
         for ch_html in chunks:
             cx0, cx1, _ = col_rects[col_idx]
@@ -618,18 +651,20 @@ def generate_custom_exam_pdf(
                 <span class="q-num">{idx}.</span>
                 <span class="badge">{badge_lbl}</span>
                 <span class="meta">{meta_lbl}</span>
+                {ref_html}
               </div>
               {stem_body_html}
               {choices_html}
-              {ref_html}
             </div>
             """
             text_h = _measure_html_height(card_html, col_w, max_h=2400.0, css=eff_css, archive=arch)
 
             img_draw_h = 0.0
             img_draw_w = col_w
-            # 영어/국어 변형 문항은 원본 이미지(기존 밑줄·정답 노출)를 절대 수록하지 않음
-            if include_original_for_rewritten and crop_bytes and not is_eng_item and not is_kor_item:
+            # 영어/국어 및 텍스트 전용 개조 문항은 원본 이미지(금지 용어·원본 선지 노출)를 삽입하지 않음
+            if _should_embed_original_image_for_rewritten(
+                item, rewritten, crop_bytes, include_original_for_rewritten
+            ):
                 with Image.open(io.BytesIO(crop_bytes)) as im:
                     iw, ih = im.size
                 ratio = ih / max(1, iw)

@@ -69,10 +69,10 @@
 - **`src/ui/tab1_upload.py`~`tab1_db_explorer.py`(`tab1_db_cards.py`, `tab1_crawler.py`, `tab1_crawler_runner.py`), `tab3_concept.py`, `tab3_study_material.py`, `tab4_dictionary.py`~`tab4_vocab_quiz.py`, `my_exams_tab.py`, `admin_tab.py`~`admin_pools.py`**: 기출 DB 탐색/수집(웹 크롤링 원스톱 수집 포함), 개념서·학습자료 DB(`이 자료로 출제하기` 과목별 자동 이동), 영단어 사전/퀴즈, 보관함(`다시 풀기 · 출력` 즉시 이동), 관리자 콘솔.
 
 ### 4.2 Gemini AI 도메인 서비스 (`src/gemini/` & 파사드)
-- **`src/gemini/usage.py` & `src/gemini/core.py`**: 경량 토큰 추적(`bind_usage_tracker`, `submit_with_usage_context`, `ForbiddenTermRemainingError`)과 GenAI 클라이언트·재시도·폴백·비전 최적화·구조화 파싱 분리.
+- **`src/gemini/usage.py` & `src/gemini/core.py`**: 경량 토큰 추적(`bind_usage_tracker`, `submit_with_usage_context`, `ForbiddenTermRemainingError`, `RewriteValidationError`)과 GenAI 클라이언트·재시도·폴백·비전 최적화·구조화 파싱 분리.
 - **`src/gemini/exam_tagging.py`**: 시험지 헤더 메타데이터 추출, 문제지-해설지 AI 자동 페어링, 스캔본 문항 박스 감지, 과목별 배치 문항 태깅.
-- **`src/gemini/concept_book.py`**: 개념서 표지/목차/본문 단원 추출, 개념 화이트리스트(`ConceptWhitelist`) 추출, 문항-화이트리스트 적합성 매칭.
-- **`src/gemini/rewrite.py`**: 금지 상위 용어 제거 문항 개조(`rewrite_question_for_pdf`), 개념서 근거 해설, 후속 질의응답.
+- **`src/gemini/concept_book.py`**: 개념서 표지/목차/본문 단원 추출, 개념 화이트리스트(`ConceptWhitelist`) 추출, 문항-화이트리스트 엄격 매칭 + 2차 상위용어 게이트(`_enforce_match_out_of_scope_terms`).
+- **`src/gemini/rewrite.py`**: 금지 상위 용어 제거 문항 개조(`rewrite_question_for_pdf` + Gate 2 정답은닉 Blind Solver 검증), 개념서 근거 해설, 후속 질의응답.
 - **`src/english_v3/` (`__init__.py` PEP 562 지연 export, `routing.py`, `schemas.py`, `preprocessor.py`, `discourse.py`, `transport.py`, `assembler.py`, `rules_gate.py`, `blind_validator.py`, `pipeline.py`, `batch_runner.py`)**: 백지 재설계 수능 영어 11종 변형 엔진 v3 (초경량 좌표/델타 스키마, `순서`/`삽입` 담화 0토큰 조립 + 단일 Blind Solver 통합 검수, 파이썬 하드규칙 Gate 1, 8종 Blind Solver Gate 2, `thinking_level` 차등 라우팅, Standard/Flex/Batch 50% 할인).
 - **`src/gemini/english_tagging.py`, `english_transform.py`, `english_validators/`(`passage_utils.py`, `exam_context.py`, `analysis_validate.py`), `english.py`(지연 파사드)**: 영어 문항 태깅·기출 문맥 복원·정밀 지문 분석지 PDF(`generate_english_passage_analysis`) 전용; 변형문제·해설·채팅 export는 `src/english_v3/pipeline.py`로 연결.
 - **`src/gemini/korean/` (`__init__.py` PEP 562 지연 export, `tagging.py`, `validators.py`, `transform.py`, `analysis.py`)**: 국어 지문 노이즈 정제, 세트 지문 동기화, 문학 작품 웹 브리프 조회, 지문 심층 분석·교열, 시각 다이어그램, 2-Gate(하드규칙+Blind Solver) 세트 문항 재구성 및 정답 분산·모드 B 해설/채팅/단일 재출제.

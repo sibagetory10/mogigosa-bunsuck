@@ -118,7 +118,8 @@ def analyze_question_with_gemini(
         )
     else:
         rule_5 = (
-            "5) [해설·정답(`official_explanation` → `answer`)]: 먼저 `official_explanation`에 첨부된 해설지/발췌 기준 핵심 풀이 요약을 작성한 뒤, "
+            "5) [해설·정답(`official_explanation` → `answer`)]: 먼저 `official_explanation`에 첨부된 해설지/발췌 기준 풀이를 작성하되, "
+            "도표·수치 계산·비율 분석 문항은 결론만 한 줄로 생략하지 말고 핵심 수치 대입·단계별 계산 과정과 정답/오답 판정 근거를 순수 한국어 교과 용어(예: '벤다이어그램', 영문 전문어 직역 지양)로 명확히 요약한 뒤, "
             "`answer`에 공식 정답(객관식은 '1'~'5' 단일 숫자, 주관식은 정확한 값)을 기록하세요."
         )
 
@@ -255,7 +256,7 @@ def analyze_exam_pdf_batch_with_gemini(
     )
 
     ans_rule_line = (
-        "- official_explanation / answer: 해설지 기준 핵심 풀이를 official_explanation에 먼저 요약하고, "
+        "- official_explanation / answer: 해설지 기준 핵심 풀이를 official_explanation에 먼저 요약하되(도표·비율·수치 문항은 결론만 적지 말고 단계별 수치 대입 및 선지 판정 근거를 한국어 교과 용어로 명확히 작성, 영문 용어 혼입 금지), "
         "answer에 공식 정답(객관식 '1'~'5' 단일 숫자, 주관식은 값)을 기록\n"
         if has_answer_ref
         else "- official_explanation / answer: 해설지가 없으므로 추측하지 말고 문항의 조건·보기(ㄱ/ㄴ/ㄷ)·선지 ①~⑤를 직접 풀어 "

@@ -1,0 +1,335 @@
+from __future__ import annotations
+
+import io
+import unittest
+from unittest.mock import patch
+
+import pymupdf
+from PIL import Image
+
+from src.gemini.concept_book import _enforce_match_out_of_scope_terms
+from src.gemini.rewrite import rewrite_question_for_pdf
+from src.gemini.usage import RewriteValidationError
+from src.models import (
+    ConceptUnit,
+    ConceptWhitelist,
+    QuestionMatchJudgment,
+    QuestionRecord,
+    RewrittenQuestion,
+    RewrittenQuestionBlindVerdict,
+)
+from src.pdf.exam_pdf import generate_custom_exam_pdf
+from src.pdf.exam_pdf_blocks import _get_exam_pdf_css_and_archive
+from src.pdf_parser.exam_cropper import parse_exam_pdf
+from src.text_formatter import find_forbidden_terms_in_text, format_explanation_text
+
+
+def _make_sample_png(size: tuple[int, int] = (240, 160)) -> bytes:
+    img = Image.new("RGB", size, (238, 244, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _make_social_question(**overrides) -> QuestionRecord:
+    base = dict(
+        id="2026_05_고3_한지_19",
+        exam_name="2026년 5월 고3 한국지리",
+        q_num=19,
+        subject_category="사회",
+        curriculum_subject="한국지리",
+        unit_name="국토 균형 발전과 지역 개발",
+        min_grade=3,
+        core_principles=["성장 거점 개발과 균형 개발 비교"],
+        required_terms=["제1차 국토 종합 개발 계획", "제4차 국토 종합 계획"],
+        advanced_terms=["제1차 국토 종합 개발 계획", "제4차 국토 종합 계획"],
+        basic_terms=["지역 격차"],
+        is_single_concept=True,
+        answer="3",
+        official_explanation="1. (가)는 성장 거점 개발이다.\n2. (나)는 균형 개발이다.\n3. 따라서 (가)는 (나)보다 시행 시기가 이르다.",
+        question_text="다음은 온라인 학습 게시글이다.\n(가) 거점 개발 방식\n(나) 혁신도시 중심 균형 개발\n③ (가)는 (나)보다 시행된 시기가 이르다.",
+    )
+    base.update(overrides)
+    return QuestionRecord(**base)
+
+
+class ConceptMatchRewriteAndPdfTests(unittest.TestCase):
+    def test_format_explanation_text_preserves_numbered_therefore(self) -> None:
+        raw = "1. (가)는 성장 중심 개발이다.\n2. (나)는 균형 발전 정책이다.\n3. 따라서 (가)는 (나)보다 이르다. 결론적으로 옳다."
+        formatted = format_explanation_text(raw, for_markdown=False)
+        self.assertIn("3. 따라서 (가)는 (나)보다 이르다.", formatted)
+        self.assertNotIn("3.\n따라서", formatted)
+        self.assertIn("이르다.\n결론적으로 옳다.", formatted)
+
+    def test_find_forbidden_terms_social_subject_aware_and_whitelist_exempt(self) -> None:
+        texts = [
+            "강제 가입 원칙과 상호 부조의 원리가 적용되는 제도는 사회적 소수자 보호와 다르다.",
+            "역류 효과가 나타날 수 있으며 시민 불복종은 정당화될 수 있다.",
+        ]
+        found = find_forbidden_terms_in_text(
+            texts,
+            out_of_scope_terms=[],
+            allowed_vocab=["사회적 약자", "사회 보험", "지역 격차"],
+            subject_category="사회",
+        )
+        self.assertIn("상호 부조의 원리", found)
+        self.assertIn("사회적 소수자", found)
+        self.assertIn("시민 불복종", found)
+        self.assertIn("역류 효과", found)
+
+        # 학습지 허용 용어에 명시된 경우에는 금지 목록에서 제외되어야 함
+        found_when_allowed = find_forbidden_terms_in_text(
+            texts,
+            out_of_scope_terms=[],
+            allowed_vocab=["상호 부조의 원리", "강제 가입 원칙", "사회적 소수자", "시민 불복종", "역류 효과"],
+            subject_category="사회",
+        )
+        self.assertEqual(found_when_allowed, [])
+
+    def test_enforce_match_out_of_scope_terms_upgrades_needs_rewriting(self) -> None:
+        wl = ConceptWhitelist(
+            subject_guess="통합사회",
+            pdf_summary="사회 복지 제도와 불평등",
+            pdf_concepts=["사회 보험, 공공 부조, 사회 서비스의 특징"],
+            pdf_vocabulary=["사회 보험", "공공 부조", "사회 서비스", "금전적 지원", "비금전적 지원"],
+            book_title="학습지 24~33",
+            grade="고1",
+            units=[
+                ConceptUnit(
+                    unit_name="사회 복지 제도",
+                    page_range="p.31",
+                    core_concepts=["사회 보험은 소득 재분배 효과가 있음"],
+                    allowed_terms_and_units=["사회 보험", "공공 부조", "사회 서비스"],
+                )
+            ],
+        )
+        q_orig = QuestionRecord(
+            id="2026_09_고3_사문_15",
+            exam_name="2026년 9월 고3 사회·문화",
+            q_num=15,
+            subject_category="사회",
+            curriculum_subject="사회·문화",
+            unit_name="사회 복지 제도",
+            min_grade=3,
+            core_principles=["사회 복지 제도 유형 구분"],
+            required_terms=["사회 보험", "공공 부조"],
+            advanced_terms=["사전 예방적 성격"],
+            answer="2",
+            official_explanation="A는 공공 부조, B는 사회 보험이다.",
+            question_text="선별적 복지의 성격이 강한 제도 A는 상호 부조의 원리가 적용되는 B와 달리 부정적 낙인이 발생할 수 있다.",
+        )
+        # AI 매처가 실수로 needs_rewriting=False로 통과시킨 경우
+        j_in = QuestionMatchJudgment(
+            question_id=q_orig.id,
+            is_solvable_by_pdf_only=True,
+            out_of_scope_terms=[],
+            needs_rewriting=False,
+            matching_reason="사회 복지 제도 일치",
+            matched_unit_name="사회 복지 제도",
+            matched_page_range="p.31",
+        )
+        out = _enforce_match_out_of_scope_terms([j_in], [q_orig], wl)
+        self.assertTrue(out[0].needs_rewriting)
+        self.assertIn("사전 예방적 성격", out[0].out_of_scope_terms)
+        self.assertIn("선별적 복지", out[0].out_of_scope_terms)
+        self.assertIn("상호 부조의 원리", out[0].out_of_scope_terms)
+        self.assertIn("부정적 낙인", out[0].out_of_scope_terms)
+
+    def test_rewrite_question_blind_solver_retries_and_rejects_broken_logic(self) -> None:
+        wl = ConceptWhitelist(
+            subject_guess="통합사회",
+            pdf_summary="공간 불평등과 지역 격차 완화 정책",
+            pdf_concepts=["성장 거점 개발 정책과 균형 발전 정책"],
+            pdf_vocabulary=["성장 거점 개발 정책", "지역 격차 완화 정책", "균형 발전", "수도권", "비수도권"],
+            book_title="학습지 24~33",
+            grade="고1",
+        )
+        q = _make_social_question()
+
+        broken_rw = RewrittenQuestion(
+            rewritten_stem="(가)는 지역 격차 완화 정책이다.\n(나)는 균형 발전 정책이다.",
+            rewritten_choices=[
+                "(가)는 공동체주의 가치를 추구한다.",
+                "(나) 시기에 계층 양극화가 사라졌다.",
+                "(가)는 (나)보다 시행된 시기가 이르다.",
+                "(나)는 수도권 집중을 추구했다.",
+                "비수도권 인구는 (가)가 (나)보다 낮다.",
+            ],
+            replaced_terms_map=["제1차 국토 종합 개발 계획 → 지역 격차 완화 정책"],
+            pdf_grounded_explanation="1. (가)는 성장 중심 정책이다.",
+            preserved_answer="3",
+            self_verification_note="1차",
+        )
+        fixed_rw = RewrittenQuestion(
+            rewritten_stem="(가)는 1970년대 성장 거점 개발 정책이다.\n(나)는 2000년대 이후 지역 격차 완화 정책이다.",
+            rewritten_choices=[
+                "(가)는 비수도권 균형 분산을 최우선으로 삼았다.",
+                "(나) 시기에 모든 공간 불평등이 완전히 사라졌다.",
+                "(가)는 (나)보다 시행된 시기가 이르다.",
+                "(나)는 수도권 집중 개발을 목표로 삼았다.",
+                "(나)는 비수도권 기업 이전을 전면 금지했다.",
+            ],
+            replaced_terms_map=["제1차 국토 종합 개발 계획 → 1970년대 성장 거점 개발 정책"],
+            pdf_grounded_explanation="1. (가)는 1970년대, (나)는 2000년대 이후 정책이므로 (가)가 이르다.",
+            preserved_answer="3",
+            self_verification_note="2차",
+        )
+        bad_verdict = RewrittenQuestionBlindVerdict(
+            is_unambiguous_and_valid=False,
+            solved_answer="1",
+            has_logic_or_premise_loss=True,
+            defect_reason="시행 시기 단서가 삭제되어 ③번 정답을 도출할 수 없음",
+        )
+        good_verdict = RewrittenQuestionBlindVerdict(
+            is_unambiguous_and_valid=True,
+            solved_answer="3",
+            has_logic_or_premise_loss=False,
+            defect_reason="",
+        )
+
+        # Case 1: 1차 논리 결함 -> 타겟 재개조 후 통과
+        seq_responses = [broken_rw, bad_verdict, fixed_rw, good_verdict]
+        with (
+            patch("src.gemini.rewrite._build_client", return_value=object()),
+            patch(
+                "src.gemini.rewrite._generate_structured_with_fallback",
+                side_effect=lambda **kwargs: seq_responses.pop(0),
+            ),
+        ):
+            res = rewrite_question_for_pdf(
+                api_key="dummy",
+                model_name="gemini-3.5-flash-lite",
+                question=q,
+                crop_png_bytes=None,
+                whitelist=wl,
+                out_of_scope_terms=["제1차 국토 종합 개발 계획", "제4차 국토 종합 계획"],
+            )
+            self.assertEqual(res.preserved_answer, "3")
+            self.assertIn("1970년대", res.rewritten_stem)
+            self.assertIn("Blind Solver", res.self_verification_note)
+
+        # Case 2: 재개조 후에도 논리 검증 실패 -> RewriteValidationError 발생
+        always_fail = [broken_rw, bad_verdict, broken_rw, bad_verdict]
+        with (
+            patch("src.gemini.rewrite._build_client", return_value=object()),
+            patch(
+                "src.gemini.rewrite._generate_structured_with_fallback",
+                side_effect=lambda **kwargs: always_fail.pop(0),
+            ),
+        ):
+            with self.assertRaises(RewriteValidationError):
+                rewrite_question_for_pdf(
+                    api_key="dummy",
+                    model_name="gemini-3.5-flash-lite",
+                    question=q,
+                    crop_png_bytes=None,
+                    whitelist=wl,
+                    out_of_scope_terms=["제1차 국토 종합 개발 계획"],
+                )
+
+    def test_exam_pdf_hides_original_image_for_text_only_rewritten_and_keeps_header_ref(self) -> None:
+        crop_png = _make_sample_png()
+        q_text_rw = _make_social_question()
+        rw_text_only = RewrittenQuestion(
+            rewritten_stem="다음은 온라인 학습 게시글이다.\n\n<자료>\n(가) 1970년대 성장 거점 개발\n(나) 2000년대 지역 격차 완화 정책",
+            rewritten_choices=["선지1", "선지2", "선지3", "선지4", "선지5"],
+            replaced_terms_map=["제1차 국토 종합 개발 계획 → 성장 거점 개발"],
+            pdf_grounded_explanation="1. (가)는 1970년대 정책이다.",
+            preserved_answer="3",
+            self_verification_note="통과",
+        )
+        pdf_no_img = generate_custom_exam_pdf(
+            items=[
+                {
+                    "question": q_text_rw,
+                    "judgment": None,
+                    "crop_png_bytes": crop_png,
+                    "rewritten": rw_text_only,
+                    "concept_reference": "📖 참고 개념: 학습지 24~33 - 지역격차 완화 정책 (p.33)",
+                }
+            ],
+            exam_title="텍스트 개조 이미지 차단 테스트",
+            source_label="학습지 24~33",
+            two_column=True,
+            include_original_for_rewritten=True,
+        )
+        with pymupdf.open(stream=pdf_no_img, filetype="pdf") as doc:
+            self.assertEqual(len(doc[0].get_images()), 0)
+            p0_txt = doc[0].get_text("text")
+            self.assertNotIn("참고용 원본 문항 도표/이미지", p0_txt)
+            # 참고 개념 배지가 선지보다 위(문항 헤더 직하)에 배치되었는지 확인
+            self.assertLess(p0_txt.index("참고 개념:"), p0_txt.index("선지1"))
+
+        # 본문이 그림을 실제로 참조하면 원본 도표 이미지가 포함되어야 함
+        rw_with_fig = rw_text_only.model_copy(
+            update={"rewritten_stem": "그림은 두 지역의 공간 불평등 완화 정책을 나타낸 것이다."}
+        )
+        pdf_with_img = generate_custom_exam_pdf(
+            items=[
+                {
+                    "question": q_text_rw,
+                    "judgment": None,
+                    "crop_png_bytes": crop_png,
+                    "rewritten": rw_with_fig,
+                    "concept_reference": "📖 참고 개념: 학습지 24~33 - 지역격차 완화 정책 (p.33)",
+                }
+            ],
+            exam_title="그림 참조 문항 이미지 포함 테스트",
+            source_label="학습지 24~33",
+            two_column=True,
+            include_original_for_rewritten=True,
+        )
+        with pymupdf.open(stream=pdf_with_img, filetype="pdf") as doc:
+            self.assertGreaterEqual(len(doc[0].get_images()), 1)
+
+    def test_exam_cropper_excludes_confirmation_box_and_page_number(self) -> None:
+        arch, css = _get_exam_pdf_css_and_archive()
+        doc = pymupdf.open()
+        page_w, page_h = 595.0, 842.0
+        page = doc.new_page(width=page_w, height=page_h)
+        # 2단 구분선
+        page.draw_line(pymupdf.Point(page_w / 2.0, 40), pymupdf.Point(page_w / 2.0, page_h - 40))
+
+        # 왼쪽 단 19번
+        page.insert_htmlbox(
+            pymupdf.Rect(28, 80, 280, 260),
+            "<div>19. 왼쪽 단 문항입니다.<br/>① ㄱ ② ㄴ ③ ㄷ ④ ㄱ, ㄴ ⑤ ㄴ, ㄷ</div>",
+            css=css,
+            archive=arch,
+        )
+        # 오른쪽 단 20번 (상단)
+        page.insert_htmlbox(
+            pymupdf.Rect(310, 80, 565, 360),
+            "<div>20. 다음 자료에 대한 분석으로 옳은 것은? [3점]<br/>"
+            "① 비수혜자 수는 같다.<br/>② 사회 서비스만 받는 수는 적다.<br/>"
+            "③ 소득 재분배 효과가 크다.<br/>④ 비율은 50%이다.<br/>⑤ 비율은 높다.</div>",
+            css=css,
+            archive=arch,
+        )
+        # 오른쪽 단 하단 '● 확인 사항' 박스 + 테두리 사각형 + 쪽번호 '36' + 모서리 꺾쇠
+        conf_rect = pymupdf.Rect(310, 625, 565, 705)
+        page.draw_rect(conf_rect, width=0.8)
+        page.insert_htmlbox(
+            pymupdf.Rect(316, 632, 560, 700),
+            "<div>* 확인 사항<br/>○ 답안지의 해당란에 필요한 내용을 정확히 기입(표기)했는지 확인하시오.</div>",
+            css=css,
+            archive=arch,
+        )
+        page.draw_line(pymupdf.Point(312, 745), pymupdf.Point(335, 745), width=0.9)
+        page.insert_htmlbox(pymupdf.Rect(314, 748, 350, 770), "<div>36</div>", css=css, archive=arch)
+
+        pdf_bytes = doc.tobytes(deflate=True)
+        doc.close()
+
+        cropped, has_text = parse_exam_pdf(pdf_bytes, dpi=220)
+        self.assertTrue(has_text)
+        q20 = next(c for c in cropped if c.q_num == 20)
+        self.assertNotIn("확인 사항", q20.extracted_text)
+        self.assertNotIn("답안지의 해당란", q20.extracted_text)
+        self.assertNotIn("36", q20.extracted_text)
+        # 크롭 이미지가 확인 사항 박스(y=625 ~ 705) 위쪽에서 끝났으므로 높이가 220dpi 기준 1450px 미만이어야 함
+        self.assertLess(q20.height, 1450)
+
+
+if __name__ == "__main__":
+    unittest.main()

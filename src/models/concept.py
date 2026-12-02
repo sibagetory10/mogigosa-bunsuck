@@ -199,6 +199,27 @@ class RewrittenQuestion(BaseModel):
         default="",
         description="세트 번호를 제외한 공통 지시문 (예: '다음 글을 읽고 물음에 답하시오.')",
     )
+
+
+class RewrittenQuestionBlindVerdict(BaseModel):
+    """정답과 해설을 숨긴 채 개조 문항을 독립 풀이해 논리 보존 및 정답 유일성을 검증하는 결과."""
+
+    is_unambiguous_and_valid: bool = Field(
+        ...,
+        description="개조된 지문과 선지만으로 조건이 완결되고 단 하나의 정답만 명확히 도출되면 True",
+    )
+    solved_answer: str = Field(
+        ...,
+        description="독립 풀이로 도출한 정답 (객관식은 '1'~'5' 단일 숫자, 주관식은 정확한 값)",
+    )
+    has_logic_or_premise_loss: bool = Field(
+        default=False,
+        description="치환 과정에서 시기·차수·수치·비교 근거가 증발했거나 정의가 모순되게 왜곡되었으면 True",
+    )
+    defect_reason: str = Field(
+        default="",
+        description="모호함·근거 누락·논리 모순·타 단원 억지 창작 사유 (문제 없으면 빈 문자열)",
+    )
 class ConceptBookCoverMetadata(BaseModel):
     """개념서·교과서 PDF 표지/앞부분에서 자동 추출한 교재명·과목 및 학년."""
 

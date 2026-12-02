@@ -13,6 +13,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "_CHOICE_NUM_PREFIX_RE",
         "_CIRCLED_DIGIT_TO_NUM",
         "ForbiddenTermRemainingError",
+        "RewriteValidationError",
         "T",
         "TokenUsageRecord",
         "_emit_usage_from_response",
@@ -66,6 +67,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ),
     "src.gemini.concept_book": (
         "_coalesce_concept_ranges",
+        "_enforce_match_out_of_scope_terms",
         "_extract_concept_toc_with_ai",
         "_has_rich_extracted_text",
         "_is_same_unit_hint",
@@ -78,6 +80,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "match_questions_to_whitelist",
     ),
     "src.gemini.rewrite": (
+        "_verify_rewritten_question_blind",
         "chat_followup_with_pdf",
         "generate_pdf_grounded_explanation",
         "rewrite_question_for_pdf",
