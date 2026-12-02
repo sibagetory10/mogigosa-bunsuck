@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import datetime
 from typing import Sequence
 
@@ -21,31 +20,11 @@ from src.crawler import (
 from src.models import QuestionRecord
 from src.ui.context import AppContext
 from src.ui.tab1_crawler_runner import (
+    build_db_identity_sets,
+    is_crawled_item_registered_in_db,
     render_crawler_run_summary,
     run_one_stop_crawl_ingest,
 )
-from src.ui.tab1_db_cards import _normalize_exam_identity
-
-
-def _build_db_identity_sets(db_records: Sequence[QuestionRecord]) -> tuple[set[str], set[str]]:
-    names = {re.sub(r"\s+", " ", r.exam_name.strip()) for r in db_records if r.exam_name}
-    ids = {_normalize_exam_identity(r.exam_name) for r in db_records if r.exam_name}
-    ids.discard("")
-    return names, ids
-
-
-def _is_item_registered_in_db(
-    item: CrawledExamItem,
-    db_names: set[str],
-    db_ids: set[str],
-) -> bool:
-    if item.is_zip_bundle:
-        return False
-    norm_name = re.sub(r"\s+", " ", (item.normalized_exam_name or "").strip())
-    if norm_name and norm_name in db_names:
-        return True
-    nid = _normalize_exam_identity(norm_name or item.title)
-    return bool(nid and nid in db_ids)
 
 
 def _store_search_result(res: CrawlSearchResult) -> None:
@@ -227,9 +206,9 @@ def _render_results_and_runner(
     db_records: Sequence[QuestionRecord],
     is_admin: bool,
 ) -> None:
-    db_names, db_ids = _build_db_identity_sets(db_records)
+    db_names, db_ids = build_db_identity_sets(db_records)
     allow_overwrite = False
-    opt_c1, opt_c2 = st.columns([1.4, 1.2])
+    opt_c1, opt_c2, opt_c3 = st.columns([1.4, 1.1, 1.2])
     with opt_c1:
         use_vision_fallback = st.checkbox(
             "스캔(이미지) PDF인 경우 Gemini Vision 좌표 탐지 보조 사용",
@@ -237,6 +216,12 @@ def _render_results_and_runner(
             key="tab1_crawl_vision_chk",
         )
     with opt_c2:
+        hide_registered = st.checkbox(
+            "이미 DB에 등록된 회차 목록에서 숨기기",
+            value=True,
+            key="tab1_crawl_hide_registered_chk",
+        )
+    with opt_c3:
         if is_admin:
             allow_overwrite = st.checkbox(
                 "이미 DB에 등록된 회차 덮어쓰기 허용 (관리자)",
@@ -250,7 +235,7 @@ def _render_results_and_runner(
     item_flags: dict[str, tuple[bool, bool]] = {}  # id -> (is_in_db, selectable)
 
     for it in items:
-        in_db = _is_item_registered_in_db(it, db_names, db_ids)
+        in_db = is_crawled_item_registered_in_db(it, db_names, db_ids)
         no_ans = it.answer_kind == "none" or not it.answer_url
         if in_db:
             registered_cnt += 1
@@ -262,8 +247,9 @@ def _render_results_and_runner(
             eligible_ids.append(it.item_id)
 
     st.caption(
-        f"총 **{len(items)}건** — 수집 가능 **{len(eligible_ids)}건** · "
-        f"DB 등록됨 **{registered_cnt}건** · 정답·해설 없음 **{no_answer_cnt}건**"
+        f"총 **{len(items)}건** — 미등록 수집 가능 **{len(eligible_ids)}건** · "
+        f"이미 DB 등록됨 **{registered_cnt}건** (다운로드 전 자동 제외) · "
+        f"정답·해설 없음 **{no_answer_cnt}건**"
     )
 
     btn_c1, btn_c2, _ = st.columns([1.1, 0.9, 2.0])
@@ -279,34 +265,49 @@ def _render_results_and_runner(
             st.rerun()
 
     selected_items: list[CrawledExamItem] = []
-    with st.container(border=True):
-        for it in items:
-            in_db, selectable = item_flags[it.item_id]
-            badges: list[str] = []
-            if it.is_zip_bundle:
-                badges.append("📦 과목별 ZIP")
-            if it.answer_kind == "explanation":
-                badges.append("해설지 포함")
-            elif it.answer_kind == "answer_key":
-                badges.append("정답표 포함")
-            else:
-                badges.append("⚠️ 정답·해설 없음(자동 제외)")
-            if in_db:
-                badges.append("✅ DB 등록됨")
-            if it.is_even_type:
-                badges.append("짝수형")
+    visible_items: list[CrawledExamItem] = []
+    for it in items:
+        in_db, selectable = item_flags[it.item_id]
+        chk_key = f"tab1_crawl_chk_{it.item_id}"
+        if not selectable and st.session_state.get(chk_key):
+            st.session_state[chk_key] = False
+        if hide_registered and not allow_overwrite and in_db:
+            continue
+        visible_items.append(it)
 
-            label = f"**{it.title}** · `{it.subject_category}` · " + " · ".join(badges)
-            chk_key = f"tab1_crawl_chk_{it.item_id}"
-            if not selectable and st.session_state.get(chk_key):
-                st.session_state[chk_key] = False
-            checked = st.checkbox(
-                label,
-                key=chk_key,
-                disabled=not selectable,
-            )
-            if checked and selectable:
-                selected_items.append(it)
+    if not visible_items and hide_registered and not allow_overwrite:
+        st.info("검색된 항목이 모두 이미 DB에 등록되어 있습니다.")
+    else:
+        with st.container(border=True):
+            for it in visible_items:
+                in_db, selectable = item_flags[it.item_id]
+                badges: list[str] = []
+                if it.is_zip_bundle:
+                    badges.append("📦 과목별 ZIP")
+                if it.answer_kind == "explanation":
+                    badges.append("해설지 포함")
+                elif it.answer_kind == "answer_key":
+                    badges.append("정답표 포함")
+                else:
+                    badges.append("⚠️ 정답·해설 없음(자동 제외)")
+                if in_db:
+                    badges.append("✅ DB 등록됨")
+                if it.is_even_type:
+                    badges.append("짝수형")
+
+                title_disp = it.title
+                if it.year and it.year not in (title_disp or ""):
+                    title_disp = f"[{it.year}년] {title_disp}"
+
+                label = f"**{title_disp}** · `{it.subject_category}` · " + " · ".join(badges)
+                chk_key = f"tab1_crawl_chk_{it.item_id}"
+                checked = st.checkbox(
+                    label,
+                    key=chk_key,
+                    disabled=not selectable,
+                )
+                if checked and selectable:
+                    selected_items.append(it)
 
     run_btn = st.button(
         f"🚀 선택한 {len(selected_items)}개 모의고사 원스톱 수집 시작 (다운로드→크롭→태깅→저장)",

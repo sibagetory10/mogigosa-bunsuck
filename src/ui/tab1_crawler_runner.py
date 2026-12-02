@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import time
-from typing import Any
+from typing import Any, Sequence
 
 import streamlit as st
 
@@ -18,12 +18,56 @@ from src.auth import (
     resolve_active_gemini_api_key,
 )
 from src.crawler import CrawledExamItem, DownloadedExamPair, download_crawled_item
-from src.models import infer_subject_category, normalize_exam_title_year
+from src.models import QuestionRecord, infer_subject_category, normalize_exam_title_year
+from src.pdf_parser import extract_exam_metadata_fast
 from src.ui.common import _ensure_token_quota
 from src.ui.context import AppContext
 from src.ui.tab1_db_cards import _normalize_exam_identity
 from src.ui.tab1_pairing import _detect_single_exam_cover
 from src.ui.tab1_tagging import _crop_single_exam_pdf, _tag_and_save_single_exam
+
+
+def build_db_identity_sets(db_records: Sequence[QuestionRecord]) -> tuple[set[str], set[str]]:
+    """DB 레코드 목록에서 공백 정규화 회차명 집합과 구조화 식별 키 집합을 생성한다."""
+    names = {re.sub(r"\s+", " ", r.exam_name.strip()) for r in db_records if r.exam_name}
+    ids = {_normalize_exam_identity(r.exam_name) for r in db_records if r.exam_name}
+    ids.discard("")
+    return names, ids
+
+
+def _is_candidate_registered(
+    candidate_name: str,
+    db_names: set[str],
+    db_ids: set[str],
+) -> bool:
+    norm_name = re.sub(r"\s+", " ", (candidate_name or "").strip())
+    if not norm_name:
+        return False
+    if norm_name in db_names:
+        return True
+    nid = _normalize_exam_identity(norm_name)
+    return bool(nid and "|" in nid and nid in db_ids)
+
+
+def is_crawled_item_registered_in_db(
+    item: CrawledExamItem,
+    db_names: set[str],
+    db_ids: set[str],
+) -> bool:
+    """다운로드 전 크롤링 메타데이터만으로 DB 기등록 여부를 판별한다."""
+    if item.is_zip_bundle:
+        return False
+    structured_parts = [
+        f"{item.year}년" if item.year else "",
+        item.month,
+        item.grade,
+        item.subject_name,
+    ]
+    structured_cand = " ".join(p for p in structured_parts if p).strip()
+    for cand in (item.normalized_exam_name, structured_cand, item.title):
+        if _is_candidate_registered(cand, db_names, db_ids):
+            return True
+    return False
 
 
 def _process_downloaded_pair(
@@ -58,6 +102,38 @@ def _process_downloaded_pair(
                 "status": "quota_stop",
                 "saved_count": 0,
                 "message": up_msg,
+            }
+
+    if not (is_admin and allow_admin_overwrite):
+        hint_title = normalize_exam_title_year(
+            (pair.exam_name_hint or "").strip(),
+            filename=pair.prob_filename,
+        )
+        if hint_title and _is_candidate_registered(hint_title, existing_exam_names, existing_exam_ids):
+            append_log(f"⏭️ 이미 DB에 등록된 회차(AI 판독 생략) → 건너뜀: {hint_title}")
+            return {
+                "file": pair.prob_filename,
+                "exam_name": hint_title,
+                "status": "skipped",
+                "saved_count": 0,
+                "message": "이미 DB에 등록된 회차(표지 AI 판독 전 중복 건너뜀)",
+            }
+        try:
+            fast_meta, _ = extract_exam_metadata_fast(pair.prob_bytes, filename=pair.prob_filename)
+        except Exception:
+            fast_meta = {}
+        fast_title = normalize_exam_title_year(
+            (fast_meta.get("exam_title") or "").strip(),
+            filename=pair.prob_filename,
+        )
+        if fast_title and _is_candidate_registered(fast_title, existing_exam_names, existing_exam_ids):
+            append_log(f"⏭️ 이미 DB에 등록된 회차(로컬 표지 판독 · AI 생략) → 건너뜀: {fast_title}")
+            return {
+                "file": pair.prob_filename,
+                "exam_name": fast_title,
+                "status": "skipped",
+                "saved_count": 0,
+                "message": "이미 DB에 등록된 회차(표지 AI 판독 전 중복 건너뜀)",
             }
 
     item_status.info(f"🔍 `{pair.prob_filename}` 표지 메타데이터 판독 중...")
@@ -178,12 +254,7 @@ def run_one_stop_crawl_ingest(
     max_pdf_bytes = 200 * 1024 * 1024 if is_admin else MAX_SHARED_UPLOAD_PDF_BYTES
 
     db_snapshot = ctx.storage.load_db_readonly()
-    existing_exam_names = {
-        re.sub(r"\s+", " ", r.exam_name.strip()) for r in db_snapshot if r.exam_name
-    }
-    existing_exam_ids = {
-        _normalize_exam_identity(r.exam_name) for r in db_snapshot if r.exam_name
-    }
+    existing_exam_names, existing_exam_ids = build_db_identity_sets(db_snapshot)
 
     total_n = len(selected_items)
     overall_prog = st.progress(0.0)
@@ -221,6 +292,25 @@ def run_one_stop_crawl_ingest(
                     "status": "skipped",
                     "saved_count": 0,
                     "message": "해설지·정답표 없음(정확도 보호 위해 건너뜀)",
+                }
+            )
+            overall_prog.progress(idx / total_n)
+            continue
+
+        if (
+            not item.is_zip_bundle
+            and not (is_admin and allow_admin_overwrite)
+            and is_crawled_item_registered_in_db(item, existing_exam_names, existing_exam_ids)
+        ):
+            pre_name = item.normalized_exam_name or item.title
+            _append_log(f"⏭️ [{idx}/{total_n}] {pre_name} — 다운로드 전 DB 중복 감지 → 건너뜀")
+            summary.append(
+                {
+                    "file": item.problem_filename or "-",
+                    "exam_name": pre_name,
+                    "status": "skipped",
+                    "saved_count": 0,
+                    "message": "이미 DB에 등록된 회차(다운로드 전 자동 제외)",
                 }
             )
             overall_prog.progress(idx / total_n)

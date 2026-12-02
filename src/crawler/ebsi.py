@@ -26,6 +26,7 @@ from src.crawler.models import (
     CrawledExamItem,
     DownloadedExamPair,
 )
+from src.models.question import normalize_exam_year
 
 EBSI_LIST_PAGE_URL = "https://www.ebsi.co.kr/ebs/xip/xipc/previousPaperList.ebs"
 EBSI_LIST_AJAX_URL = "https://www.ebsi.co.kr/ebs/xip/xipc/previousPaperListAjax.ajax"
@@ -45,9 +46,21 @@ _EBSI_FLAG_AREA_MAP: dict[str, str] = {
 }
 
 _DOWNLOAD_CALL_RE = re.compile(r"goDownLoad([HP]?)\(([^)]+)\)")
+_AGENCY_PAREN_RE = re.compile(
+    r"\(\s*(?:서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충북|충남|전북|전남|경북|경남|제주|"
+    r"한국교육과정평가원|평가원|시도교육청|서울교육청|경기교육청|인천교육청|부산교육청|교육청|"
+    r"서울특별시(?:교육청)?|인천광역시(?:교육청)?|부산광역시(?:교육청)?|서울시|경기도|인천시|부산시)\s*\)"
+)
+_AGENCY_WORD_RE = re.compile(
+    r"(?:^|\s)(?:서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충북|충남|전북|전남|경북|경남|제주|"
+    r"서울시|경기도|인천시|부산시)(?=\s|$)"
+)
 _TITLE_NOISE_RE = re.compile(
     r"(?:20\d{2}\s*(?:학년도|년)|(?:1[0-2]|0?[1-9])\s*월|고\s*[123]|"
-    r"대학수학능력시험|전국연합학력평가|모의평가|학력평가|모의고사|수능|영역|홀수형|짝수형|가형|나형(?=\s|$))"
+    r"대학수학능력시험|전국연합학력평가|한국교육과정평가원|시도교육청|"
+    r"서울교육청|경기교육청|인천교육청|부산교육청|교육청|평가원|"
+    r"모의평가|학력평가|모의고사|학평|모평|수능|"
+    r"사회탐구|과학탐구|사탐|과탐|탐구|영역|홀수형|짝수형|가형|나형(?=\s|$))"
 )
 
 
@@ -64,6 +77,8 @@ def _resolve_ebsi_pdf_url(raw_path: str) -> str:
 
 def _extract_subject_name_from_ebsi_title(title: str, area_cat: str) -> str:
     cleaned = re.sub(r"\s+", " ", (title or "").replace("\xa0", " ")).strip()
+    cleaned = _AGENCY_PAREN_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
     # 괄호 안 과목이 명시된 경우 보존 (예: "과학탐구(물리학Ⅰ)")
     paren_m = re.search(r"(?:탐구|영역)\s*\(\s*([^)]+)\s*\)", cleaned)
     if paren_m:
@@ -72,6 +87,7 @@ def _extract_subject_name_from_ebsi_title(title: str, area_cat: str) -> str:
             return cand
     stripped = _TITLE_NOISE_RE.sub(" ", cleaned)
     stripped = re.sub(r"[\[\]()]+", " ", stripped)
+    stripped = _AGENCY_WORD_RE.sub(" ", stripped)
     stripped = re.sub(r"\s+", " ", stripped).strip(" -·")
     return stripped or area_cat
 
@@ -101,8 +117,9 @@ def parse_ebsi_paper_list_html(
         month = ""
         area_cat = ""
         for ft in flag_texts:
-            if not year and re.fullmatch(r"20\d{2}", ft):
-                year = ft
+            ym_flag = re.fullmatch(r"(20\d{2})\s*년?", ft)
+            if not year and ym_flag:
+                year = ym_flag.group(1)
             elif not month and re.fullmatch(r"(?:0?[1-9]|1[0-2])\s*월?", ft):
                 m_digits = re.sub(r"[^0-9]", "", ft)
                 if m_digits:
@@ -115,10 +132,6 @@ def parse_ebsi_paper_list_html(
 
         tit_el = box.select_one(".qus_tit")
         title = re.sub(r"\s+", " ", (tit_el.get_text(" ", strip=True) if tit_el else "").replace("\xa0", " ")).strip()
-        if not year:
-            ym = re.search(r"(20\d{2})", title)
-            if ym:
-                year = ym.group(1)
         if not month:
             mm = re.search(r"(?<!\d)(0?[1-9]|1[0-2])\s*월", title)
             if mm:
@@ -165,6 +178,23 @@ def parse_ebsi_paper_list_html(
             continue
         if is_even_flag and not include_even:
             continue
+
+        if not year or not month:
+            url_date_m = re.search(r"/(20\d{2})(0[1-9]|1[0-2])[0-3]\d/", problem_url)
+            if url_date_m:
+                if not year:
+                    year = url_date_m.group(1)
+                if not month:
+                    month = f"{int(url_date_m.group(2))}월"
+        if not year:
+            ym = re.search(r"(20\d{2})", title)
+            if ym:
+                year = normalize_exam_year(
+                    ym.group(1),
+                    exam_title=title,
+                    month=month,
+                    grade=grade,
+                ) or ym.group(1)
 
         subj_name = _extract_subject_name_from_ebsi_title(title, area_cat)
         norm_parts = [f"{year}년" if year else "", month, grade, subj_name]

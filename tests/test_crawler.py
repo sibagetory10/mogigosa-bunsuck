@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import unittest
 import zipfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pymupdf
 
@@ -18,6 +18,14 @@ from src.crawler.http_utils import (
     validate_public_http_url,
 )
 from src.crawler.kice import pair_kice_zip_pdfs, parse_kice_board_rows
+from src.crawler.models import CrawledExamItem
+from src.models import QuestionRecord
+from src.ui.tab1_crawler_runner import (
+    build_db_identity_sets,
+    is_crawled_item_registered_in_db,
+    run_one_stop_crawl_ingest,
+)
+from src.ui.tab1_db_cards import _normalize_exam_identity
 
 
 def _make_pdf_with_pages(page_texts: list[str]) -> bytes:
@@ -268,6 +276,187 @@ class CrawlerTests(unittest.TestCase):
             res_blocked = crawl_generic_exam_url("https://exam.example.com/board/view?id=2")
             self.assertFalse(res_blocked.success)
             self.assertTrue(res_blocked.blocked)
+
+    def test_parse_ebsi_paper_list_html_normalizes_agency_and_year_variants(self) -> None:
+        html = """
+        <div class="board_head"><p>총 <em class="tot">5개</em></p></div>
+        <div class="qus_box">
+          <div class="qus_flag"><span>2026</span><span>10월</span><span>사탐</span></div>
+          <div class="qus_tit">고3 10월 학평(서울) 경제</div>
+          <dl class="btn_dwonload"><dd>
+            <button onclick="goDownLoadP('/20261015/go3/econ_1_mun.pdf', '/x', '2026', '301', '5', '1', '0');">문제</button>
+            <button onclick="goDownLoadH('/20261015/go3/econ_1_hsj.pdf', '/x', '2026', '301', '5', '1', '0');">해설</button>
+          </dd></dl>
+        </div>
+        <div class="qus_box">
+          <div class="qus_flag"><span>2026년</span><span>10월</span><span>사회탐구</span></div>
+          <div class="qus_tit">고3 10월 학평(서울) 사회·문화</div>
+          <dl class="btn_dwonload"><dd>
+            <button onclick="goDownLoadP('/20261015/go3/soc_1_mun.pdf', '/x', '2026', '301', '5', '2', '0');">문제</button>
+            <button onclick="goDownLoadH('/20261015/go3/soc_1_hsj.pdf', '/x', '2026', '301', '5', '2', '0');">해설</button>
+          </dd></dl>
+        </div>
+        <div class="qus_box">
+          <div class="qus_flag"><span>2026</span><span>9월</span><span>사탐</span></div>
+          <div class="qus_tit">고3 9월 모평(평가원) 생활과윤리</div>
+          <dl class="btn_dwonload"><dd>
+            <button onclick="goDownLoadP('/20260902/go3/eth_1_mun.pdf', '/x', '2026', '301', '5', '3', '0');">문제</button>
+            <button onclick="goDownLoadH('/20260902/go3/eth_1_hsj.pdf', '/x', '2026', '301', '5', '3', '0');">해설</button>
+          </dd></dl>
+        </div>
+        <div class="qus_box">
+          <div class="qus_flag"><span>사탐</span></div>
+          <div class="qus_tit">2026학년도 대학수학능력시험 정치와 법</div>
+          <dl class="btn_dwonload"><dd>
+            <button onclick="goDownLoadP('/csat/go3/law_1_mun.pdf', '/x', '2025', '301', '5', '4', '0');">문제</button>
+            <button onclick="goDownLoadH('/csat/go3/law_1_hsj.pdf', '/x', '2025', '301', '5', '4', '0');">해설</button>
+          </dd></dl>
+        </div>
+        <div class="qus_box">
+          <div class="qus_flag"><span>2026</span><span>6월</span><span>과탐</span></div>
+          <div class="qus_tit">고3 6월 모평(평가원) 과학탐구(물리학Ⅰ)</div>
+          <dl class="btn_dwonload"><dd>
+            <button onclick="goDownLoadP('/20260604/go3/phy1_1_mun.pdf', '/x', '2026', '301', '6', '5', '0');">문제</button>
+            <button onclick="goDownLoadH('/20260604/go3/phy1_1_hsj.pdf', '/x', '2026', '301', '6', '5', '0');">해설</button>
+          </dd></dl>
+        </div>
+        """
+        items, _ = parse_ebsi_paper_list_html(html, grade="고3", include_even=False)
+        self.assertEqual(len(items), 5)
+        self.assertEqual(items[0].normalized_exam_name, "2026년 10월 고3 경제")
+        self.assertEqual(items[1].normalized_exam_name, "2026년 10월 고3 사회·문화")
+        self.assertEqual(items[2].normalized_exam_name, "2026년 9월 고3 생활과윤리")
+        self.assertEqual(items[3].normalized_exam_name, "2025년 11월 고3 정치와 법")
+        self.assertEqual(items[4].normalized_exam_name, "2026년 6월 고3 물리학Ⅰ")
+
+    def test_normalize_exam_identity_and_pre_download_db_match(self) -> None:
+        self.assertEqual(_normalize_exam_identity("2026학년도 대학수학능력시험 정치와 법"), "2025|11|고3|정치와법")
+        self.assertEqual(_normalize_exam_identity("2026년 6월 고3 물리학I"), "2026|6|고3|물리학1")
+        self.assertEqual(_normalize_exam_identity("고3 9월 모평(평가원) 생활과윤리 2026년"), "2026|9|고3|생활과윤리")
+
+        def _rec(exam_name: str, cat: str = "사회", subj: str = "경제") -> QuestionRecord:
+            return QuestionRecord(
+                id=f"{exam_name}__Q01",
+                exam_name=exam_name,
+                q_num=1,
+                subject_category=cat,  # type: ignore[arg-type]
+                curriculum_subject=subj,
+                unit_name="단원",
+                answer="1",
+                official_explanation="해설",
+            )
+
+        db_records = [
+            _rec("2026년 10월 고3 경제", "사회", "경제"),
+            _rec("2026년 10월 고3 사회·문화", "사회", "사회·문화"),
+            _rec("2026년 9월 고3 생활과 윤리", "사회", "생활과 윤리"),
+            _rec("2025년 11월 고3 정치와 법", "사회", "정치와 법"),
+            _rec("2026년 6월 고3 물리학Ⅰ", "과학", "물리학Ⅰ"),
+        ]
+        db_names, db_ids = build_db_identity_sets(db_records)
+
+        def _item(title: str, norm: str, year: str, month: str, subj_name: str, cat: str = "사회") -> CrawledExamItem:
+            return CrawledExamItem(
+                item_id=f"id_{norm}_{title}",
+                source="ebsi",
+                year=year,
+                month=month,
+                grade="고3",
+                subject_category=cat,
+                subject_name=subj_name,
+                title=title,
+                normalized_exam_name=norm,
+                is_even_type=False,
+                problem_url="https://wdown.ebsi.co.kr/W61001/01exam/a.pdf",
+                problem_filename="a.pdf",
+                answer_url="https://wdown.ebsi.co.kr/W61001/01exam/b.pdf",
+                answer_filename="b.pdf",
+                answer_kind="explanation",
+            )
+
+        # 동일 회차(표기 차이 포함) → 다운로드 전 중복 판별 True
+        self.assertTrue(is_crawled_item_registered_in_db(
+            _item("고3 10월 학평(서울) 경제", "2026년 10월 고3 경제", "2026", "10월", "경제"),
+            db_names,
+            db_ids,
+        ))
+        self.assertTrue(is_crawled_item_registered_in_db(
+            _item("고3 9월 모평(평가원) 생활과윤리", "2026년 9월 고3 생활과윤리", "2026", "9월", "생활과윤리"),
+            db_names,
+            db_ids,
+        ))
+        self.assertTrue(is_crawled_item_registered_in_db(
+            _item("2026학년도 대학수학능력시험 정치와 법", "2025년 11월 고3 정치와 법", "2025", "11월", "정치와 법"),
+            db_names,
+            db_ids,
+        ))
+        self.assertTrue(is_crawled_item_registered_in_db(
+            _item("고3 6월 모평 물리학I", "2026년 6월 고3 물리학I", "2026", "6월", "물리학I", cat="과학"),
+            db_names,
+            db_ids,
+        ))
+
+        # 다른 연도 / 다른 과목 → False (오매칭 방지)
+        self.assertFalse(is_crawled_item_registered_in_db(
+            _item("고3 10월 학평(서울) 경제", "2025년 10월 고3 경제", "2025", "10월", "경제"),
+            db_names,
+            db_ids,
+        ))
+        self.assertFalse(is_crawled_item_registered_in_db(
+            _item("고3 10월 학평(서울) 한국지리", "2026년 10월 고3 한국지리", "2026", "10월", "한국지리"),
+            db_names,
+            db_ids,
+        ))
+
+    def test_run_one_stop_crawl_ingest_skips_registered_before_download(self) -> None:
+        db_rec = QuestionRecord(
+            id="2026년 10월 고3 경제__Q01",
+            exam_name="2026년 10월 고3 경제",
+            q_num=1,
+            subject_category="사회",
+            curriculum_subject="경제",
+            unit_name="단원",
+            answer="1",
+            official_explanation="해설",
+        )
+        item = CrawledExamItem(
+            item_id="ebsi_dup_01",
+            source="ebsi",
+            year="2026",
+            month="10월",
+            grade="고3",
+            subject_category="사회",
+            subject_name="경제",
+            title="고3 10월 학평(서울) 경제",
+            normalized_exam_name="2026년 10월 고3 경제",
+            is_even_type=False,
+            problem_url="https://wdown.ebsi.co.kr/W61001/01exam/econ_mun.pdf",
+            problem_filename="econ_mun.pdf",
+            answer_url="https://wdown.ebsi.co.kr/W61001/01exam/econ_hsj.pdf",
+            answer_filename="econ_hsj.pdf",
+            answer_kind="explanation",
+        )
+        ctx = MagicMock()
+        ctx.storage.load_db_readonly.return_value = [db_rec]
+        ctx.current_user.username = "admin"
+        ctx.creds.gemini_api_key = "fake-key"
+
+        fake_st = MagicMock()
+        fake_st.session_state = {}
+
+        with (
+            patch("src.ui.tab1_crawler_runner.st", fake_st),
+            patch("src.ui.tab1_crawler_runner.resolve_active_gemini_api_key", return_value=("fake-key", "server")),
+            patch("src.ui.tab1_crawler_runner._ensure_token_quota", return_value=True),
+            patch("src.ui.tab1_crawler_runner.can_admin_shared_db", return_value=True),
+            patch("src.ui.tab1_crawler_runner.download_crawled_item") as mock_download,
+        ):
+            summary = run_one_stop_crawl_ingest(ctx, [item], allow_admin_overwrite=False)
+
+        mock_download.assert_not_called()
+        self.assertEqual(len(summary), 1)
+        self.assertEqual(summary[0]["status"], "skipped")
+        self.assertIn("다운로드 전", summary[0]["message"])
 
 
 if __name__ == "__main__":
