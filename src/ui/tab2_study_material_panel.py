@@ -93,7 +93,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
         avail_schools = sorted({m.school_or_source for m in all_sm if m.school_or_source})
         with f2:
             sm_school_filter = st.selectbox(
-                "학교·출처 필터",
+                "학교 필터",
                 options=["전체", *avail_schools],
                 key="tab2_sm_school_filter",
             )
@@ -135,7 +135,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                 school_tag = f" · 🏫 {m.school_or_source}" if m.school_or_source else ""
                 scope_tag = f" · 📌 {m.exam_scope_tag}" if m.exam_scope_tag else ""
                 lbl = (
-                    f"[{m.subject_category} / {m.subject}] **{m.material_title}**"
+                    f"[{m.subject_category} · {m.grade or '고1'}] **{m.material_title}**"
                     f"{school_tag}{scope_tag} "
                     f"(개념단원 {len(m.units)}개 · 수록문항 {len(m.embedded_questions)}개)"
                 )

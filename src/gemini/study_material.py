@@ -61,17 +61,16 @@ def extract_study_material_header_metadata(
     first_page_png_bytes: bytes | None = None,
     filename: str = "",
 ) -> StudyMaterialHeaderMetadata:
-    """학습지·수업자료 1쪽 텍스트/이미지와 파일명으로부터 자료명·교과·학교·범위 메타데이터를 추출한다."""
+    """학습지·수업자료 1쪽 텍스트/이미지와 파일명으로부터 자료명·과목·학년·학교 메타데이터를 추출한다."""
     client = _build_client(api_key, timeout_seconds=45)
     eff_model = resolve_api_model_name(model_name)
 
     system_inst = (
-        "당신은 한국 중·고등학교 학교 학습지·수업 프린트·부교재 유인물의 1쪽을 보고 메타데이터를 정리하는 AI입니다.\n"
-        "- material_title: 학습지·프린트 제목 (파일명이 아닌 문서 본문 제목 우선, 없으면 파일명 정제)\n"
+        "당신은 한국 고등학교 학교 학습지·수업 프린트·부교재 유인물의 1쪽을 보고 메타데이터를 정리하는 AI입니다.\n"
+        "- material_title: 학습지·프린트 자료명 (파일명이 아닌 문서 본문 제목 우선, 없으면 파일명 정제)\n"
         "- subject_category: 반드시 '국어', '영어', '수학', '사회', '과학', '한국사' 중 하나\n"
-        "- subject_and_grade: 예: '고1 통합과학', '고2 문학', '고1 공통수학1', '고2 영어Ⅰ'\n"
-        "- school_or_source: 문서 상단·하단에 적힌 학교명, 선생님/학원명, 부교재 출처 (없으면 빈 문자열)\n"
-        "- exam_scope_tag: 학기·고사·단원/차시 표시 (예: '1학기 중간', 'Ⅲ. 산화와 환원 2차시', 없으면 빈 문자열)"
+        "- grade: 반드시 '고1', '고2', '고3' 중 하나 (1쪽에 학년 표기가 없으면 과목명으로 추정: 통합사회·통합과학·공통수학·공통국어·공통영어·한국사는 '고1', 일반/진로선택 과목은 '고2' 또는 '고3', 불명확하면 '고1')\n"
+        "- school_or_source: 문서 상단·하단에 적힌 학교명 (예: 세화고, 서울고, 없으면 빈 문자열)"
     )
     prompt = (
         f"- 원본 파일명: {filename or '(미상)'}\n"

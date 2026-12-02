@@ -48,24 +48,20 @@ _KOR_STOPWORDS: frozenset[str] = frozenset(
 
 
 class StudyMaterialHeaderMetadata(BaseModel):
-    """학습지·수업자료 1쪽에서 자동 인식한 자료명·과목·학교·시험범위 메타데이터."""
+    """학습지·수업자료 1쪽에서 자동 인식한 자료명·과목·학년·학교 메타데이터."""
 
-    material_title: str = Field(..., description="학습지·프린트 제목")
+    material_title: str = Field(..., description="학습지·프린트 제목 (자료명)")
     subject_category: SubjectCategory = Field(
         default="과학",
-        description="교과 대분류 (국어, 영어, 수학, 사회, 과학, 한국사 중 1개)",
+        description="과목 (국어, 영어, 수학, 사회, 과학, 한국사 중 1개)",
     )
-    subject_and_grade: str = Field(
-        default="고1 통합과학",
-        description="과목 및 학년 표기 (예: 고1 통합과학, 고2 문학, 고2 영어Ⅰ)",
+    grade: Literal["고1", "고2", "고3"] = Field(
+        default="고1",
+        description="학년 (고1, 고2, 고3 중 1개)",
     )
     school_or_source: str = Field(
         default="",
-        description="학교명·학원명·부교재 등 출처 (예: 세화고, 학원 프린트, EBS 부교재)",
-    )
-    exam_scope_tag: str = Field(
-        default="",
-        description="시험범위·단원 구분 태그 (예: 1학기 중간, 2단원 유인물)",
+        description="문서 상단·하단에 적힌 학교명 (예: 세화고, 서울고, 없으면 빈 문자열)",
     )
 
 

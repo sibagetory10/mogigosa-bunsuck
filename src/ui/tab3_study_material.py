@@ -31,7 +31,18 @@ from src.ui.context import AppContext
 from src.ui.navigation import navigate_to
 from src.ui_styles import render_chips
 
-_SUBJECT_OPTIONS: tuple[SubjectCategory, ...] = ("과학", "수학", "사회", "한국사", "국어", "영어")
+_SUBJECT_OPTIONS: tuple[SubjectCategory, ...] = ("국어", "영어", "수학", "사회", "과학", "한국사")
+_GRADE_OPTIONS: tuple[str, ...] = ("고1", "고2", "고3")
+
+
+def _normalize_grade(raw_grade: str) -> str:
+    s = re.sub(r"\s+", "", str(raw_grade or ""))
+    m = re.search(r"고([123])", s) or re.search(r"([123])학년", s) or re.fullmatch(r"([123])", s)
+    if m:
+        cand = f"고{m.group(1)}"
+        if cand in _GRADE_OPTIONS:
+            return cand
+    return "고1"
 
 
 def _build_study_material_id(title: str, subject_category: str, school_or_source: str) -> str:
@@ -111,16 +122,16 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
             st.session_state[f"{key_prefix}_sm_meta_status"] = ""
         elif sm_pdf_bytes is not None and sm_sig != st.session_state.get(f"{key_prefix}_last_sm_sig"):
             auto_title = re.sub(r"\.[A-Za-z0-9]+$", "", sm_filename).replace("_", " ").strip() or "학습지 자료"
-            auto_cat: SubjectCategory = "과학"
-            auto_subj_grade = ""
+            auto_cat: SubjectCategory = "국어"
+            auto_grade = "고1"
             auto_school = ""
-            auto_scope = ""
+            meta_parsed_ok = False
             if ctx.active_gemini_key and _ensure_token_quota(ctx, show_error=False):
                 try:
                     from src.gemini.study_material import extract_study_material_header_metadata
                     from src.pdf_parser import extract_first_page_for_metadata, render_pdf_page_png
 
-                    with st.spinner("🔍 학습지 1쪽(제목 · 교과 · 학교/출처 · 범위) 자동 인식 중..."):
+                    with st.spinner("🔍 학습지 1쪽(자료명 · 과목 · 학년 · 학교) 자동 인식 중..."):
                         p1_txt, p1_png = extract_first_page_for_metadata(sm_pdf_bytes, dpi=140)
                         if p1_png is None:
                             p1_png = render_pdf_page_png(sm_pdf_bytes, 1, dpi=140)
@@ -136,66 +147,62 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                             auto_title = meta.material_title.strip()
                         if meta.subject_category in _SUBJECT_OPTIONS:
                             auto_cat = meta.subject_category
-                        if meta.subject_and_grade:
-                            auto_subj_grade = meta.subject_and_grade.strip()
+                        auto_grade = _normalize_grade(getattr(meta, "grade", "고1"))
                         if meta.school_or_source:
                             auto_school = meta.school_or_source.strip()
-                        if meta.exam_scope_tag:
-                            auto_scope = meta.exam_scope_tag.strip()
+                        meta_parsed_ok = True
                 except Exception:
                     pass
             st.session_state[f"{key_prefix}_title"] = auto_title
             st.session_state[f"{key_prefix}_subj_cat"] = auto_cat
-            st.session_state[f"{key_prefix}_subj_grade"] = auto_subj_grade
+            st.session_state[f"{key_prefix}_grade"] = auto_grade
             st.session_state[f"{key_prefix}_school"] = auto_school
-            st.session_state[f"{key_prefix}_scope"] = auto_scope
             st.session_state[f"{key_prefix}_last_sm_sig"] = sm_sig
-            st.session_state[f"{key_prefix}_sm_meta_status"] = "parsed" if auto_subj_grade else "partial"
+            st.session_state[f"{key_prefix}_sm_meta_status"] = "parsed" if meta_parsed_ok else "partial"
 
         if sm_sig:
             meta_st = st.session_state.get(f"{key_prefix}_sm_meta_status", "")
             if meta_st == "parsed":
-                st.success(
-                    f"🎯 1쪽 자동 인식 완료: **{st.session_state.get(f'{key_prefix}_title', '')}** "
-                    f"({st.session_state.get(f'{key_prefix}_subj_cat', '')} · {st.session_state.get(f'{key_prefix}_subj_grade', '')})"
-                )
+                cur_t = st.session_state.get(f"{key_prefix}_title", "")
+                cur_c = st.session_state.get(f"{key_prefix}_subj_cat", "")
+                cur_g = st.session_state.get(f"{key_prefix}_grade", "")
+                cur_s = (st.session_state.get(f"{key_prefix}_school", "") or "").strip()
+                meta_parts = [p for p in (cur_c, cur_g, cur_s) if p]
+                meta_summary = " · ".join(meta_parts)
+                st.success(f"🎯 1쪽 자동 인식 완료: **{cur_t}** ({meta_summary})")
             elif meta_st == "partial":
-                st.info("📄 파일명/1쪽 정보를 반영했습니다. 아래 과목·학교 태그를 확인해 주세요.")
+                st.info("📄 파일명을 반영했습니다. 아래 자료명·과목·학년·학교를 확인해 주세요.")
 
-        m_c1, m_c2, m_c3 = st.columns([1.5, 0.9, 1.1])
-        with m_c1:
+        r1_c1, r1_c2 = st.columns(2)
+        with r1_c1:
             title_in = st.text_input(
-                "학습자료명 *",
-                placeholder="예: 3단원 산화·환원 탐구 학습지, 고2 현대시 프린트 #1",
+                "자료명 *",
+                placeholder="예: 다양한 정의관의 특징과 적용, 3단원 산화·환원 학습지",
                 key=f"{key_prefix}_title",
             )
-        with m_c2:
-            if f"{key_prefix}_subj_cat" not in st.session_state:
-                st.session_state[f"{key_prefix}_subj_cat"] = "과학"
+        with r1_c2:
+            if st.session_state.get(f"{key_prefix}_subj_cat") not in _SUBJECT_OPTIONS:
+                st.session_state[f"{key_prefix}_subj_cat"] = "국어"
             subj_cat_in: SubjectCategory = st.selectbox(
-                "교과 대분류 *",
+                "과목 *",
                 options=list(_SUBJECT_OPTIONS),
                 key=f"{key_prefix}_subj_cat",
             )
-        with m_c3:
-            subj_grade_in = st.text_input(
-                "과목 및 학년 *",
-                placeholder="예: 고1 통합과학, 고2 문학, 고2 영어Ⅰ",
-                key=f"{key_prefix}_subj_grade",
-            )
 
-        t_c1, t_c2 = st.columns(2)
-        with t_c1:
-            school_in = st.text_input(
-                "학교 · 학원 · 출처 태그 (선택)",
-                placeholder="예: 세화고, 내신 대비 유인물, EBS 부교재",
-                key=f"{key_prefix}_school",
+        r2_c1, r2_c2 = st.columns(2)
+        with r2_c1:
+            if st.session_state.get(f"{key_prefix}_grade") not in _GRADE_OPTIONS:
+                st.session_state[f"{key_prefix}_grade"] = "고1"
+            grade_in: str = st.selectbox(
+                "학년 *",
+                options=list(_GRADE_OPTIONS),
+                key=f"{key_prefix}_grade",
             )
-        with t_c2:
-            scope_in = st.text_input(
-                "시험범위 · 차시 태그 (선택)",
-                placeholder="예: 1학기 중간, 2차시 프린트",
-                key=f"{key_prefix}_scope",
+        with r2_c2:
+            school_in = st.text_input(
+                "학교 (선택)",
+                placeholder="예: 세화고",
+                key=f"{key_prefix}_school",
             )
 
         page_mode = st.radio(
@@ -250,9 +257,7 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
             elif not can_admin_shared_db(ctx.current_user) and len(sm_pdf_bytes) > MAX_SHARED_UPLOAD_PDF_BYTES:
                 st.error("🚫 공용 학습자료 PDF는 50MB 이하만 업로드할 수 있습니다.")
             elif not title_in.strip():
-                st.error("학습자료명을 입력해 주세요.")
-            elif not subj_grade_in.strip():
-                st.error("과목 및 학년을 입력해 주세요.")
+                st.error("자료명을 입력해 주세요.")
             elif not is_all_pages and not manual_ranges_str.strip():
                 st.error("추출할 페이지 범위를 입력해 주세요.")
             elif not ctx.active_gemini_key:
@@ -301,13 +306,14 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                         )
                         from src.gemini.study_material import extract_study_material_structured
 
+                        subj_grade_label = f"{grade_in} {subj_cat_in}"
                         with _usage_scope(ctx):
                             extracted = extract_study_material_structured(
                                 api_key=ctx.active_gemini_key,
                                 model_name=db_model,
                                 material_title=title_in.strip(),
                                 subject_category=subj_cat_in,
-                                subject_and_grade=subj_grade_in.strip(),
+                                subject_and_grade=subj_grade_label,
                                 sliced_pdf_bytes=sliced_bytes,
                                 mapped_text=mapped_text,
                                 original_pdf_bytes=sm_pdf_bytes,
@@ -332,20 +338,14 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                                         if saved_cname:
                                             eq.crop_filename = saved_cname
 
-                        grade_match = re.search(r"(고\s*[123])", subj_grade_in)
-                        grade_str = (
-                            grade_match.group(1).replace(" ", "")
-                            if grade_match
-                            else (extracted.grade or "고1")
-                        )
                         rec = StudyMaterialRecord(
                             id=cand_id,
                             material_title=title_in.strip(),
                             subject_category=subj_cat_in,
-                            subject=subj_grade_in.strip(),
-                            grade=grade_str,
+                            subject=subj_grade_label,
+                            grade=grade_in,
                             school_or_source=school_in.strip(),
-                            exam_scope_tag=scope_in.strip(),
+                            exam_scope_tag="",
                             source_kind=sm_source_kind,
                             page_count=len(p_stats.get("kept_pages") or []) or tot_pages,
                             page_ranges_spec=p_stats.get("ranges_display") or f"p.1~p.{tot_pages}",
@@ -380,21 +380,27 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
         st.info("아직 등록된 공용 학습자료 DB가 없습니다. 위에서 학습지 PDF 또는 촬영 이미지를 올려 첫 자료를 구축해 보세요.")
         return
 
-    f_c1, f_c2, f_c3 = st.columns([1.0, 1.1, 1.4])
+    f_c1, f_c2, f_c3, f_c4 = st.columns([0.9, 0.8, 1.0, 1.4])
     with f_c1:
         f_cat = st.selectbox(
-            "교과 필터",
+            "과목 필터",
             options=["전체", *_SUBJECT_OPTIONS],
             key=f"{key_prefix}_list_cat",
         )
-    avail_schools = sorted({m.school_or_source for m in saved_mats if m.school_or_source})
     with f_c2:
+        f_grade = st.selectbox(
+            "학년 필터",
+            options=["전체", *_GRADE_OPTIONS],
+            key=f"{key_prefix}_list_grade",
+        )
+    avail_schools = sorted({m.school_or_source for m in saved_mats if m.school_or_source})
+    with f_c3:
         f_school = st.selectbox(
-            "학교·출처 필터",
+            "학교 필터",
             options=["전체", *avail_schools],
             key=f"{key_prefix}_list_school",
         )
-    with f_c3:
+    with f_c4:
         f_kw = st.text_input(
             "자료명·단원·작품 키워드 검색",
             placeholder="예: 산화, 윤동주, 세화고...",
@@ -406,6 +412,8 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
     for m in saved_mats:
         if f_cat != "전체" and m.subject_category != f_cat:
             continue
+        if f_grade != "전체" and (m.grade or "고1") != f_grade:
+            continue
         if f_school != "전체" and m.school_or_source != f_school:
             continue
         if kw_low:
@@ -413,6 +421,7 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                 [
                     m.material_title,
                     m.subject,
+                    m.grade,
                     m.school_or_source,
                     m.exam_scope_tag,
                     m.summary,
@@ -432,7 +441,13 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
         with st.container(border=True):
             c1, c2, c3, c4 = st.columns([2.6, 1.1, 1.0, 0.7])
             with c1:
-                tags = [f"`{mat.subject_category}`", f"`{mat.subject}`"]
+                mat_grade = mat.grade or "고1"
+                tags = [f"`{mat.subject_category}`", f"`{mat_grade}`"]
+                if mat.subject and mat.subject.strip() not in (
+                    f"{mat_grade} {mat.subject_category}",
+                    mat.subject_category,
+                ):
+                    tags.append(f"`{mat.subject.strip()}`")
                 if mat.school_or_source:
                     tags.append(f"🏫 {mat.school_or_source}")
                 if mat.exam_scope_tag:
