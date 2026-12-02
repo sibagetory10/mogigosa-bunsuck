@@ -61,7 +61,7 @@ def render_tab1(ctx: AppContext) -> None:
         render_tab1_db_explorer(ctx, db_records=db_records)
         return
 
-    collect_opts = ["파일 업로드", "EBSi 링크"]
+    collect_opts = ["파일 업로드", "웹 크롤링"]
     if st.session_state.get("tab1_collect_mode") not in collect_opts:
         st.session_state["tab1_collect_mode"] = collect_opts[0]
     collect_mode = (
@@ -76,25 +76,10 @@ def render_tab1(ctx: AppContext) -> None:
     )
 
     if collect_mode == collect_opts[1]:
-        with st.container(border=True):
-            ebsi_url = st.text_input(
-                "EBSi 문제지 URL",
-                placeholder="https://www.ebsi.co.kr/...",
-            )
-            if st.button("공개 PDF 추출", width="content"):
-                with st.spinner("EBSi PDF 확인 중..."):
-                    from src.ebsi_fetcher import attempt_ebsi_pdf_fetch
+        from src.ui.tab1_crawler import render_tab1_crawler
 
-                    ebsi_res = attempt_ebsi_pdf_fetch(ebsi_url)
-                if ebsi_res.success and ebsi_res.problem_pdf_bytes:
-                    st.session_state["ebsi_problem_bytes"] = ebsi_res.problem_pdf_bytes
-                    st.session_state["ebsi_problem_name"] = ebsi_res.problem_filename
-                    if ebsi_res.answer_pdf_bytes:
-                        st.session_state["ebsi_answer_bytes"] = ebsi_res.answer_pdf_bytes
-                        st.session_state["ebsi_answer_name"] = ebsi_res.answer_filename
-                    st.success(ebsi_res.message)
-                else:
-                    st.warning(ebsi_res.message)
+        render_tab1_crawler(ctx, db_records=db_records)
+        return
 
     with st.container(border=True):
         up_mode_opts = ["파일 선택", "폴더 업로드"]

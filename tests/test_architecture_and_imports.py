@@ -18,6 +18,7 @@ class ArchitectureAndImportsTests(unittest.TestCase):
     def test_all_package_facades_resolve_cleanly(self) -> None:
         package_names = (
             "src.auth",
+            "src.crawler",
             "src.curriculum_2022",
             "src.diagram_renderer",
             "src.english_v3",
@@ -45,6 +46,9 @@ class ArchitectureAndImportsTests(unittest.TestCase):
             "assert 'streamlit' not in sys.modules, 'src.config eagerly imported streamlit'\n"
             "import src.english_v3\n"
             "assert 'google.genai' not in sys.modules, 'src.english_v3 eagerly imported google.genai'\n"
+            "import src.crawler\n"
+            "assert 'streamlit' not in sys.modules, 'src.crawler eagerly imported streamlit'\n"
+            "assert 'google.genai' not in sys.modules, 'src.crawler eagerly imported google.genai'\n"
             "print('COLD_OK')\n"
         )
         proc = subprocess.run(

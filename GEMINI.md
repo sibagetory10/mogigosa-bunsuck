@@ -66,7 +66,7 @@
 - **`src/ui/auth_sidebar.py`, `guest_landing.py`, `home_dashboard.py`, `payment_modal.py`**: OAuth·세션 복원(`resolve_auth_session`), 재사용 인증 폼(`render_auth_card_body`), 중앙 로그인·3종 요금제 랜딩(`ADMIN` 미노출), 사이드바 컴팩트 계정·크레딧 패널(`render_sidebar_account_panel`), 액션형 홈 대시보드(크레딧·이어풀기·빠른 시작·최근 시험지·DB KPI), `@st.dialog` 결제 신청 모달.
 - **`src/ui/exam_studio.py`, `tab2_quiz.py`, `tab2_quiz_actions.py` [실전 풀이 · PDF 출력]**: 상단 통합 액션 바(순서 섞기·번호순 정렬·초기화·즉시 PDF 다운로드) + `st.segmented_control` 뷰 전환(`웹 실전 풀이` / `PDF 상세 설정`), `st.pills` 문항 필터(`전체`/`미응답`/`오답`/`정답`), 국어 공통 지문 보호, 문항 제외 버튼, 자동 채점·AI 해설·1:1 채팅·개별 재변환(`tab2_quiz_actions.py`).
 - **`src/ui/tab2_transform.py`(`tab2_study_material_panel.py`, `tab2_concept_extract.py`), `tab2_english.py`(`tab2_english_runner.py`), `tab2_english_analysis.py`, `tab2_korean.py`(`tab2_korean_runner.py`), `tab2_korean_analysis.py`**: 과목별 직행 출제 워크스페이스(`render_concept_workspace_page`, `render_english_workspace_page`, `render_korean_workspace_page`), 출제 완료 시 자동 저장 후 `solve` 스튜디오로 즉시 이동.
-- **`src/ui/tab1_upload.py`~`tab1_db_explorer.py`(`tab1_db_cards.py`), `tab3_concept.py`, `tab3_study_material.py`, `tab4_dictionary.py`~`tab4_vocab_quiz.py`, `my_exams_tab.py`, `admin_tab.py`~`admin_pools.py`**: 기출 DB 탐색/수집, 개념서·학습자료 DB(`이 자료로 출제하기` 과목별 자동 이동), 영단어 사전/퀴즈, 보관함(`다시 풀기 · 출력` 즉시 이동), 관리자 콘솔.
+- **`src/ui/tab1_upload.py`~`tab1_db_explorer.py`(`tab1_db_cards.py`, `tab1_crawler.py`, `tab1_crawler_runner.py`), `tab3_concept.py`, `tab3_study_material.py`, `tab4_dictionary.py`~`tab4_vocab_quiz.py`, `my_exams_tab.py`, `admin_tab.py`~`admin_pools.py`**: 기출 DB 탐색/수집(웹 크롤링 원스톱 수집 포함), 개념서·학습자료 DB(`이 자료로 출제하기` 과목별 자동 이동), 영단어 사전/퀴즈, 보관함(`다시 풀기 · 출력` 즉시 이동), 관리자 콘솔.
 
 ### 4.2 Gemini AI 도메인 서비스 (`src/gemini/` & 파사드)
 - **`src/gemini/usage.py` & `src/gemini/core.py`**: 경량 토큰 추적(`bind_usage_tracker`, `submit_with_usage_context`, `ForbiddenTermRemainingError`)과 GenAI 클라이언트·재시도·폴백·비전 최적화·구조화 파싱 분리.
@@ -88,7 +88,8 @@
 - **`src/pdf_parser/` (`common.py`, `metadata_and_pairing.py`, `concept_slicer.py`, `study_material_parser.py`, `exam_cropper.py`, `english_pdf_layout.py`, `english_problem_extractor.py`, `english_translation_extractor.py`, `english_sentence_aligner.py`, `english_source_extractor.py`, `__init__.py`)**: PyMuPDF 기반 문항 영역 크롭, 2단 레이아웃 파싱, 개념서 슬라이싱, 다중 이미지 PDF 병합·전 페이지 학습지 파싱, 해설지 매칭, 영어 `[해석]` DP 정렬.
 - **`src/pdf/` (`styles.py`, `common.py`, `poetry_renderer.py`, `korean_analysis_pdf.py`, `english_analysis_pdf.py`, `exam_pdf_blocks.py`, `exam_pdf.py`, `vocab_pdf.py`, `__init__.py`)**: 맞춤형 2단 시험지, 국어·영어 지문 분석지, 영단어장 PDF 렌더링.
 - **`src/diagram_renderer/` (`primitives.py`, `academic_charts.py`, `literature_charts.py`, `card_layouts.py`, `__init__.py`)**: Pillow 기반 국어·영어 지문 시각 구조도 PNG 렌더링.
-- **`src/text_formatter/` (`general.py`, `english.py`, `korean.py`, `__init__.py`), `src/ui_styles.py`, `src/exporters.py`, `src/ebsi_fetcher.py`**: 화학/수식 첨자 및 영어/국어 블록 포매팅, 반응형 CSS, JSONL/HTML/MD 내보내기, EBSi 연동.
+- **`src/crawler/` (`__init__.py` PEP 562 지연 export, `models.py`, `http_utils.py`, `ebsi.py`, `kice.py`, `generic_url.py`)**: SSRF 방어 · 홀/짝 합본 슬라이싱 · 내용 기반 PDF 분류 및 EBSi·평가원(KICE, 탐구 ZIP 자동 분해 포함)·임의 웹페이지 URL 공개 모의고사 크롤러.
+- **`src/text_formatter/` (`general.py`, `english.py`, `korean.py`, `__init__.py`), `src/ui_styles.py`, `src/exporters.py`, `src/ebsi_fetcher.py`**: 화학/수식 첨자 및 영어/국어 블록 포매팅, 반응형 CSS, JSONL/HTML/MD 내보내기, EBSi 단건 URL 호환 모듈.
 
 ---
 
