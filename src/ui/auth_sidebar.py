@@ -362,7 +362,7 @@ def render_auth_card_body(
 
 
 def render_sidebar_account_panel(ctx: AppContext) -> None:
-    """로그인 사용자용 사이드바 하단 컴팩트 멤버십·크레딧·계정 관리 패널을 렌더링한다."""
+    """로그인 사용자용 사이드바 상단 컴팩트 멤버십·크레딧·계정 관리 패널을 렌더링한다."""
     current_user = ctx.current_user
     if current_user is None:
         return
@@ -371,7 +371,6 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
     is_admin = ctx.is_admin
 
     with st.sidebar:
-        st.markdown("---")
         _flash = st.session_state.pop("auth_flash_msg", None)
         if isinstance(_flash, (list, tuple)) and len(_flash) == 2:
             _f_level, _f_text = _flash

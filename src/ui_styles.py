@@ -54,13 +54,38 @@ def inject_responsive_css() -> None:
             box-shadow: 0 2px 10px rgba(25, 31, 40, 0.03);
         }
 
-        /* 사이드바 st.navigation 스타일 정돈 */
+        /* 사이드바 st.navigation 스타일 정돈 및 상·하단 영역 재배치 (브랜드·계정 패널 상단 → 메뉴 하단) */
         [data-testid="stSidebar"] {
             background-color: var(--tds-surface);
             border-right: 1px solid var(--tds-border);
         }
+        [data-testid="stSidebarContent"] {
+            display: flex !important;
+            flex-direction: column !important;
+        }
+        [data-testid="stSidebarHeader"] {
+            order: 1 !important;
+            margin-bottom: 0.25rem !important;
+            flex-shrink: 0 !important;
+        }
+        [data-testid="stSidebarUserContent"] {
+            order: 2 !important;
+            padding-top: 0 !important;
+            padding-bottom: 0.85rem !important;
+            flex-shrink: 0 !important;
+        }
+        [data-testid="stSidebarContent"]:has([data-testid="stSidebarNav"]) [data-testid="stSidebarUserContent"] {
+            margin-bottom: 0.65rem !important;
+            border-bottom: 1px solid var(--tds-border) !important;
+        }
         [data-testid="stSidebarNav"] {
-            padding-top: 0.4rem;
+            order: 3 !important;
+            padding-top: 0.15rem !important;
+            padding-bottom: 1.5rem !important;
+            flex-shrink: 0 !important;
+        }
+        [data-testid="stSidebarNavSeparator"] {
+            display: none !important;
         }
         [data-testid="stSidebarNav"] a {
             border-radius: 10px !important;
