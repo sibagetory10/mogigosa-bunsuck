@@ -26,6 +26,7 @@ class ArchitectureAndImportsTests(unittest.TestCase):
             "src.gemini.english",
             "src.gemini.english_validators",
             "src.gemini.korean",
+            "src.ingest_queue",
             "src.models",
             "src.pdf",
             "src.pdf_parser",
@@ -49,6 +50,9 @@ class ArchitectureAndImportsTests(unittest.TestCase):
             "import src.crawler\n"
             "assert 'streamlit' not in sys.modules, 'src.crawler eagerly imported streamlit'\n"
             "assert 'google.genai' not in sys.modules, 'src.crawler eagerly imported google.genai'\n"
+            "import src.ingest_queue\n"
+            "assert 'streamlit' not in sys.modules, 'src.ingest_queue eagerly imported streamlit'\n"
+            "assert 'google.genai' not in sys.modules, 'src.ingest_queue eagerly imported google.genai'\n"
             "print('COLD_OK')\n"
         )
         proc = subprocess.run(

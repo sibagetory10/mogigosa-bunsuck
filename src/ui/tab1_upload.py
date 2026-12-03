@@ -61,6 +61,14 @@ def render_tab1(ctx: AppContext) -> None:
         render_tab1_db_explorer(ctx, db_records=db_records)
         return
 
+    flash_msg = st.session_state.pop("tab1_ingest_flash", None)
+    if flash_msg:
+        st.success(flash_msg)
+
+    from src.ui.tab1_ingest_monitor import render_ingest_queue_monitor
+
+    render_ingest_queue_monitor(ctx)
+
     collect_opts = ["파일 업로드", "웹 크롤링"]
     if st.session_state.get("tab1_collect_mode") not in collect_opts:
         st.session_state["tab1_collect_mode"] = collect_opts[0]
@@ -335,27 +343,28 @@ def render_tab1(ctx: AppContext) -> None:
                     placeholder="예: 2026년 9월 고1 통합사회",
                 )
 
+            from src.ingest_queue import inspect_exam_completeness, lookup_exam_completeness
+
             db_snapshot = db_records
-            existing_exam_names = {
-                re.sub(r"\s+", " ", r.exam_name.strip())
-                for r in db_snapshot
-                if r.exam_name
-            }
-            existing_exam_ids = {
-                _normalize_exam_identity(r.exam_name)
-                for r in db_snapshot
-                if r.exam_name
-            }
+            comp_by_name, comp_by_id = inspect_exam_completeness(db_snapshot)
             norm_input_exam = normalize_exam_title_year(exam_name_input.strip(), filename=active_prob_name)
-            norm_input_id = _normalize_exam_identity(norm_input_exam)
-            is_duplicate_exam = bool(
-                norm_input_exam
-                and (norm_input_exam in existing_exam_names or (norm_input_id and norm_input_id in existing_exam_ids))
+            matched_comp = (
+                lookup_exam_completeness(norm_input_exam, comp_by_name, comp_by_id)
+                if norm_input_exam
+                else None
             )
+            is_partial_exam = bool(matched_comp is not None and matched_comp.is_partial)
+            is_duplicate_exam = bool(matched_comp is not None and not matched_comp.is_partial)
             if is_duplicate_exam:
                 st.error(
-                    f"🚫 **'{norm_input_exam}'** 모의고사는 이미 DB에 등록되어 있습니다. "
+                    f"🚫 **'{norm_input_exam}'** 모의고사는 이미 DB에 완전 등록되어 있습니다. "
                     "중복 수집 방지를 위해 크롭 버튼이 비활성화되었습니다."
+                )
+            elif is_partial_exam and matched_comp is not None:
+                st.warning(
+                    f"⚠️ **'{matched_comp.exam_name}'** 회차는 현재 일부분만 태깅되어 있습니다 "
+                    f"({matched_comp.saved_count}/{matched_comp.expected_count}문항 · 누락 {len(matched_comp.missing_q_nums)}문항). "
+                    "1단계 크롭 후 2단계에서 전체 문항을 새로 태깅해 교체합니다."
                 )
 
             is_missing_answer_single = not bool(active_ans_bytes)
@@ -497,7 +506,6 @@ def render_tab1(ctx: AppContext) -> None:
                     "상단에서 해설지 PDF를 업로드한 뒤 1단계 크롭부터 다시 진행해 주세요."
                 )
                 return
-            # 탭 1 업로드·태깅 전체는 CUSTOM 포함 모든 등급 서버 공용 API 키 사용
             verified_key, verified_key_label = resolve_active_gemini_api_key(
                 ctx.current_user, ctx.creds.gemini_api_key, force_server_key=True
             )
@@ -509,17 +517,19 @@ def render_tab1(ctx: AppContext) -> None:
                 return
             if not _ensure_token_quota(ctx):
                 return
+            from src.ingest_queue import (
+                get_ingest_queue_manager,
+                inspect_exam_completeness,
+                lookup_exam_completeness,
+            )
+
             if not can_admin_shared_db(ctx.current_user):
                 if not is_retry:
-                    norm_new_id = _normalize_exam_identity(meta["exam_name"])
-                    dup_exists = any(
-                        r.exam_name == meta["exam_name"]
-                        or (norm_new_id and _normalize_exam_identity(r.exam_name) == norm_new_id)
-                        for r in ctx.storage.load_db_readonly()
-                    )
-                    if dup_exists:
+                    c_by_name, c_by_id = inspect_exam_completeness(ctx.storage.load_db_readonly())
+                    comp_now = lookup_exam_completeness(meta["exam_name"], c_by_name, c_by_id)
+                    if comp_now is not None and not comp_now.is_partial:
                         st.error(
-                            f"🚫 이미 공용 기출 DB에 등록된 회차입니다 (`{meta['exam_name']}`). "
+                            f"🚫 이미 공용 기출 DB에 완전 등록된 회차입니다 (`{comp_now.exam_name}`). "
                             "기존 회차 덮어쓰기 및 재태깅은 최고 관리자(ADMIN) 전용입니다."
                         )
                         return
@@ -531,63 +541,23 @@ def render_tab1(ctx: AppContext) -> None:
                 st.warning("태깅할 문항을 최소 1개 이상 선택해 주세요.")
                 return
 
-            tagging_model_label = MODEL_LABELS.get(EXAM_TAGGING_MODEL, EXAM_TAGGING_MODEL)
-            sync_notice = st.info(
-                "💾 전체 PDF를 한 번에 태깅한 뒤 서버 영구 디스크(`./exam_db`)에 일괄 저장합니다."
-            )
-            status_placeholder = st.empty()
-            log_placeholder = st.empty()
-            live_logs: list[str] = []
-
-            def _push_status(msg: str) -> None:
-                status_placeholder.info(msg)
-
-            def _append_log(line: str) -> None:
-                live_logs.append(line)
-                log_placeholder.code("\n".join(live_logs[-15:]), language="text")
-
-            mode_label = "누락/실패 문항 재분석" if is_retry else "전체 PDF 일괄 태깅"
-            _push_status(f"🔑 API 키 검증 완료 ({verified_key_label}) · {mode_label} 준비 중 (모델: {tagging_model_label})...")
-            prog_bar = st.progress(0.05)
-
-            from src.ui.tab1_tagging import _tag_and_save_single_exam
-
-            res = _tag_and_save_single_exam(
-                storage=ctx.storage,
-                api_key=verified_key,
+            mgr = get_ingest_queue_manager(ctx.storage, api_key=verified_key)
+            mgr.enqueue_single_pdf_stage2_job(
+                owner_username=ctx.current_user.username,
+                owner_is_admin=can_admin_shared_db(ctx.current_user),
                 meta=meta,
                 parsed_crops=parsed_crops,
                 target_q_nums=target_q_nums,
                 is_retry=is_retry,
-                push_status=_push_status,
-                append_log=_append_log,
-                on_progress=prog_bar.progress,
-                on_warning=st.warning,
+                use_vision_fallback=True,
+                allow_admin_overwrite=can_admin_shared_db(ctx.current_user),
             )
-            newly_saved = res["newly_saved"]
-            failed_q_nums = res["failed_q_nums"]
-            errors = res["errors"]
-            sync_err = res["sync_err"]
-
-            sync_notice.empty()
-            status_placeholder.empty()
-
-            if not is_retry and newly_saved:
-                record_exam_upload_for_user(ctx.storage, ctx.current_user.username)
-                if not can_admin_shared_db(ctx.current_user):
-                    consume_daily_shared_upload_quota(ctx.storage, ctx.current_user.username, 1)
-
-            prev_saved = (
-                st.session_state.get("stage2_saved_q_nums", [])
-                if is_retry and st.session_state.get("stage2_exam_name") == meta["exam_name"]
-                else []
+            mode_lbl = "실패 문항 재분석" if is_retry else "2단계 AI 태깅"
+            st.session_state["tab1_ingest_flash"] = (
+                f"🚀 `{meta['exam_name']}` {mode_lbl}이 백그라운드 대기열에 등록되었습니다. "
+                "창을 닫거나 새로고침해도 서버에서 끝까지 처리됩니다."
             )
-            merged_saved = sorted(set(prev_saved) | {r.q_num for r in newly_saved})
-            st.session_state["stage2_exam_name"] = meta["exam_name"]
-            st.session_state["stage2_saved_q_nums"] = merged_saved
-            st.session_state["stage2_failed_q_nums"] = sorted(set(failed_q_nums))
-            st.session_state["stage2_failed_errors"] = errors
-            st.session_state["stage2_sync_err"] = sync_err or ""
+            st.rerun()
 
         if st.button("🧠 2단계: Gemini 원리·용어 분리 태깅 및 영구 저장", type="primary"):
             _run_stage2_extraction(selected_q_nums, is_retry=False)

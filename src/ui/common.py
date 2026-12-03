@@ -123,6 +123,14 @@ def _get_cached_storage(local_root: str) -> StorageManager:
 get_cached_storage = _get_cached_storage
 
 
+def _safe_session_username() -> str:
+    """Headless 백그라운드 스레드에서도 예외 없이 세션 로그인 사용자명을 조회한다."""
+    try:
+        return str(st.session_state.get("logged_in_username", "") or "")
+    except Exception:
+        return ""
+
+
 @contextlib.contextmanager
 def _usage_scope(
     ctx: AppContext | None = None,
@@ -138,7 +146,7 @@ def _usage_scope(
 
     st_mgr = storage_obj or (ctx.storage if ctx is not None else _get_cached_storage(local_root="./exam_db"))
     uname = (
-        username if username is not None else st.session_state.get("logged_in_username", "")
+        username if username is not None else _safe_session_username()
     ) or ""
     if not st_mgr or not uname:
         yield
@@ -201,7 +209,7 @@ def _ensure_token_quota(
     """API 호출 직전 계정 유효성을 확인한다 (0C 무료 기능/호환 래퍼)."""
     st_mgr = storage_obj or (ctx.storage if ctx is not None else _get_cached_storage(local_root="./exam_db"))
     uname = (
-        username if username is not None else st.session_state.get("logged_in_username", "")
+        username if username is not None else _safe_session_username()
     ) or ""
     if not st_mgr or not uname:
         return True
@@ -244,7 +252,7 @@ def ensure_credit_quota(
     """유료 기능 실행 전 가용 크레딧 충족 여부를 사전 검사한다."""
     st_mgr = storage_obj or (ctx.storage if ctx is not None else _get_cached_storage(local_root="./exam_db"))
     uname = (
-        username if username is not None else st.session_state.get("logged_in_username", "")
+        username if username is not None else _safe_session_username()
     ) or ""
     if not st_mgr or not uname:
         return True

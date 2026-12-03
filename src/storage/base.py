@@ -116,6 +116,10 @@ class StorageBase:
         self.english_dict_cache_path = self.local_root / "english_dict_cache.json"
         self.english_dict_seed_path = Path(__file__).resolve().parents[2] / "data" / "csat_vocab_seed.json"
         self.user_vocab_root = self.local_root / "user_vocab"
+        self.ingest_jobs_path = self.local_root / "ingest_jobs.json"
+        self.ingest_worker_state_path = self.local_root / "ingest_worker_state.json"
+        self.update_pending_path = self.local_root / ".update_pending"
+        self.ingest_spool_dir = self.local_root / "ingest_spool"
 
         self.concept_root = Path(concept_root)
         self.concept_books_path = self.concept_root / "concept_books.json"
@@ -133,6 +137,7 @@ class StorageBase:
         self.saved_exams_root.mkdir(parents=True, exist_ok=True)
         self.saved_exams_pdfs_root.mkdir(parents=True, exist_ok=True)
         self.user_vocab_root.mkdir(parents=True, exist_ok=True)
+        self.ingest_spool_dir.mkdir(parents=True, exist_ok=True)
         self.concept_root.mkdir(parents=True, exist_ok=True)
         self.study_materials_dir.mkdir(parents=True, exist_ok=True)
         self.study_materials_items_dir.mkdir(parents=True, exist_ok=True)

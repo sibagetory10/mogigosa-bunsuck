@@ -121,6 +121,10 @@ def _crop_single_exam_pdf(
     subject_hint: str = "",
     status_cb: Callable[[str], None] | None = None,
     progress_cb: Callable[[float], None] | None = None,
+    *,
+    storage_obj: StorageManager | None = None,
+    username: str | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> tuple[list[CroppedQuestion], int, bool]:
     """단일 문제지 PDF를 2단 편집 기준으로 크롭하고, 스캔·누락 의심 페이지는 순차 Vision 보완한다."""
     is_korean_hint = "국어" in (subject_hint or "")
@@ -131,7 +135,7 @@ def _crop_single_exam_pdf(
     )
     total_p = get_pdf_page_count(prob_bytes)
 
-    if use_vision_fallback and api_key and _ensure_token_quota(show_error=False):
+    if use_vision_fallback and api_key and _ensure_token_quota(storage_obj=storage_obj, username=username, show_error=False):
         page_text_lens = get_page_text_lengths(prob_bytes)
         target_vision_pages, missing_q_nums = _compute_vision_recovery_pages(
             crops,
@@ -157,8 +161,10 @@ def _crop_single_exam_pdf(
                         f"{model_disp} Vision으로 1페이지씩 순차 탐지합니다..."
                     )
             existing_by_q: dict[int, CroppedQuestion] = {c.q_num: c for c in crops}
-            with _usage_scope():
+            with _usage_scope(storage_obj=storage_obj, username=username):
                 for step_i, p_num in enumerate(target_vision_pages, start=1):
+                    if cancel_check and cancel_check():
+                        break
                     page_png = render_pdf_page_png(prob_bytes, p_num, dpi=180)
                     boxes = detect_scanned_question_boxes(api_key, EXAM_TAGGING_MODEL, page_png)
                     boxes.sort(key=lambda b: (0 if b.xmin < 500 else 1, b.ymin, b.xmin))
@@ -200,9 +206,13 @@ def _tag_and_save_single_exam(
     append_log: Callable[[str], None] | None = None,
     on_progress: Callable[[float], None] | None = None,
     on_warning: Callable[[str], None] | None = None,
+    *,
+    username: str | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    replace_exam_records: bool = False,
 ) -> dict[str, Any]:
     """단일 시험지 PDF와 해설지를 일괄 태깅·크롭 저장·DB 반영·Drive 동기화한다."""
-    with _usage_scope(storage_obj=storage):
+    with _usage_scope(storage_obj=storage, username=username):
         return _tag_and_save_single_exam_inner(
             storage=storage,
             api_key=api_key,
@@ -214,6 +224,8 @@ def _tag_and_save_single_exam(
             append_log=append_log,
             on_progress=on_progress,
             on_warning=on_warning,
+            cancel_check=cancel_check,
+            replace_exam_records=replace_exam_records,
         )
 
 
@@ -228,6 +240,8 @@ def _tag_and_save_single_exam_inner(
     append_log: Callable[[str], None] | None = None,
     on_progress: Callable[[float], None] | None = None,
     on_warning: Callable[[str], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    replace_exam_records: bool = False,
 ) -> dict[str, Any]:
     safe_exam = sanitize_id_part(meta["exam_name"])
     tagging_model = EXAM_TAGGING_MODEL
@@ -315,8 +329,7 @@ def _tag_and_save_single_exam_inner(
         [c for c in parsed_crops if c.q_num in target_set],
         key=lambda c: c.q_num,
     )
-    existing_records = storage.load_db()
-    rec_map = {r.id: r for r in existing_records}
+    existing_records = storage.load_db_readonly()
 
     _prog(0.05)
     newly_saved: list[QuestionRecord] = []
@@ -606,6 +619,18 @@ def _tag_and_save_single_exam_inner(
 
     _prog(0.85)
 
+    if cancel_check and cancel_check():
+        total_batch_s = time.perf_counter() - batch_t0
+        _log("⏹️ 취소 요청 감지 → 크롭 및 DB 반영 없이 안전 중단했습니다.")
+        return {
+            "newly_saved": [],
+            "failed_q_nums": sorted(set(failed_q_nums)),
+            "errors": errors,
+            "sync_err": "",
+            "elapsed_s": total_batch_s,
+            "cancelled": True,
+        }
+
     _status("💾 전체 문항 크롭 이미지 및 DB 한 번에 저장 중...")
     now_iso = datetime.now().isoformat(timespec="seconds")
     existing_by_qnum = {
@@ -779,21 +804,45 @@ def _tag_and_save_single_exam_inner(
                 answer_pdf=eff_answer_pdf,
                 created_at=now_iso,
             )
-        rec_map[q_id] = record
         newly_saved.append(record)
 
     newly_saved.sort(key=lambda r: r.q_num)
-    sorted_all_records = sorted(rec_map.values(), key=lambda r: (r.exam_name, r.q_num))
     pending_crop_files.sort()
 
+    if cancel_check and cancel_check():
+        total_batch_s = time.perf_counter() - batch_t0
+        _log("⏹️ 취소 요청 감지 → DB 반영 없이 안전 중단했습니다.")
+        return {
+            "newly_saved": [],
+            "failed_q_nums": sorted(set(failed_q_nums)),
+            "errors": errors,
+            "sync_err": "",
+            "elapsed_s": total_batch_s,
+            "cancelled": True,
+        }
+
     _status("💾 전체 문항 및 과목·회차별 정리 파일 로컬 영구 저장 중...")
-    sync_err = storage.save_db(
-        sorted_all_records,
-        target_exams={meta["exam_name"]},
-        sync_local_organized=True,
-    )
+    sync_err: str | None = None
     if newly_saved:
-        _build_cached_exam_exports.clear()
+        with storage._lock:
+            latest_records = storage.load_db()
+            if replace_exam_records:
+                # 부분 누락 재태깅·관리자 덮어쓰기: 동일 회차의 기존 잔존 문항 제거 후 새 전체 레코드로 원자적 교체
+                replace_targets = {meta["exam_name"], *(meta.get("replace_exam_names") or ())}
+                latest_records = [r for r in latest_records if r.exam_name not in replace_targets]
+            latest_map = {r.id: r for r in latest_records}
+            for rec in newly_saved:
+                latest_map[rec.id] = rec
+            sorted_all_records = sorted(latest_map.values(), key=lambda r: (r.exam_name, r.q_num))
+            sync_err = storage.save_db(
+                sorted_all_records,
+                target_exams={meta["exam_name"]},
+                sync_local_organized=True,
+            )
+        try:
+            _build_cached_exam_exports.clear()
+        except Exception:
+            pass
     _prog(1.0)
     total_batch_s = time.perf_counter() - batch_t0
     _log(f"🏁 전체 PDF 태깅 및 로컬 DB 일괄 저장 완료 ({len(newly_saved)}문항 · 총 {total_batch_s:.1f}초)")
@@ -803,5 +852,6 @@ def _tag_and_save_single_exam_inner(
         "errors": errors,
         "sync_err": sync_err or "",
         "elapsed_s": total_batch_s,
+        "cancelled": False,
     }
 

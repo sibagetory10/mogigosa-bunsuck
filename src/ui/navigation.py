@@ -127,9 +127,17 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
         icon=NAV_ICONS["vocab"],
         url_path="vocab",
     )
+    from src.ingest_queue import get_active_ingest_count
+
+    active_ingest_cnt = (
+        get_active_ingest_count(ctx.storage, ctx.current_user.username, is_admin=ctx.is_admin)
+        if ctx.current_user is not None
+        else 0
+    )
+    exam_db_title = f"기출 DB (진행 {active_ingest_cnt})" if active_ingest_cnt > 0 else "기출 DB"
     p_exam_db = st.Page(
         _page_exam_db,
-        title="기출 DB",
+        title=exam_db_title,
         icon=NAV_ICONS["exam_db"],
         url_path="exam-db",
     )

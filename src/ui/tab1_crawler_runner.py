@@ -18,6 +18,11 @@ from src.auth import (
     resolve_active_gemini_api_key,
 )
 from src.crawler import CrawledExamItem, DownloadedExamPair, download_crawled_item
+from src.ingest_queue import (
+    ExamCompletenessInfo,
+    inspect_exam_completeness,
+    lookup_exam_completeness,
+)
 from src.models import QuestionRecord, infer_subject_category, normalize_exam_title_year
 from src.pdf_parser import extract_exam_metadata_fast
 from src.ui.common import _ensure_token_quota
@@ -25,6 +30,46 @@ from src.ui.context import AppContext
 from src.ui.tab1_db_cards import _normalize_exam_identity
 from src.ui.tab1_pairing import _detect_single_exam_cover
 from src.ui.tab1_tagging import _crop_single_exam_pdf, _tag_and_save_single_exam
+
+
+def _crawled_item_candidates(item: CrawledExamItem) -> tuple[str, ...]:
+    structured_parts = [
+        f"{item.year}년" if item.year else "",
+        item.month,
+        item.grade,
+        item.subject_name,
+    ]
+    structured_cand = " ".join(p for p in structured_parts if p).strip()
+    return (item.normalized_exam_name, structured_cand, item.title)
+
+
+def lookup_crawled_item_completeness(
+    item: CrawledExamItem,
+    by_name: dict[str, ExamCompletenessInfo],
+    by_id: dict[str, ExamCompletenessInfo],
+) -> ExamCompletenessInfo | None:
+    """크롤링 메타데이터로 DB 내 회차의 완전성(완전 등록 / 부분 누락 / 미등록)을 조회한다."""
+    if item.is_zip_bundle:
+        return None
+    for cand in _crawled_item_candidates(item):
+        info = lookup_exam_completeness(cand, by_name, by_id)
+        if info is not None:
+            return info
+    return None
+
+
+def is_crawled_item_in_active_queue(
+    item: CrawledExamItem,
+    active_names: set[str],
+    active_ids: set[str],
+) -> bool:
+    """크롤링 항목이 현재 백그라운드 수집 대기열에서 대기 또는 진행 중인지 판별한다."""
+    if item.is_zip_bundle:
+        return False
+    for cand in _crawled_item_candidates(item):
+        if _is_candidate_registered(cand, active_names, active_ids):
+            return True
+    return False
 
 
 def build_db_identity_sets(db_records: Sequence[QuestionRecord]) -> tuple[set[str], set[str]]:

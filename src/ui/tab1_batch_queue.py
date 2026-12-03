@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import re
 from typing import Any
 
 import streamlit as st
@@ -9,23 +8,17 @@ import streamlit as st
 from src.auth import (
     can_admin_shared_db,
     check_daily_shared_upload_quota,
-    consume_daily_shared_upload_quota,
-    record_exam_upload_for_user,
     resolve_active_gemini_api_key,
 )
-from src.models import infer_subject_category, normalize_exam_title_year
 from src.ui.common import _ensure_token_quota
 from src.ui.context import AppContext
-from src.ui.tab1_db_explorer import _normalize_exam_identity
 from src.ui.tab1_pairing import (
     _compute_pairing_signature,
     _compute_pairing_widget_hash,
-    _detect_single_exam_cover,
     _invalidate_auto_pair_cache,
     _pdf_display_basename,
     _resolve_auto_answer_matches,
 )
-from src.ui.tab1_tagging import _crop_single_exam_pdf, _tag_and_save_single_exam
 
 
 def render_tab1_batch_queue(
@@ -131,9 +124,9 @@ def render_tab1_batch_queue(
         )
 
     batch_btn_label = (
-        f"🚀 대기열 {len(prob_files)}개 PDF 순차 분석·저장 시작 (하나씩 처리)"
+        f"🚀 대기열 {len(prob_files)}개 PDF 백그라운드 수집 등록 (창 닫아도 자동 진행)"
         if unmatched_queue_count == 0
-        else f"🚀 해설지 매칭된 {matched_queue_count}/{len(prob_files)}개 PDF 순차 분석·저장 시작 (미매칭 {unmatched_queue_count}개 건너뜀)"
+        else f"🚀 해설지 매칭된 {matched_queue_count}/{len(prob_files)}개 PDF 백그라운드 수집 등록 (미매칭 {unmatched_queue_count}개 건너뜀)"
     )
     run_batch_btn = st.button(
         batch_btn_label,
@@ -155,178 +148,46 @@ def render_tab1_batch_queue(
         elif not _ensure_token_quota(ctx):
             pass
         else:
-            db_batch_snapshot = ctx.storage.load_db_readonly()
-            existing_exam_names = {
-                re.sub(r"\s+", " ", r.exam_name.strip())
-                for r in db_batch_snapshot
-                if r.exam_name
-            }
-            existing_exam_ids = {
-                _normalize_exam_identity(r.exam_name)
-                for r in db_batch_snapshot
-                if r.exam_name
-            }
-            total_n = len(prob_files)
-            overall_prog = st.progress(0.0)
-            overall_status = st.empty()
-            item_prog = st.progress(0.0)
-            item_status = st.empty()
-            item_log = st.empty()
-            batch_summary: list[dict[str, Any]] = []
-            live_logs: list[str] = []
+            is_admin = can_admin_shared_db(ctx.current_user)
+            if not is_admin:
+                ok_up, rem_up, up_msg = check_daily_shared_upload_quota(ctx.storage, ctx.current_user.username, 1)
+                if not ok_up:
+                    st.error(up_msg)
+                    return
+                if rem_up is not None and matched_queue_count > rem_up:
+                    st.info(f"ℹ️ 오늘 남은 공용 DB 업로드 한도({rem_up}건)에 도달하면 이후 항목은 자동 건너뜁니다.")
 
-            def _append_batch_log(msg: str) -> None:
-                live_logs.append(msg)
-                item_log.code("\n".join(live_logs[-18:]), language="text")
+            from src.ingest_queue import get_ingest_queue_manager
 
-            for idx, prob_f in enumerate(prob_files, start=1):
-                if not _ensure_token_quota(ctx):
-                    _append_batch_log("🚫 계정 상태 확인 실패로 남은 대기열을 중단했습니다.")
-                    break
-                if not can_admin_shared_db(ctx.current_user):
-                    ok_up, _, up_msg = check_daily_shared_upload_quota(ctx.storage, ctx.current_user.username, 1)
-                    if not ok_up:
-                        _append_batch_log(f"🚫 일일 공용 DB 업로드 한도 도달 → 남은 대기열 중단: {up_msg}")
-                        st.warning(up_msg)
-                        break
+            entries: list[dict[str, Any]] = []
+            for idx, prob_f in enumerate(prob_files):
                 prob_base = _pdf_display_basename(prob_f.name)
-                matched_ans_i = selected_ans_indices[idx - 1]
+                matched_ans_i = selected_ans_indices[idx]
                 ans_f = ans_files[matched_ans_i] if matched_ans_i is not None else None
                 ans_base = _pdf_display_basename(ans_f.name) if ans_f is not None else ""
-
-                if ans_f is None:
-                    _append_batch_log(f"⏭️ [{idx}/{total_n}] {prob_base} — 해설지 미매칭 → 건너뜀")
-                    batch_summary.append(
-                        {
-                            "file": prob_base,
-                            "exam_name": os.path.splitext(prob_base)[0].replace("_", " ").strip(),
-                            "status": "skipped",
-                            "saved_count": 0,
-                            "message": "해설지 미첨부(건너뜀 · 해설지 필수)",
-                        }
-                    )
-                    overall_prog.progress(idx / total_n)
-                    continue
-
-                overall_status.info(
-                    f"📦 **[{idx}/{total_n}]** `{prob_base}` 순차 처리 중... (해설지: `{ans_base}`)"
+                entries.append(
+                    {
+                        "prob_filename": prob_base,
+                        "ans_filename": ans_base,
+                        "prob_bytes": prob_f.getvalue() if ans_f is not None else None,
+                        "ans_bytes": ans_f.getvalue() if ans_f is not None else None,
+                        "exam_name_hint": os.path.splitext(prob_base)[0].replace("_", " ").strip(),
+                    }
                 )
-                item_prog.progress(0.05)
-                _append_batch_log(f"--- [{idx}/{total_n}] {prob_base} 시작 ---")
-
-                try:
-                    prob_bytes = prob_f.getvalue()
-                    ans_bytes = ans_f.getvalue() if ans_f is not None else None
-
-                    item_status.info("🔍 1단계: 표지 메타데이터 판독 중...")
-                    parsed_local, _, _ = _detect_single_exam_cover(prob_bytes, prob_base, verified_key)
-                    raw_title = (parsed_local.get("exam_title") or "").strip()
-                    if not raw_title:
-                        raw_title = os.path.splitext(prob_base)[0].replace("_", " ").strip()
-                    norm_exam_name = normalize_exam_title_year(raw_title, filename=prob_base)
-                    subj_cat = infer_subject_category(parsed_local.get("subject", ""), exam_title=norm_exam_name)
-                    _append_batch_log(f"🏷️ 회차명: {norm_exam_name} ({subj_cat})")
-
-                    norm_exam_id = _normalize_exam_identity(norm_exam_name)
-                    if norm_exam_name in existing_exam_names or (norm_exam_id and norm_exam_id in existing_exam_ids):
-                        _append_batch_log(f"🚫 이미 DB에 등록된 회차 → 업로드 차단: {norm_exam_name}")
-                        batch_summary.append(
-                            {
-                                "file": prob_base,
-                                "exam_name": norm_exam_name,
-                                "status": "skipped",
-                                "saved_count": 0,
-                                "message": "이미 DB에 등록된 회차(중복 차단)",
-                            }
-                        )
-                        overall_prog.progress(idx / total_n)
-                        continue
-
-                    item_status.info("✂️ 2단계: 2단 편집 분석 및 문항 크롭 중...")
-                    item_prog.progress(0.20)
-                    crops, _, _ = _crop_single_exam_pdf(
-                        prob_bytes,
-                        use_vision_fallback=batch_vision_chk,
-                        api_key=verified_key,
-                        subject_hint=f"{subj_cat} {norm_exam_name}",
-                        status_cb=lambda m: item_status.info(m),
-                        progress_cb=lambda v: item_prog.progress(0.20 + 0.20 * v),
-                    )
-                    if not crops:
-                        _append_batch_log(f"❌ 문항 번호 탐지 실패 → 건너뜀: {prob_base}")
-                        batch_summary.append(
-                            {
-                                "file": prob_base,
-                                "exam_name": norm_exam_name,
-                                "status": "failed",
-                                "saved_count": 0,
-                                "message": "문항 번호를 탐지하지 못했습니다.",
-                            }
-                        )
-                        overall_prog.progress(idx / total_n)
-                        continue
-
-                    _append_batch_log(f"✂️ 크롭 완료: {len(crops)}문항")
-                    res = _tag_and_save_single_exam(
-                        storage=ctx.storage,
-                        api_key=verified_key,
-                        meta={
-                            "exam_name": norm_exam_name,
-                            "subject_category": subj_cat,
-                            "prob_bytes": prob_bytes,
-                            "prob_name": prob_base,
-                            "ans_bytes": ans_bytes,
-                            "ans_name": ans_base,
-                        },
-                        parsed_crops=crops,
-                        target_q_nums=[c.q_num for c in crops],
-                        is_retry=False,
-                        push_status=lambda m: item_status.info(m),
-                        append_log=_append_batch_log,
-                        on_progress=lambda v: item_prog.progress(0.40 + 0.60 * v),
-                        on_warning=lambda w: _append_batch_log(f"⚠️ {w}"),
-                    )
-                    newly_saved_items = res["newly_saved"]
-                    if newly_saved_items:
-                        existing_exam_names.add(norm_exam_name)
-                        if norm_exam_id:
-                            existing_exam_ids.add(norm_exam_id)
-                        record_exam_upload_for_user(ctx.storage, ctx.current_user.username)
-                        if not can_admin_shared_db(ctx.current_user):
-                            consume_daily_shared_upload_quota(ctx.storage, ctx.current_user.username, 1)
-                    failed_qs = res["failed_q_nums"]
-                    sync_err = res["sync_err"]
-                    msg_parts = [f"{len(newly_saved_items)}문항 저장 ({res['elapsed_s']:.1f}초)"]
-                    if failed_qs:
-                        msg_parts.append(f"누락 {len(failed_qs)}문항")
-                    if sync_err:
-                        msg_parts.append(f"동기화 경고: {sync_err}")
-                    batch_summary.append(
-                        {
-                            "file": prob_base,
-                            "exam_name": norm_exam_name,
-                            "status": "success" if newly_saved_items else "failed",
-                            "saved_count": len(newly_saved_items),
-                            "message": " · ".join(msg_parts),
-                        }
-                    )
-                except Exception as exc:
-                    _append_batch_log(f"❌ 처리 오류 ({prob_base}): {exc}")
-                    batch_summary.append(
-                        {
-                            "file": prob_base,
-                            "exam_name": prob_base,
-                            "status": "failed",
-                            "saved_count": 0,
-                            "message": str(exc),
-                        }
-                    )
-
-                overall_prog.progress(idx / total_n)
-
-            overall_status.success(f"🏁 대기열 {total_n}개 PDF 순차 처리 완료!")
-            item_status.empty()
-            st.session_state["tab1_batch_summary"] = batch_summary
+            mgr = get_ingest_queue_manager(ctx.storage, api_key=verified_key)
+            mgr.enqueue_batch_pdf_job(
+                owner_username=ctx.current_user.username,
+                owner_is_admin=is_admin,
+                entries=entries,
+                use_vision_fallback=bool(batch_vision_chk),
+                allow_admin_overwrite=bool(is_admin and not batch_skip_dup_chk),
+                title=f"다중 PDF 일괄 수집 ({matched_queue_count}건)",
+            )
+            st.session_state["tab1_ingest_flash"] = (
+                f"📦 다중 PDF {matched_queue_count}건이 백그라운드 수집 대기열에 등록되었습니다. "
+                "창을 닫거나 새로고침해도 서버에서 순서대로 처리됩니다."
+            )
+            st.rerun()
 
     saved_batch_summary = st.session_state.get("tab1_batch_summary") or []
     if saved_batch_summary:

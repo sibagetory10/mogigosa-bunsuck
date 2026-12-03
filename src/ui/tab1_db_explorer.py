@@ -78,6 +78,9 @@ def render_tab1_db_explorer(
     if not db_records:
         st.info("아직 저장된 기출 문항이 없습니다. 위에서 모의고사 PDF를 수집·태깅해 보세요.")
     else:
+        from src.ui.tab1_ingest_monitor import render_partial_exams_diagnostic_banner
+
+        render_partial_exams_diagnostic_banner(ctx, db_records)
         exam_groups: dict[tuple[str, str], list[QuestionRecord]] = {}
         for rec in db_records:
             exam_groups.setdefault((rec.subject_category, rec.exam_name), []).append(rec)

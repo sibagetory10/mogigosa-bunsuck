@@ -33,6 +33,9 @@ def _detect_single_exam_cover(
     prob_bytes: bytes,
     prob_name: str,
     api_key: str,
+    *,
+    storage_obj: Any = None,
+    username: str | None = None,
 ) -> tuple[dict[str, str], bool, bool]:
     """단일 문제지 PDF의 1페이지 표지 메타데이터를 1차 PyMuPDF + 2차 AI Vision으로 교차 판독한다."""
     parsed_local: dict[str, str] = {
@@ -49,12 +52,12 @@ def _detect_single_exam_cover(
     except Exception:
         has_p1_text = False
 
-    if api_key and _ensure_token_quota(show_error=False):
+    if api_key and _ensure_token_quota(storage_obj=storage_obj, username=username, show_error=False):
         try:
             p1_text, p1_png = extract_first_page_for_metadata(prob_bytes, dpi=140)
             if p1_png is None:
                 p1_png = render_pdf_page_png(prob_bytes, 1, dpi=140)
-            with _usage_scope():
+            with _usage_scope(storage_obj=storage_obj, username=username):
                 ai_meta = extract_exam_header_metadata(
                     api_key=api_key,
                     model_name=EXAM_TAGGING_MODEL,

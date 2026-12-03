@@ -7,7 +7,11 @@ from typing import Sequence
 
 import streamlit as st
 
-from src.auth import can_admin_shared_db, check_daily_shared_upload_quota
+from src.auth import (
+    can_admin_shared_db,
+    check_daily_shared_upload_quota,
+    resolve_active_gemini_api_key,
+)
 from src.crawler import (
     EBSI_ALL_MONTHS,
     SUPPORTED_SUBJECT_CATEGORIES,
@@ -17,13 +21,14 @@ from src.crawler import (
     search_ebsi_exams,
     search_kice_exams,
 )
+from src.ingest_queue import get_ingest_queue_manager, inspect_exam_completeness
 from src.models import QuestionRecord
+from src.ui.common import _ensure_token_quota
 from src.ui.context import AppContext
 from src.ui.tab1_crawler_runner import (
-    build_db_identity_sets,
-    is_crawled_item_registered_in_db,
+    is_crawled_item_in_active_queue,
+    lookup_crawled_item_completeness,
     render_crawler_run_summary,
-    run_one_stop_crawl_ingest,
 )
 
 
@@ -206,7 +211,9 @@ def _render_results_and_runner(
     db_records: Sequence[QuestionRecord],
     is_admin: bool,
 ) -> None:
-    db_names, db_ids = build_db_identity_sets(db_records)
+    comp_by_name, comp_by_id = inspect_exam_completeness(db_records)
+    mgr = get_ingest_queue_manager(ctx.storage, api_key=ctx.creds.gemini_api_key)
+    active_names, active_ids = mgr.get_active_identity_sets()
     allow_overwrite = False
     opt_c1, opt_c2, opt_c3 = st.columns([1.4, 1.1, 1.2])
     with opt_c1:
@@ -217,7 +224,7 @@ def _render_results_and_runner(
         )
     with opt_c2:
         hide_registered = st.checkbox(
-            "이미 DB에 등록된 회차 목록에서 숨기기",
+            "이미 DB에 완전 등록된 회차 목록에서 숨기기",
             value=True,
             key="tab1_crawl_hide_registered_chk",
         )
@@ -231,30 +238,41 @@ def _render_results_and_runner(
 
     eligible_ids: list[str] = []
     registered_cnt = 0
+    partial_cnt = 0
+    in_queue_cnt = 0
     no_answer_cnt = 0
-    item_flags: dict[str, tuple[bool, bool]] = {}  # id -> (is_in_db, selectable)
+    # id -> (in_db_complete, in_db_partial, in_queue, selectable, comp_info)
+    item_flags: dict[str, tuple[bool, bool, bool, bool, object]] = {}
 
     for it in items:
-        in_db = is_crawled_item_registered_in_db(it, db_names, db_ids)
+        comp_info = lookup_crawled_item_completeness(it, comp_by_name, comp_by_id)
+        in_db_complete = bool(comp_info is not None and not comp_info.is_partial)
+        in_db_partial = bool(comp_info is not None and comp_info.is_partial)
+        in_queue = is_crawled_item_in_active_queue(it, active_names, active_ids)
         no_ans = it.answer_kind == "none" or not it.answer_url
-        if in_db:
+        if in_db_complete:
             registered_cnt += 1
+        elif in_db_partial:
+            partial_cnt += 1
+        if in_queue:
+            in_queue_cnt += 1
         if no_ans:
             no_answer_cnt += 1
-        selectable = (not no_ans) and (not in_db or allow_overwrite)
-        item_flags[it.item_id] = (in_db, selectable)
+        selectable = (not no_ans) and (not in_queue) and (not in_db_complete or allow_overwrite)
+        item_flags[it.item_id] = (in_db_complete, in_db_partial, in_queue, selectable, comp_info)
         if selectable:
             eligible_ids.append(it.item_id)
 
+    partial_note = f" · 부분 누락 재태깅 **{partial_cnt}건**" if partial_cnt else ""
+    queue_note = f" · 수집 진행 중 **{in_queue_cnt}건**" if in_queue_cnt else ""
     st.caption(
-        f"총 **{len(items)}건** — 미등록 수집 가능 **{len(eligible_ids)}건** · "
-        f"이미 DB 등록됨 **{registered_cnt}건** (다운로드 전 자동 제외) · "
-        f"정답·해설 없음 **{no_answer_cnt}건**"
+        f"총 **{len(items)}건** — 수집 가능 **{len(eligible_ids)}건**{partial_note}{queue_note} · "
+        f"DB 완전 등록 **{registered_cnt}건** · 정답·해설 없음 **{no_answer_cnt}건**"
     )
 
     btn_c1, btn_c2, _ = st.columns([1.1, 0.9, 2.0])
     with btn_c1:
-        if st.button("✅ 미등록 가능 항목 모두 선택", key="crawl_select_all_btn", width="stretch"):
+        if st.button("✅ 수집 가능 항목 모두 선택", key="crawl_select_all_btn", width="stretch"):
             for eid in eligible_ids:
                 st.session_state[f"tab1_crawl_chk_{eid}"] = True
             st.rerun()
@@ -267,20 +285,20 @@ def _render_results_and_runner(
     selected_items: list[CrawledExamItem] = []
     visible_items: list[CrawledExamItem] = []
     for it in items:
-        in_db, selectable = item_flags[it.item_id]
+        in_db_complete, _in_partial, _in_q, selectable, _comp = item_flags[it.item_id]
         chk_key = f"tab1_crawl_chk_{it.item_id}"
         if not selectable and st.session_state.get(chk_key):
             st.session_state[chk_key] = False
-        if hide_registered and not allow_overwrite and in_db:
+        if hide_registered and not allow_overwrite and in_db_complete:
             continue
         visible_items.append(it)
 
     if not visible_items and hide_registered and not allow_overwrite:
-        st.info("검색된 항목이 모두 이미 DB에 등록되어 있습니다.")
+        st.info("검색된 항목이 모두 이미 DB에 완전 등록되어 있습니다.")
     else:
         with st.container(border=True):
             for it in visible_items:
-                in_db, selectable = item_flags[it.item_id]
+                in_db_complete, in_db_partial, in_queue, selectable, comp_info = item_flags[it.item_id]
                 badges: list[str] = []
                 if it.is_zip_bundle:
                     badges.append("📦 과목별 ZIP")
@@ -290,7 +308,13 @@ def _render_results_and_runner(
                     badges.append("정답표 포함")
                 else:
                     badges.append("⚠️ 정답·해설 없음(자동 제외)")
-                if in_db:
+                if in_queue:
+                    badges.append("⏳ 수집 대기/진행 중")
+                elif in_db_partial and comp_info is not None:
+                    badges.append(
+                        f"⚠️ 일부 누락 ({comp_info.saved_count}/{comp_info.expected_count}문항 · 전체 재태깅)"
+                    )
+                elif in_db_complete:
                     badges.append("✅ DB 등록됨")
                 if it.is_even_type:
                     badges.append("짝수형")
@@ -310,16 +334,44 @@ def _render_results_and_runner(
                     selected_items.append(it)
 
     run_btn = st.button(
-        f"🚀 선택한 {len(selected_items)}개 모의고사 원스톱 수집 시작 (다운로드→크롭→태깅→저장)",
+        f"🚀 선택한 {len(selected_items)}개 모의고사 백그라운드 수집 대기열에 등록 (창 닫아도 자동 진행)",
         type="primary",
         width="stretch",
         disabled=(len(selected_items) == 0),
         key="crawl_run_ingest_btn",
     )
     if run_btn and selected_items:
-        run_one_stop_crawl_ingest(
-            ctx,
-            selected_items,
+        verified_key, verified_key_label = resolve_active_gemini_api_key(
+            ctx.current_user, ctx.creds.gemini_api_key, force_server_key=True
+        )
+        if not verified_key:
+            st.error(
+                f"서버 업로드·태깅용 API 키가 설정되지 않았습니다 ({verified_key_label}). "
+                "`.streamlit/secrets.toml`의 `GEMINI_API_KEY`를 확인해 주세요."
+            )
+            return
+        if not _ensure_token_quota(ctx):
+            return
+        if not is_admin:
+            ok_up, rem_up, up_msg = check_daily_shared_upload_quota(ctx.storage, ctx.current_user.username, 1)
+            if not ok_up:
+                st.error(up_msg)
+                return
+            if rem_up is not None and len(selected_items) > rem_up:
+                st.info(f"ℹ️ 오늘 남은 한도({rem_up}건)에 도달하면 이후 항목은 자동 건너뜁니다.")
+
+        mgr.set_api_key(verified_key)
+        mgr.enqueue_crawl_job(
+            owner_username=ctx.current_user.username,
+            owner_is_admin=is_admin,
+            selected_items=selected_items,
             use_vision_fallback=bool(use_vision_fallback),
             allow_admin_overwrite=bool(allow_overwrite),
         )
+        for it in selected_items:
+            st.session_state[f"tab1_crawl_chk_{it.item_id}"] = False
+        st.session_state["tab1_ingest_flash"] = (
+            f"🌐 선택한 {len(selected_items)}개 모의고사가 백그라운드 수집 대기열에 등록되었습니다. "
+            "창을 닫거나 새로고침해도 서버에서 차근차근 처리됩니다."
+        )
+        st.rerun()
