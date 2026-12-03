@@ -45,6 +45,9 @@ def render_tab1(ctx: AppContext) -> None:
         return
 
     tab1_opts = ["DB 탐색", "PDF 수집"]
+    pending_view = st.session_state.pop("tab1_pending_main_view_mode", None)
+    if pending_view in tab1_opts:
+        st.session_state["tab1_main_view_mode"] = pending_view
     if st.session_state.get("tab1_main_view_mode") not in tab1_opts:
         st.session_state["tab1_main_view_mode"] = tab1_opts[0]
     tab1_view = (

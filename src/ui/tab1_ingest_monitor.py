@@ -268,8 +268,10 @@ def render_partial_exams_diagnostic_banner(
                             partials=[info],
                             use_vision_fallback=True,
                         )
-                        st.session_state["tab1_main_view_mode"] = "PDF 수집"
-                        st.success(f"🔄 `{info.exam_name}` 전체 재태깅이 백그라운드 대기열에 등록되었습니다.")
+                        st.session_state["tab1_pending_main_view_mode"] = "PDF 수집"
+                        st.session_state["tab1_ingest_flash"] = (
+                            f"🔄 `{info.exam_name}` 전체 재태깅이 백그라운드 대기열에 등록되었습니다."
+                        )
                         st.rerun()
 
         if can_contribute and len(recoverable) >= 2:
@@ -288,6 +290,8 @@ def render_partial_exams_diagnostic_banner(
                     partials=recoverable,
                     use_vision_fallback=True,
                 )
-                st.session_state["tab1_main_view_mode"] = "PDF 수집"
-                st.success(f"🔄 부분 누락 {len(recoverable)}건 일괄 재태깅이 백그라운드 대기열에 등록되었습니다.")
+                st.session_state["tab1_pending_main_view_mode"] = "PDF 수집"
+                st.session_state["tab1_ingest_flash"] = (
+                    f"🔄 부분 누락 {len(recoverable)}건 일괄 재태깅이 백그라운드 대기열에 등록되었습니다."
+                )
                 st.rerun()

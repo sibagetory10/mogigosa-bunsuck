@@ -35,6 +35,7 @@ from src.ui.tab1_crawler_runner import (
 def _store_search_result(res: CrawlSearchResult) -> None:
     st.session_state["tab1_crawler_last_result"] = res
     st.session_state["tab1_crawler_selected_ids"] = set()
+    st.session_state.pop("tab1_crawl_pending_clear_ids", None)
     # 기존 체크박스 위젯 키 정리
     for k in list(st.session_state.keys()):
         if str(k).startswith("tab1_crawl_chk_"):
@@ -212,6 +213,10 @@ def _render_results_and_runner(
     is_admin: bool,
 ) -> None:
     comp_by_name, comp_by_id = inspect_exam_completeness(db_records)
+    pending_clear_ids = st.session_state.pop("tab1_crawl_pending_clear_ids", None)
+    if pending_clear_ids:
+        for cid in pending_clear_ids:
+            st.session_state[f"tab1_crawl_chk_{cid}"] = False
     mgr = get_ingest_queue_manager(ctx.storage, api_key=ctx.creds.gemini_api_key)
     active_names, active_ids = mgr.get_active_identity_sets()
     allow_overwrite = False
@@ -368,8 +373,7 @@ def _render_results_and_runner(
             use_vision_fallback=bool(use_vision_fallback),
             allow_admin_overwrite=bool(allow_overwrite),
         )
-        for it in selected_items:
-            st.session_state[f"tab1_crawl_chk_{it.item_id}"] = False
+        st.session_state["tab1_crawl_pending_clear_ids"] = [it.item_id for it in selected_items]
         st.session_state["tab1_ingest_flash"] = (
             f"🌐 선택한 {len(selected_items)}개 모의고사가 백그라운드 수집 대기열에 등록되었습니다. "
             "창을 닫거나 새로고침해도 서버에서 차근차근 처리됩니다."
