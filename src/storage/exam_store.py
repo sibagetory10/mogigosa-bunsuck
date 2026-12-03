@@ -418,6 +418,7 @@ class ExamStoreMixin:
 
             target_exams = {target_rec.exam_name} if target_rec else None
             self.save_db(remaining, target_exams=target_exams)
+            self.prune_tagging_audit_for_question(question_id)
 
     def delete_exam(self, exam_name: str) -> int:
         with self._lock:
@@ -443,6 +444,7 @@ class ExamStoreMixin:
             self.delete_korean_analyses_by_exam(exam_name)
             self.delete_english_analyses_by_exam(exam_name)
             self.delete_korean_pool_by_exam(exam_name)
+            self.prune_tagging_audit_for_exam(exam_name, [r.id for r in to_delete])
             return len(to_delete)
 
     def rename_exam(self, old_exam_name: str, new_exam_name: str) -> int:
@@ -475,6 +477,7 @@ class ExamStoreMixin:
             self.rename_korean_analyses_exam(old_n, new_n)
             self.rename_english_analyses_exam(old_n, new_n)
             self.rename_korean_pool_exam(old_n, new_n)
+            self.rename_tagging_audit_exam(old_n, new_n)
             return changed
 
     def reset_exam_database(self, delete_users: bool = False) -> dict[str, Any]:
@@ -510,6 +513,10 @@ class ExamStoreMixin:
                 _atomic_write_text(self.korean_analysis_pool_path, "{}", encoding="utf-8")
             if self.korean_pool_path.exists():
                 _atomic_write_text(self.korean_pool_path, "{}", encoding="utf-8")
+            if self.tagging_audit_state_path.exists():
+                from src.models.tagging_audit import TaggingAuditState
+
+                self.save_tagging_audit_state(TaggingAuditState())
             if delete_users and self.users_path.exists():
                 self.users_path.unlink(missing_ok=True)
 

@@ -1,0 +1,512 @@
+"""관리자 전용 태깅 무결성 검사(L1 규칙 · 0토큰 자동 보정 · 정상 승인 해시 · L2 AI 대조 · 저장소 정리) 단위 테스트."""
+
+from __future__ import annotations
+
+import copy
+import io
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+from src.curriculum_2022.catalog import _load_curriculum_2022_catalog_readonly
+from src.models import QuestionRecord, UserRecord
+from src.models.tagging_audit import AiBatchAuditOutput, AiSingleAuditOutput
+from src.storage import StorageManager
+from src.tagging_audit import (
+    apply_ai_suggested_patches,
+    apply_l1_review_flags_to_records,
+    apply_safe_auto_fixes,
+    audit_exam_with_ai,
+    compute_question_fingerprint,
+    dismiss_audit_issue,
+    run_admin_l1_audit,
+    run_l1_audit,
+    undismiss_audit_issue,
+)
+
+
+def _make_user(username: str, tier: str) -> UserRecord:
+    return UserRecord(
+        username=username,
+        nickname=username,
+        password_hash="x",
+        tier=tier,  # type: ignore[arg-type]
+    )
+
+
+def _fake_png_bytes() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color=(255, 255, 255)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _seed_files(storage: StorageManager, rec: QuestionRecord) -> None:
+    if rec.image_filename:
+        storage.save_crop_png(
+            rec.image_filename,
+            _fake_png_bytes(),
+            subject_category=rec.subject_category,
+            exam_name=rec.exam_name,
+        )
+    if rec.source_pdf:
+        storage.save_pdf_file(
+            rec.source_pdf,
+            b"%PDF-1.4 FAKE PROB",
+            subject_category=rec.subject_category,
+            exam_name=rec.exam_name,
+        )
+    if rec.answer_pdf:
+        storage.save_pdf_file(
+            rec.answer_pdf,
+            b"%PDF-1.4 FAKE ANS",
+            subject_category=rec.subject_category,
+            exam_name=rec.exam_name,
+        )
+
+
+class TaggingAuditTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.storage = StorageManager(
+            local_root=self.root / "exam_db",
+            concept_root=self.root / "concept_db",
+        )
+        self.admin_user = _make_user("sibagetory10", "ADMIN")
+        self.free_user = _make_user("student_free", "FREE")
+        self.pro_user = _make_user("student_pro", "PRO")
+        self.ultra_user = _make_user("student_ultra", "ULTRA")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_admin_only_permission_enforcement(self) -> None:
+        for non_admin in (None, self.free_user, self.pro_user, self.ultra_user):
+            with self.assertRaises(PermissionError):
+                run_admin_l1_audit(self.storage, actor_user=non_admin)
+            with self.assertRaises(PermissionError):
+                apply_safe_auto_fixes(self.storage, actor_user=non_admin)
+            with self.assertRaises(PermissionError):
+                dismiss_audit_issue(
+                    self.storage,
+                    actor_user=non_admin,
+                    issue_key="x::y",
+                    data_fingerprint="abc",
+                )
+            with self.assertRaises(PermissionError):
+                undismiss_audit_issue(self.storage, actor_user=non_admin, issue_key="x::y")
+            with self.assertRaises(PermissionError):
+                audit_exam_with_ai(
+                    self.storage,
+                    "fake-key",
+                    actor_user=non_admin,
+                    exam_name="2026년 6월 고3 영어",
+                )
+            with self.assertRaises(PermissionError):
+                apply_ai_suggested_patches(
+                    self.storage,
+                    actor_user=non_admin,
+                    question_ids=["Q1"],
+                )
+
+        rep = run_admin_l1_audit(self.storage, actor_user=self.admin_user)
+        self.assertEqual(rep.total_questions, 0)
+
+    def test_l1_rules_all_subjects_and_autofix_idempotency(self) -> None:
+        # 1) 과학(2022) 결함 문항: 2015 별칭 과목 + 가짜 NCIC 코드 + 일상어 불용어 + 원리 누락 + 문항 누락
+        sci_q1 = QuestionRecord(
+            id="2026년_6월_고1_통합과학__Q01",
+            exam_name="2026년 6월 고1 통합과학",
+            q_num=1,
+            subject_category="과학",
+            curriculum_subject="물리학1",  # 2015 별칭 -> 물리학
+            unit_name="역학과 에너지",
+            min_grade=1,
+            core_principles=[],
+            required_terms=["그림", "속력", "도함수"],
+            advanced_terms=["그림", "도함수", "속력"],
+            basic_terms=["속력"],
+            standard_code="10통과1-99-99",  # 가짜 NCIC 코드
+            standard_codes=["10통과1-99-99"],
+            grade_evidence="",
+            answer="3",
+            official_explanation="이 문항은 등가속도 운동의 기본 원리를 이용한다.",
+            image_filename="sci_q1.png",
+            source_pdf="sci_prob.pdf",
+            answer_pdf="sci_ans.pdf",
+        )
+        _seed_files(self.storage, sci_q1)
+
+        # 2) 영어 결함 문항들: 듣기 지문 잔존 + 31번 잘못된 그룹 + 32번 미완성 빈칸 + 40번 요약문 잔존 + 41~42 세트 불일치
+        eng_exam = "2026년 6월 고3 영어"
+        eng_q1 = QuestionRecord(
+            id="eng__Q01",
+            exam_name=eng_exam,
+            q_num=1,
+            subject_category="영어",
+            curriculum_subject="영어",
+            unit_name="목적",
+            min_grade=1,
+            answer="2",
+            official_explanation="대화의 화자는 도서관 이용 시간 변경을 안내하고 있다.",
+            english_section="독해",  # 오류 -> 듣기
+            english_question_type="목적",
+            passage_text="Should not stay in listening",
+            passage_group_id="1~2",  # 오류 -> ""
+            image_filename="eng_q1.png",
+            source_pdf="eng_prob.pdf",
+            answer_pdf="eng_ans.pdf",
+        )
+        eng_q32 = QuestionRecord(
+            id="eng__Q32",
+            exam_name=eng_exam,
+            q_num=32,
+            subject_category="영어",
+            curriculum_subject="영어",
+            unit_name="빈칸 추론",
+            min_grade=1,
+            answer="1",
+            official_explanation="글의 중심 내용은 과학적 탐구가 불확실성을 인정할 때 발전한다는 것이다.",
+            question_text=(
+                "32. 다음 빈칸에 들어갈 말로 가장 적절한 것은?\n"
+                "Science grows rapidly when researchers openly accept ____ in every experiment.\n"
+                "① uncertainty ② certainty ③ wealth ④ silence ⑤ speed"
+            ),
+            english_section="독해",
+            english_question_type="빈칸 추론",
+            passage_text="Science grows rapidly when researchers openly accept ____ in every experiment.",
+            passage_group_id="31~34",  # 오류 -> ""
+            passage_topic="과학적 탐구",
+            key_vocabulary=["uncertainty: 불확실성"],
+            image_filename="eng_q32.png",
+            source_pdf="eng_prob.pdf",
+            answer_pdf="eng_ans.pdf",
+        )
+        eng_q40 = QuestionRecord(
+            id="eng__Q40",
+            exam_name=eng_exam,
+            q_num=40,
+            subject_category="영어",
+            curriculum_subject="영어",
+            unit_name="요약문 완성",
+            min_grade=1,
+            answer="1",
+            official_explanation="협업 환경에서 다양성이 창의적 문제 해결을 촉진한다.",
+            english_section="독해",
+            english_question_type="요약문 완성",
+            passage_text=(
+                "Diverse teams often outperform homogeneous groups when tackling novel problems. "
+                "Different perspectives prevent premature consensus and encourage deeper analysis.\n"
+                "[요약문] Team diversity (A) enhances creative problem solving (B) by avoiding rush."
+            ),
+            passage_topic="팀 다양성",
+            key_vocabulary=["consensus: 합의"],
+            image_filename="eng_q40.png",
+            source_pdf="eng_prob.pdf",
+            answer_pdf="eng_ans.pdf",
+        )
+        eng_q41 = QuestionRecord(
+            id="eng__Q41",
+            exam_name=eng_exam,
+            q_num=41,
+            subject_category="영어",
+            curriculum_subject="영어",
+            unit_name="장문 독해(41~42)",
+            min_grade=1,
+            answer="1",
+            official_explanation="도시 숲 조성이 열섬 현상을 완화한다는 내용이다.",
+            english_section="독해",
+            english_question_type="장문 독해(41~42)",
+            passage_text="Urban forests cool cities significantly during extreme heat waves across regions.",
+            passage_group_id="",  # 누락 -> 41~42
+            passage_topic="도시 숲",
+            key_vocabulary=["mitigate: 완화하다"],
+            image_filename="eng_q41.png",
+            source_pdf="eng_prob.pdf",
+            answer_pdf="eng_ans.pdf",
+        )
+        eng_q42 = QuestionRecord(
+            id="eng__Q42",
+            exam_name=eng_exam,
+            q_num=42,
+            subject_category="영어",
+            curriculum_subject="영어",
+            unit_name="장문 독해(41~42)",
+            min_grade=1,
+            answer="3",
+            official_explanation="문맥상 accelerate가 아니라 reduce가 적절하다.",
+            english_section="독해",
+            english_question_type="장문 독해(41~42)",
+            passage_text="Urban forests cool cities significantly and reduce energy demand during extreme heat waves.",
+            passage_group_id="41~42",
+            passage_topic="도시 숲",
+            key_vocabulary=["mitigate: 완화하다"],
+            image_filename="eng_q42.png",
+            source_pdf="eng_prob.pdf",
+            answer_pdf="eng_ans.pdf",
+        )
+
+        # 3) 국어 결함 문항들: 비표준 그룹 ID + 쪽번호 노이즈 + 세트 지문 불일치
+        kor_exam = "2026년 6월 고3 국어"
+        kor_q1 = QuestionRecord(
+            id="kor__Q01",
+            exam_name=kor_exam,
+            q_num=1,
+            subject_category="국어",
+            curriculum_subject="독서(독서론)",
+            unit_name="세부 내용 일치",
+            min_grade=1,
+            answer="4",
+            official_explanation="독서 과정에서 배경지식 활성화가 중요함을 설명한다.",
+            english_question_type="세부 내용 일치",
+            passage_group_id="[1~2]",  # 비표준 -> 1~2
+            passage_topic="독서 과정과 배경지식",
+            key_vocabulary=["배경지식"],
+            passage_text=(
+                "독자는 글을 읽으며 자신의 배경지식을 동원해 의미를 능동적으로 구성한다. "
+                "이러한 상호작용은 글의 이해를 심화시킨다.\n2026학년도 6월 모의평가\n3 / 16"
+            ),
+            image_filename="kor_q1.png",
+            source_pdf="kor_prob.pdf",
+            answer_pdf="kor_ans.pdf",
+        )
+        kor_q2 = QuestionRecord(
+            id="kor__Q02",
+            exam_name=kor_exam,
+            q_num=2,
+            subject_category="국어",
+            curriculum_subject="독서(독서론)",
+            unit_name="핵심 논지 추론",
+            min_grade=1,
+            answer="2",
+            official_explanation="문맥상 의미 재구성에 대한 추론이 옳다.",
+            english_question_type="핵심 논지 추론",
+            passage_group_id="1~2",
+            passage_topic="독서 과정과 배경지식",
+            key_vocabulary=["배경지식"],
+            passage_text="독자는 글을 읽으며 자신의 배경지식을 동원한다.",  # 짧아서 desync
+            image_filename="kor_q2.png",
+            source_pdf="kor_prob.pdf",
+            answer_pdf="kor_ans.pdf",
+        )
+
+        all_recs = [sci_q1, eng_q1, eng_q32, eng_q40, eng_q41, eng_q42, kor_q1, kor_q2]
+        for r in all_recs:
+            _seed_files(self.storage, r)
+        self.storage.save_db(all_recs, sync_local_organized=False)
+
+        catalog_with_stds = copy.deepcopy(_load_curriculum_2022_catalog_readonly())
+        catalog_with_stds["categories"]["과학"]["standards"] = [
+            {
+                "code": "10통과1-01-01",
+                "subject": "통합과학1",
+                "unit": "물질과 규칙성",
+                "min_grade": 1,
+                "statement": "과학의 기본량과 측정 표준을 설명할 수 있다.",
+            }
+        ]
+        with patch("src.tagging_audit.rules_l1._load_curriculum_2022_catalog_readonly", return_value=catalog_with_stds):
+            rep = run_l1_audit(self.storage)
+        codes = {iss.rule_code for iss in rep.issues}
+        self.assertIn("CURR_ALIAS_SUBJECT", codes)
+        self.assertIn("CURR_FAKE_STANDARD_CODE", codes)
+        self.assertIn("CURR_EMPTY_PRINCIPLES", codes)
+        self.assertIn("CURR_TERMS_UNBALANCED", codes)
+        self.assertIn("ENG_SECTION_MISMATCH", codes)
+        self.assertIn("ENG_LISTENING_HAS_PASSAGE", codes)
+        self.assertIn("ENG_GROUP_ID_INVALID", codes)
+        self.assertIn("ENG_PASSAGE_INCOMPLETE_BLANK", codes)
+        self.assertIn("ENG_PASSAGE_EXAM_MARKERS", codes)
+        self.assertIn("ENG_SET_PASSAGE_DESYNC", codes)
+        self.assertIn("KOR_GROUP_ID_FORMAT", codes)
+        self.assertIn("KOR_SET_PASSAGE_DESYNC", codes)
+        self.assertIn("EXAM_MISSING_QNUM", codes)
+
+        fix_res = apply_safe_auto_fixes(self.storage, actor_user=self.admin_user)
+        self.assertGreater(fix_res.fixed_issue_count, 0)
+
+        # 자동 보정 후 재스캔 시 auto_fixable 이슈가 0건이어야 함 (멱등성)
+        rep_after = run_l1_audit(self.storage)
+        remaining_autofix = [i for i in rep_after.issues if i.auto_fixable]
+        self.assertEqual(remaining_autofix, [], f"남은 자동보정 이슈: {remaining_autofix}")
+
+        by_id = {r.id: r for r in self.storage.load_db_readonly()}
+        self.assertEqual(by_id["2026년_6월_고1_통합과학__Q01"].curriculum_subject, "물리학")
+        self.assertNotIn("그림", by_id["2026년_6월_고1_통합과학__Q01"].required_terms)
+        self.assertEqual(by_id["eng__Q01"].english_section, "듣기")
+        self.assertEqual(by_id["eng__Q01"].passage_text, "")
+        self.assertIn("uncertainty", by_id["eng__Q32"].passage_text)
+        self.assertNotIn("____", by_id["eng__Q32"].passage_text)
+        self.assertNotIn("[요약문]", by_id["eng__Q40"].passage_text)
+        self.assertEqual(by_id["eng__Q41"].passage_group_id, "41~42")
+        self.assertEqual(by_id["eng__Q41"].passage_text, by_id["eng__Q42"].passage_text)
+        self.assertEqual(by_id["kor__Q01"].passage_group_id, "1~2")
+        self.assertEqual(by_id["kor__Q01"].passage_text, by_id["kor__Q02"].passage_text)
+
+    def test_dismissal_fingerprint_auto_invalidation(self) -> None:
+        rec = QuestionRecord(
+            id="math__Q01",
+            exam_name="2026년 6월 고3 수학",
+            q_num=1,
+            subject_category="수학",
+            curriculum_subject="대수",
+            unit_name="지수와 로그",
+            min_grade=2,
+            core_principles=[],  # CURR_EMPTY_PRINCIPLES 유발
+            answer="3",
+            official_explanation="거듭제곱근의 성질을 적용하여 계산한다.",
+            image_filename="math_q1.png",
+            source_pdf="math_prob.pdf",
+            answer_pdf="math_ans.pdf",
+        )
+        _seed_files(self.storage, rec)
+        self.storage.save_db([rec], sync_local_organized=False)
+
+        rep1 = run_l1_audit(self.storage)
+        target_iss = next(i for i in rep1.issues if i.rule_code == "CURR_EMPTY_PRINCIPLES")
+        dismiss_audit_issue(
+            self.storage,
+            actor_user=self.admin_user,
+            issue_key=target_iss.issue_key,
+            data_fingerprint=target_iss.data_fingerprint,
+            reason="의도적 비움 확인",
+        )
+
+        rep2 = run_l1_audit(self.storage)
+        self.assertNotIn(target_iss.issue_key, [i.issue_key for i in rep2.issues])
+        self.assertIn(target_iss.issue_key, [i.issue_key for i in rep2.dismissed_issues])
+
+        # 문항 데이터 변경(해설 수정) -> fingerprint 변경 -> 정상 승인 자동 만료
+        rec.official_explanation = "지수의 확장 법칙을 적용해 간단히 계산한 풀이이다."
+        self.storage.save_db([rec], sync_local_organized=False)
+        rep3 = run_l1_audit(self.storage)
+        self.assertIn(target_iss.issue_key, [i.issue_key for i in rep3.issues])
+
+    def test_l2_ai_audit_and_patch_apply(self) -> None:
+        rec = QuestionRecord(
+            id="eng_ai__Q21",
+            exam_name="2026년 9월 고3 영어",
+            q_num=21,
+            subject_category="영어",
+            curriculum_subject="영어",
+            unit_name="함축적 의미 추론",
+            min_grade=1,
+            answer="1",  # 오답 -> AI가 4로 제안
+            official_explanation="임시 해설 요약 내용입니다.",
+            english_section="독해",
+            english_question_type="함축적 의미 추론",
+            passage_text=(
+                "Scientific progress relies heavily on questioning established assumptions "
+                "and testing novel hypotheses against empirical evidence."
+            ),
+            passage_topic="과학적 진보",
+            key_vocabulary=["empirical: 경험적인"],
+            image_filename="eng_ai_q21.png",
+            source_pdf="eng_ai_prob.pdf",
+            answer_pdf="eng_ai_ans.pdf",
+        )
+        _seed_files(self.storage, rec)
+        self.storage.save_db([rec], sync_local_organized=False)
+
+        mock_batch = AiBatchAuditOutput(
+            items=[
+                AiSingleAuditOutput(
+                    q_num=21,
+                    verdict="critical",
+                    summary="해설지 기준 정답 번호가 1이 아니라 4입니다.",
+                    issues=["정답 번호 불일치(DB: 1 / 해설지: 4)"],
+                    suggested_answer="4",
+                    suggested_passage_topic="과학적 진보와 기존 가정 검증",
+                    # 현재 값과 동일한 필드는 no-op로 필터링되어야 함
+                    suggested_english_question_type="함축적 의미 추론",
+                )
+            ]
+        )
+        with (
+            patch("src.gemini.core._build_client", return_value=object()),
+            patch("src.gemini.core.prepare_pdf_part", return_value=None),
+            patch("src.gemini.core._generate_structured_with_fallback", return_value=mock_batch),
+            patch("src.pdf_parser.extract_answer_snippets_from_pdf", return_value=({21: "정답 ④"}, True)),
+        ):
+            ai_recs = audit_exam_with_ai(
+                self.storage,
+                "fake-server-key",
+                actor_user=self.admin_user,
+                exam_name="2026년 9월 고3 영어",
+            )
+
+        self.assertEqual(len(ai_recs), 1)
+        self.assertEqual(ai_recs[0].verdict, "critical")
+        self.assertEqual(set(ai_recs[0].suggested_fields.keys()), {"answer", "passage_topic"})
+
+        patch_res = apply_ai_suggested_patches(
+            self.storage,
+            actor_user=self.admin_user,
+            question_ids=[rec.id],
+        )
+        self.assertEqual(patch_res.applied_question_ids, [rec.id])
+        updated = self.storage.load_db_readonly()[0]
+        self.assertEqual(updated.answer, "4")
+        self.assertEqual(updated.passage_topic, "과학적 진보와 기존 가정 검증")
+        self.assertEqual(updated.core_principles, ["과학적 진보와 기존 가정 검증"])
+
+        state_after = self.storage.load_tagging_audit_state_readonly()
+        ai_after = state_after.ai_audits[rec.id]
+        self.assertEqual(ai_after.verdict, "ok")
+        self.assertEqual(ai_after.data_fingerprint, compute_question_fingerprint(updated))
+        self.assertTrue(any(h.action == "AI_PATCH_APPLY" for h in state_after.history))
+
+    def test_auto_l1_hook_and_storage_prune_on_delete_rename(self) -> None:
+        bad_eng = QuestionRecord(
+            id="hook_eng__Q25",
+            exam_name="2026년 3월 고2 영어",
+            q_num=25,
+            subject_category="영어",
+            curriculum_subject="영어",
+            unit_name="도표",
+            min_grade=1,
+            answer="",  # critical
+            official_explanation="도표 일치 문항 해설입니다.",
+            english_section="독해",
+            english_question_type="도표",
+            passage_text="short",  # critical
+        )
+        flagged, counts = apply_l1_review_flags_to_records([bad_eng], self.storage)
+        self.assertTrue(flagged[0].needs_review)
+        self.assertGreaterEqual(counts["critical"], 2)
+        self.assertTrue(any("COMMON_EMPTY_ANSWER" in n for n in flagged[0].review_notes))
+
+        keep_rec = QuestionRecord(
+            id="keep__Q01",
+            exam_name="2026년 3월 고1 영어",
+            q_num=1,
+            subject_category="영어",
+            curriculum_subject="영어",
+            unit_name="목적",
+            min_grade=1,
+            answer="1",
+            official_explanation="보존용 다른 회차 문항 해설입니다.",
+            english_section="듣기",
+            english_question_type="목적",
+        )
+        self.storage.save_db([*flagged, keep_rec], sync_local_organized=False)
+        dismiss_audit_issue(
+            self.storage,
+            actor_user=self.admin_user,
+            issue_key="2026년 3월 고2 영어::EXAM_MISSING_QNUM",
+            data_fingerprint="fp1",
+        )
+        self.storage.rename_exam("2026년 3월 고2 영어", "2026년 3월 고2 영어(보정)")
+        st_renamed = self.storage.load_tagging_audit_state_readonly()
+        self.assertIn("2026년 3월 고2 영어(보정)::EXAM_MISSING_QNUM", st_renamed.dismissals)
+
+        self.storage.delete_exam("2026년 3월 고2 영어(보정)")
+        st_pruned = self.storage.load_tagging_audit_state_readonly()
+        self.assertNotIn("2026년 3월 고2 영어(보정)::EXAM_MISSING_QNUM", st_pruned.dismissals)
+
+
+if __name__ == "__main__":
+    unittest.main()

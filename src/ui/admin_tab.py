@@ -709,9 +709,17 @@ def _render_db_admin_hub(ctx: AppContext) -> None:
 
 def _render_admin_panel(ctx: AppContext) -> None:
     render_page_header("관리자")
-    tab_members, tab_db, tab_server = create_lazy_tabs(
+    try:
+        last_l1 = ctx.storage.load_tagging_audit_state_readonly().last_l1_summary or {}
+        crit_cnt = int(last_l1.get("critical_count", 0) or 0)
+    except Exception:
+        crit_cnt = 0
+    audit_tab_lbl = f"🛡️ 태깅 무결성 ({crit_cnt})" if crit_cnt > 0 else "🛡️ 태깅 무결성"
+
+    tab_members, tab_audit, tab_db, tab_server = create_lazy_tabs(
         [
             "회원 · 결제",
+            audit_tab_lbl,
             "DB · 풀",
             "서버",
         ],
@@ -721,6 +729,12 @@ def _render_admin_panel(ctx: AppContext) -> None:
     with tab_members:
         if is_container_open(tab_members):
             _render_member_and_billing_admin_section(ctx)
+
+    with tab_audit:
+        if is_container_open(tab_audit):
+            from src.ui.admin_tagging_audit import render_tagging_integrity_admin_section
+
+            render_tagging_integrity_admin_section(ctx)
 
     with tab_db:
         if is_container_open(tab_db):

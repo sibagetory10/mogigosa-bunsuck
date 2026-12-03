@@ -118,6 +118,23 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "EnglishVocabChoiceTransformSpec",
         "EnglishVocabChoiceTripleItem",
     ),
+    "src.models.tagging_audit": (
+        "AiAuditVerdict",
+        "AiBatchAuditOutput",
+        "AiQuestionAuditRecord",
+        "AiSingleAuditOutput",
+        "AuditDismissal",
+        "AuditHistoryEntry",
+        "AuditIssue",
+        "AuditScope",
+        "AuditSeverity",
+        "AuditSource",
+        "AutoFixResult",
+        "L1AuditReport",
+        "L1ExamHealthRow",
+        "PatchApplyResult",
+        "TaggingAuditState",
+    ),
 }
 
 _SYMBOL_TO_MODULE: dict[str, str] = {

@@ -824,6 +824,19 @@ def _tag_and_save_single_exam_inner(
     _status("💾 전체 문항 및 과목·회차별 정리 파일 로컬 영구 저장 중...")
     sync_err: str | None = None
     if newly_saved:
+        try:
+            from src.tagging_audit.rules_l1 import apply_l1_review_flags_to_records
+
+            l1_cbooks = (
+                None
+                if (is_english_exam or is_korean_exam)
+                else storage.load_concept_books()
+            )
+            apply_l1_review_flags_to_records(
+                newly_saved, storage, concept_books=l1_cbooks
+            )
+        except Exception:
+            pass
         with storage._lock:
             latest_records = storage.load_db()
             if replace_exam_records:
@@ -841,6 +854,12 @@ def _tag_and_save_single_exam_inner(
             )
         try:
             _build_cached_exam_exports.clear()
+        except Exception:
+            pass
+        try:
+            from src.tagging_audit.rules_l1 import refresh_l1_summary_cache
+
+            refresh_l1_summary_cache(storage)
         except Exception:
             pass
     _prog(1.0)

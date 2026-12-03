@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.storage.analysis_pool_store import AnalysisPoolStoreMixin
+from src.storage.audit_store import TaggingAuditStoreMixin
 from src.storage.base import (
     _GLOBAL_CACHE_LOCK,
     _GLOBAL_JSON_CACHE,
@@ -26,6 +27,7 @@ from src.storage.vocab_store import VocabStoreMixin
 
 class StorageManager(
     ExamStoreMixin,
+    TaggingAuditStoreMixin,
     UserExamsStoreMixin,
     PaymentStoreMixin,
     EnglishPoolStoreMixin,

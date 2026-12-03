@@ -120,6 +120,7 @@ class StorageBase:
         self.ingest_worker_state_path = self.local_root / "ingest_worker_state.json"
         self.update_pending_path = self.local_root / ".update_pending"
         self.ingest_spool_dir = self.local_root / "ingest_spool"
+        self.tagging_audit_state_path = self.local_root / "tagging_audit_state.json"
 
         self.concept_root = Path(concept_root)
         self.concept_books_path = self.concept_root / "concept_books.json"

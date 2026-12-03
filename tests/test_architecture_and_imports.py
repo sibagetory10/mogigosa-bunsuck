@@ -31,6 +31,7 @@ class ArchitectureAndImportsTests(unittest.TestCase):
             "src.pdf",
             "src.pdf_parser",
             "src.storage",
+            "src.tagging_audit",
             "src.text_formatter",
         )
         for pkg_name in package_names:
@@ -53,6 +54,9 @@ class ArchitectureAndImportsTests(unittest.TestCase):
             "import src.ingest_queue\n"
             "assert 'streamlit' not in sys.modules, 'src.ingest_queue eagerly imported streamlit'\n"
             "assert 'google.genai' not in sys.modules, 'src.ingest_queue eagerly imported google.genai'\n"
+            "import src.tagging_audit\n"
+            "assert 'streamlit' not in sys.modules, 'src.tagging_audit eagerly imported streamlit'\n"
+            "assert 'google.genai' not in sys.modules, 'src.tagging_audit eagerly imported google.genai'\n"
             "print('COLD_OK')\n"
         )
         proc = subprocess.run(
