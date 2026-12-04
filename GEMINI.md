@@ -85,7 +85,7 @@
 - **`src/auth/` (`tokens.py`, `oauth.py`, `accounts.py`, `quota.py`, `payments.py`, `__init__.py`)**: PBKDF2 인증, 서명 세션 토큰, Google OAuth 2.0, 30일 유료 만료·환불 부채 상계·결제 승인 서비스, 등급·크레딧 쿼터 관리.
 - **`src/storage/` (`base.py` 상한 256 캐시, `media_opt.py` PNG/PDF 압축·중복 정리, `exam_store.py` 단일 저장 & `load_db_readonly`/`load_users_readonly`, `audit_store.py`, `study_material_store.py`, `user_exams_store.py`, `payment_store.py`, `english_pool_store.py`, `korean_pool_store.py`, `analysis_pool_store.py`, `vocab_store.py`, `__init__.py`)**: `StorageManager` — `threading.RLock`, `_atomic_write_text`/`_bytes`, `mtime_ns` 캐시, `get_db_summary_counts()` (`scripts/compact_exam_storage.py` 정리 지원).
 - **`src/tagging_audit/` (`__init__.py` PEP 562 지연 export, `permissions.py`, `fingerprint.py`, `rules_l1.py`, `rules_l1_checks.py`←`rules_l1_exam`/`rules_l1_question`, `autofix.py`, `ai_auditor.py`)**: `ADMIN` 전용 2단계 태깅 무결성 L1/L2 검사·자동 보정·Diff 반영 엔진.
-- **`src/curriculum_2022/` (`catalog.py`, `importers.py`, `grounding.py`, `__init__.py`)**: 2022 개정 교육과정 편제표·NCIC 성취기준 로드·파싱·검증.
+- **`src/curriculum_2022/` (`catalog.py`, `importers.py`, `seed_builder.py`, `grounding.py`, `__init__.py`)**: 2022/2015 교육과정 편제표·NCIC 성취기준 자동 시드 병합·파싱·검증.
 - **`src/pdf_parser/` (`common.py`, `metadata_and_pairing.py`, `concept_slicer.py`, `study_material_parser.py`, `exam_cropper.py`←`exam_cropper_layout`, `english_pdf_layout.py`, `english_problem_extractor.py`, `english_translation_extractor.py`, `english_sentence_aligner.py`, `english_source_extractor.py`, `__init__.py`)**: PyMuPDF 문항 크롭, 2단 파싱, 개념서 슬라이싱, 학습지 파싱, 해설지 매칭, 영어 `[해석]` DP 정렬.
 - **`src/pdf/` (`styles.py`←`styles_exam`/`analysis`/`vocab`, `common.py`, `poetry_renderer.py`←`poetry_layout`, `korean_analysis_pdf.py`, `english_analysis_pdf.py`, `exam_pdf_blocks.py`, `exam_pdf.py`, `vocab_pdf.py`, `__init__.py`)**: 맞춤형 2단 시험지, 국어·영어 지문 분석지, 영단어장 PDF 렌더링.
 - **`src/diagram_renderer/` (`primitives.py`, `academic_charts.py`←`core`/`logic`, `literature_charts.py`, `card_layouts.py`←`compact_layouts`, `__init__.py`)**: Pillow 기반 국어·영어 지문 시각 구조도 PNG 렌더링.
@@ -99,7 +99,7 @@
 
 - **Git 추적 정적 데이터 (`data/`)**:
   - `data/csat_vocab_seed.json`: 수능 필수 영단어 내장 시드 DB
-  - `data/curriculum_2022.json` & `data/curriculum_2022_moe_seed.json`: 2022 개정 교육과정 편제표 및 교육부 고시 제2022-33호 시드
+  - `data/curriculum_2022.json` & `data/curriculum_2022_moe_seed.json`: 2022 개정 교육과정 편제표 및 교육부 고시 제2022-33호(별책 5·6·7·8·9·14) + 2015 개정(제2015-74호·제2018-162호·제2020-236호) 통합 공식 성취기준 시드(2,191건)
 - **런타임 영구 DB (`.gitignore` 제외 대상, 서버 디스크 보존)**:
   - `exam_db/db.json`: 전체 기출 문항 메타데이터 단일 영구 저장 (`과목별_기출DB` 중복 복사 폐지 · HTML/MD/JSONL/JSON은 DB 탐색기 온디맨드 생성)
   - `exam_db/tagging_audit_state.json`: 관리자 태깅 무결성 정상 승인(해시 기반)·L2 AI 대조 캐시·감사 이력·최근 L1 요약

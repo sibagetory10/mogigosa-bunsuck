@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any, Sequence
 
-from src.curriculum_2022.catalog import normalize_subject_2022
+from src.curriculum_2022.catalog import normalize_standard_code, normalize_subject_2022
 from src.curriculum_2022.grounding import (
     _EVERYDAY_TERM_STOPWORDS,
     _STD_CODE_ONLY_RE,
@@ -228,9 +228,9 @@ def _audit_curriculum_question_l1(
     subj = rec.subject_category
     cat_entry = catalog.get("categories", {}).get(subj, {})
     loaded_stds = {
-        (s.get("code") or "").strip(): s
+        normalize_standard_code(s.get("code") or ""): s
         for s in (cat_entry.get("standards") or [])
-        if s.get("code")
+        if (s.get("code") or "").strip()
     }
     norm_subj, is_official, subj_meta, was_alias = normalize_subject_2022(
         rec.curriculum_subject, subject_category=subj, catalog=catalog
@@ -257,7 +257,7 @@ def _audit_curriculum_question_l1(
     cleaned_codes: list[str] = []
     seen_c: set[str] = set()
     for rc in ([rec.standard_code] if rec.standard_code else []) + list(rec.standard_codes or []):
-        c = re.sub(r"[\[\]\s]+", "", rc or "")
+        c = normalize_standard_code(rc or "")
         if c and c not in seen_c:
             seen_c.add(c)
             cleaned_codes.append(c)

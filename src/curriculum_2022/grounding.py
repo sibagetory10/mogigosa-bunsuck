@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 from src.curriculum_2022.catalog import (
     _canon_subject_key,
     _load_curriculum_2022_catalog_readonly,
+    normalize_standard_code,
     normalize_subject_2022,
 )
 
@@ -59,7 +60,7 @@ _EVERYDAY_TERM_STOPWORDS = frozenset(
         "h",
     }
 )
-_STD_CODE_ONLY_RE = re.compile(r"^\[?(?:10|12)[가-힣0-9ⅠⅡ]+(?:\d+)?(?:-\d{2}){1,2}\]?$")
+_STD_CODE_ONLY_RE = re.compile(r"^\[?(?:10|12)[가-힣0-9ⅠⅡI]+(?:\d+)?(?:-\d{2}){1,2}\]?$")
 def validate_standards_only(
     standard_code: str,
     standard_codes: Sequence[str],
@@ -73,16 +74,16 @@ def validate_standards_only(
     cat_obj = catalog or _load_curriculum_2022_catalog_readonly()
     cat_entry = cat_obj.get("categories", {}).get(subject_category, {})
     loaded_stds = {
-        (s.get("code") or "").strip(): s
+        normalize_standard_code(s.get("code") or ""): s
         for s in (cat_entry.get("standards") or [])
-        if s.get("code")
+        if (s.get("code") or "").strip()
     }
 
-    std_code = re.sub(r"[\[\]\s]+", "", standard_code or "")
+    std_code = normalize_standard_code(standard_code or "")
     cleaned_codes: list[str] = []
     seen_codes: set[str] = set()
     for rc in ([std_code] if std_code else []) + list(standard_codes or []):
-        c = re.sub(r"[\[\]\s]+", "", rc or "")
+        c = normalize_standard_code(rc or "")
         if c and c not in seen_codes:
             seen_codes.add(c)
             cleaned_codes.append(c)
@@ -189,8 +190,12 @@ def build_tagging_grounding_context(
             for s_name, u_list in filtered_units.items():
                 blocks.append(f"- {s_name}: {', '.join(u_list)}")
 
-    # 4) NCIC 공식 고시 PDF에서 파싱된 성취기준 (대상 과목 + 고1 공통만 동적 필터링)
-    standards = entry.get("standards") or []
+    # 4) NCIC 공식 고시 PDF에서 파싱된 성취기준 (신규 태깅 프롬프트는 2022 개정만 주입 + 과목 필터링)
+    standards = [
+        s
+        for s in (entry.get("standards") or [])
+        if (s.get("curriculum") or "2022") != "2015"
+    ]
     if standards:
         primary_stds: list[dict[str, Any]] = []
         common_stds: list[dict[str, Any]] = []
@@ -303,9 +308,9 @@ def validate_and_normalize_extracted_tag(
     cat_obj = catalog or _load_curriculum_2022_catalog_readonly()
     cat_entry = cat_obj.get("categories", {}).get(subject_category, {})
     loaded_stds = {
-        (s.get("code") or "").strip(): s
+        normalize_standard_code(s.get("code") or ""): s
         for s in (cat_entry.get("standards") or [])
-        if s.get("code")
+        if (s.get("code") or "").strip()
     }
 
     review_notes: list[str] = list(getattr(extracted, "review_notes", []) or [])
@@ -325,12 +330,12 @@ def validate_and_normalize_extracted_tag(
         review_notes.append(f"2022 '{subject_category}' 공식 과목 목록에서 확인되지 않은 과목명입니다: {extracted.curriculum_subject}")
 
     # 복수 성취기준 코드 정제·동기화 및 할루시네이션 검출
-    std_code = re.sub(r"[\[\]\s]+", "", getattr(extracted, "standard_code", "") or "")
+    std_code = normalize_standard_code(getattr(extracted, "standard_code", "") or "")
     raw_codes = list(getattr(extracted, "standard_codes", []) or [])
     cleaned_codes: list[str] = []
     seen_codes: set[str] = set()
     for rc in ([std_code] if std_code else []) + raw_codes:
-        c = re.sub(r"[\[\]\s]+", "", rc or "")
+        c = normalize_standard_code(rc or "")
         if c and c not in seen_codes:
             seen_codes.add(c)
             cleaned_codes.append(c)

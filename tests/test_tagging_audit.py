@@ -507,6 +507,103 @@ class TaggingAuditTests(unittest.TestCase):
         st_pruned = self.storage.load_tagging_audit_state_readonly()
         self.assertNotIn("2026년 3월 고2 영어(보정)::EXAM_MISSING_QNUM", st_pruned.dismissals)
 
+    def test_2022_ethics_and_2015_curriculum_standards_validation(self) -> None:
+        from src.curriculum_2022.grounding import build_tagging_grounding_context
+
+        catalog = _load_curriculum_2022_catalog_readonly()
+        soc_codes = {s["code"] for s in catalog["categories"]["사회"]["standards"]}
+        kor_codes = {s["code"] for s in catalog["categories"]["국어"]["standards"]}
+        self.assertFalse(any(c.startswith("12경수") for c in soc_codes))
+        self.assertFalse(any(c.startswith("12영문") for c in kor_codes))
+
+        grounding_eth = build_tagging_grounding_context("사회", "2026년 6월 고3 생활과 윤리", catalog=catalog)
+        self.assertIn("12현윤01-01", grounding_eth)
+        self.assertNotIn("12생윤01-01", grounding_eth)
+
+        valid_cases = [
+            ("soc_22_eth", "사회", "현대사회와 윤리", "12현윤01-01"),
+            ("soc_22_ys", "사회", "윤리와 사상", "12윤사01-01"),
+            ("soc_15_eth", "사회", "현대사회와 윤리", "12생윤01-01"),
+            ("soc_15_econ", "사회", "경제", "12경제05-01"),
+            ("soc_15_pol", "사회", "정치", "12정법01-01"),
+            ("sci_15_phy_u", "과학", "물리학", "12물리Ⅰ01-01"),
+            ("sci_15_phy_a", "과학", "물리학", "12물리I01-01"),
+            ("math_15_m1", "수학", "대수", "12수학Ⅰ01-01"),
+            ("hist_18_k1", "한국사", "한국사1", "10한사02-05"),
+            ("eng_15_e1", "영어", "영어Ⅰ", "12영I01-01"),
+        ]
+        records: list[QuestionRecord] = []
+        for idx, (qid, subj_cat, curr_subj, std_code) in enumerate(valid_cases, start=1):
+            rec = QuestionRecord(
+                id=qid,
+                exam_name=f"검증_회차_{subj_cat}",
+                q_num=idx if subj_cat != "영어" else 18,
+                subject_category=subj_cat,
+                curriculum_subject=curr_subj,
+                unit_name="검증 단원",
+                min_grade=2 if std_code.startswith("12") else 1,
+                core_principles=["핵심 원리"],
+                standard_code=std_code,
+                standard_codes=[std_code],
+                grade_evidence="검증 근거",
+                answer="1",
+                official_explanation="공식 해설 검증용 충분한 길이의 텍스트입니다.",
+                english_section="독해" if subj_cat == "영어" else "",
+                english_question_type="주제 추론" if subj_cat == "영어" else "",
+                passage_text=("This is a sufficiently long English reading passage for validation purposes in tests." if subj_cat == "영어" else ""),
+                passage_topic="검증 주제" if subj_cat == "영어" else "",
+                key_vocabulary=["valid: 유효한"] if subj_cat == "영어" else [],
+                image_filename=f"{qid}.png",
+                source_pdf=f"{subj_cat}_prob.pdf",
+                answer_pdf=f"{subj_cat}_ans.pdf",
+            )
+            _seed_files(self.storage, rec)
+            records.append(rec)
+
+        fake_econ = QuestionRecord(
+            id="soc_fake_econ",
+            exam_name="검증_회차_사회",
+            q_num=19,
+            subject_category="사회",
+            curriculum_subject="경제",
+            unit_name="검증 단원",
+            min_grade=2,
+            core_principles=["핵심 원리"],
+            standard_code="12경제99-99",
+            standard_codes=["12경제99-99"],
+            answer="1",
+            official_explanation="가짜 성취기준 코드 탐지 검증용 해설입니다.",
+            image_filename="soc_fake_econ.png",
+            source_pdf="사회_prob.pdf",
+            answer_pdf="사회_ans.pdf",
+        )
+        fake_eth = QuestionRecord(
+            id="soc_fake_eth",
+            exam_name="검증_회차_사회",
+            q_num=20,
+            subject_category="사회",
+            curriculum_subject="현대사회와 윤리",
+            unit_name="검증 단원",
+            min_grade=2,
+            core_principles=["핵심 원리"],
+            standard_code="12현윤99-99",
+            standard_codes=["12현윤99-99"],
+            answer="1",
+            official_explanation="가짜 도덕과 성취기준 코드 탐지 검증용 해설입니다.",
+            image_filename="soc_fake_eth.png",
+            source_pdf="사회_prob.pdf",
+            answer_pdf="사회_ans.pdf",
+        )
+        _seed_files(self.storage, fake_econ)
+        _seed_files(self.storage, fake_eth)
+        records.extend([fake_econ, fake_eth])
+
+        self.storage.save_db(records, sync_local_organized=False)
+        rep = run_l1_audit(self.storage)
+
+        fake_issues = [i for i in rep.issues if i.rule_code in ("CURR_FAKE_STANDARD_CODE", "LANG_FAKE_STANDARD_CODE")]
+        self.assertEqual({i.question_id for i in fake_issues}, {"soc_fake_econ", "soc_fake_eth"})
+
 
 if __name__ == "__main__":
     unittest.main()

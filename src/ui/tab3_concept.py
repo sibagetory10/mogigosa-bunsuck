@@ -50,18 +50,22 @@ def _render_ncic_curriculum_manager(key_prefix: str = "ncic", ctx: AppContext | 
 
         stats = get_catalog_summary_stats()
         st.caption(
-            "기본적으로 2022 교육부 고시(제2022-33호) 공식 과목 편제표가 내장되어 있으며, "
-            "국가교육과정정보센터(ncic.re.kr)의 [별책 5(국어) / 별책 7(사회·한국사) / 별책 8(수학) / 별책 9(과학) / 별책 14(영어)] PDF를 올리면 "
+            "기본적으로 2022 개정(제2022-33호 별책 5·6·7·8·9·14) + 2015 개정(제2015-74호·제2018-162호·제2020-236호) 공식 성취기준이 내장되어 있으며, "
+            "국가교육과정정보센터(ncic.re.kr)의 [별책 5(국어) / 별책 6(도덕) / 별책 7(사회·한국사) / 별책 8(수학) / 별책 9(과학) / 별책 14(영어)] PDF를 올리면 "
             "공식 성취기준 코드가 기준표에 누적되어 태깅 할루시네이션 검증이 한층 엄격해집니다."
         )
+        def _std_delta(c: str) -> str:
+            d = stats[c]
+            return f"성취기준 {d['standards']}개 (2022 {d.get('standards_2022', d['standards'])} · 2015 {d.get('standards_2015', 0)})"
+
         r1 = st.columns(3)
-        r1[0].metric("국어 기준표", f"{stats['국어']['subjects']}과목", f"성취기준 {stats['국어']['standards']}개")
-        r1[1].metric("영어 기준표", f"{stats['영어']['subjects']}과목", f"성취기준 {stats['영어']['standards']}개")
-        r1[2].metric("수학 기준표", f"{stats['수학']['subjects']}과목", f"성취기준 {stats['수학']['standards']}개")
+        r1[0].metric("국어 기준표", f"{stats['국어']['subjects']}과목", _std_delta("국어"))
+        r1[1].metric("영어 기준표", f"{stats['영어']['subjects']}과목", _std_delta("영어"))
+        r1[2].metric("수학 기준표", f"{stats['수학']['subjects']}과목", _std_delta("수학"))
         r2 = st.columns(3)
-        r2[0].metric("사회 기준표", f"{stats['사회']['subjects']}과목", f"성취기준 {stats['사회']['standards']}개")
-        r2[1].metric("과학 기준표", f"{stats['과학']['subjects']}과목", f"성취기준 {stats['과학']['standards']}개")
-        r2[2].metric("한국사 기준표", f"{stats['한국사']['subjects']}과목", f"성취기준 {stats['한국사']['standards']}개")
+        r2[0].metric("사회 기준표", f"{stats['사회']['subjects']}과목", _std_delta("사회"))
+        r2[1].metric("과학 기준표", f"{stats['과학']['subjects']}과목", _std_delta("과학"))
+        r2[2].metric("한국사 기준표", f"{stats['한국사']['subjects']}과목", _std_delta("한국사"))
 
         if not can_admin_shared_db(ctx.current_user if ctx is not None else None):
             st.caption("🔒 공식 교육과정 기준표 동기화 · PDF 반영 · 초기화는 최고 관리자(ADMIN) 전용입니다.")
@@ -103,7 +107,7 @@ def _render_ncic_curriculum_manager(key_prefix: str = "ncic", ctx: AppContext | 
         nc1, nc2 = st.columns([2, 1])
         with nc1:
             ncic_pdf = st.file_uploader(
-                "NCIC 2022 교육과정 고시 PDF 업로드 (별책 5 국어 / 7 사회·한국사 / 8 수학 / 9 과학 / 14 영어)",
+                "NCIC 교육과정 고시 PDF 업로드 (별책 5 국어 / 6 도덕 / 7 사회·한국사 / 8 수학 / 9 과학 / 14 영어)",
                 type=["pdf"],
                 key=f"{key_prefix}_ncic_pdf",
             )

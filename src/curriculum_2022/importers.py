@@ -17,10 +17,13 @@ from src.curriculum_2022.catalog import (
     _load_curriculum_2022_catalog_readonly,
     load_curriculum_2022_catalog,
     merge_ncic_standards_to_catalog,
+    normalize_standard_code,
     normalize_subject_2022,
+    resolve_standard_code_meta,
 )
 
-_NCIC_STD_LINE_RE = re.compile(r"\[((?:10|12)[가-힣0-9ⅠⅡ]+(?:\d+)?(?:-\d{2}){1,2})\]\s*(.*)")
+_NCIC_STD_LINE_RE = re.compile(r"\[((?:10|12)[가-힣0-9ⅠⅡI]+(?:\d+)?(?:-\d{2}){1,2})\]\s*(.*)")
+_MORAL_2015_STD_LINE_RE = re.compile(r"\[((?:생윤|윤사|고윤)\d{2}-\d{2})\]\s*(.*)")
 def _infer_category_from_std(code: str, subject_name: str, fallback_cat: str) -> str:
     txt = f"{code} {subject_name}"
     if any(k in txt for k in ("한사", "한국사")):
@@ -42,8 +45,9 @@ def _parse_curriculum_text_lines(
     raw_lines: Iterable[str],
     subject_category_hint: str = "",
     catalog: dict[str, Any] | None = None,
+    curriculum_version: str = "2022",
 ) -> list[dict[str, Any]]:
-    """원문 텍스트 줄 목록(PDF/HWP 공통)에서 2022 성취기준 코드·과목·단원·문장을 추출한다."""
+    """원문 텍스트 줄 목록(PDF/HWP 공통)에서 2022/2015 성취기준 코드·과목·단원·문장을 추출한다."""
     cat_obj = catalog or _load_curriculum_2022_catalog_readonly()
     all_subject_names: list[str] = []
     for cat_entry in cat_obj.get("categories", {}).values():
@@ -60,7 +64,9 @@ def _parse_curriculum_text_lines(
     active_item: dict[str, Any] | None = None
 
     for raw_line in raw_lines:
-        line = re.sub(r"\s+", " ", raw_line).strip()
+        safe_line = raw_line.encode("utf-8", "ignore").decode("utf-8")
+        line = re.sub(r"[\x00-\x08\x0b-\x1f]", " ", safe_line)
+        line = re.sub(r"\s+", " ", line).strip()
         if not line:
             continue
 
@@ -78,25 +84,33 @@ def _parse_curriculum_text_lines(
                 current_unit = cleaned_u
 
         m = _NCIC_STD_LINE_RE.match(line)
-        if m:
+        m_moral = None if m else _MORAL_2015_STD_LINE_RE.match(line)
+        if m or m_moral:
             if active_item is not None:
                 active_item["statement"] = re.sub(r"\s+", " ", active_item["statement"]).strip()[:320]
                 if active_item["code"] not in seen_codes and active_item["statement"]:
                     parsed_items.append(active_item)
                     seen_codes.add(active_item["code"])
 
-            std_code = m.group(1).strip()
-            rest = m.group(2).strip()
+            raw_code = m.group(1).strip() if m else ("12" + m_moral.group(1).strip())  # type: ignore[union-attr]
+            std_code = normalize_standard_code(raw_code)
+            rest = (m.group(2) if m else m_moral.group(2)).strip()  # type: ignore[union-attr]
             grade_int = 1 if std_code.startswith("10") else 2
-            inferred_cat = _infer_category_from_std(std_code, current_subject, subject_category_hint)
-            norm_subj, _, _, _ = normalize_subject_2022(current_subject, inferred_cat, cat_obj)
+            meta = resolve_standard_code_meta(std_code)
+            if meta is not None:
+                inferred_cat, eff_subj = meta
+            else:
+                inferred_cat = _infer_category_from_std(std_code, current_subject, subject_category_hint)
+                norm_subj, _, _, _ = normalize_subject_2022(current_subject, inferred_cat, cat_obj)
+                eff_subj = norm_subj or current_subject
             active_item = {
                 "code": std_code,
                 "category": inferred_cat,
-                "subject": norm_subj or current_subject,
+                "subject": eff_subj,
                 "unit": current_unit,
                 "min_grade": grade_int,
                 "statement": rest,
+                "curriculum": curriculum_version,
             }
             continue
 
@@ -263,6 +277,15 @@ def _extract_hwp_text(hwp_bytes: bytes) -> str:
                         continue
                     if code in (10, 13):
                         chars.append("\n")
+                    elif 0xD800 <= code <= 0xDBFF and i + 4 <= len(rec):
+                        low = struct.unpack_from("<H", rec, i + 2)[0]
+                        if 0xDC00 <= low <= 0xDFFF:
+                            cp = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
+                            chars.append(chr(cp))
+                            i += 4
+                            continue
+                    elif 0xD800 <= code <= 0xDFFF:
+                        pass
                     elif code >= 32:
                         chars.append(chr(code))
                     i += 2
@@ -299,6 +322,7 @@ def _extract_moe_zip_items(
     """교육부 고시 제2022-33호 ZIP 바이너리에서 별책 HWP 성취기준을 추출한다."""
     hint_rules: list[tuple[str, str]] = [
         ("국어과", "국어"),
+        ("도덕과", "사회"),
         ("영어과", "영어"),
         ("수학과", "수학"),
         ("사회과", "사회"),
@@ -324,6 +348,7 @@ def _extract_moe_zip_items(
                 txt.splitlines(),
                 subject_category_hint=matched_hint,
                 catalog=catalog,
+                curriculum_version="2022",
             )
             filtered_items = [it for it in items if it.get("category") in target_set]
             per_file_counts[fname] = len(filtered_items)
@@ -337,11 +362,12 @@ def fetch_and_sync_moe_2022_curriculum(
     timeout: int = 8,
     total_timeout: int = 15,
     allow_seed_fallback: bool = True,
+    include_2015: bool = True,
 ) -> dict[str, Any]:
     """
-    교육부(moe.go.kr) 고시 제2022-33호 공식 원문 ZIP(별책 5·7·8·9·14)을 웹에서 직접 내려받아
-    국어·영어·수학·사회·과학·한국사 성취기준을 자동 파싱·병합한다.
-    해외 서버 IP 차단/지연 등으로 웹 접속이 제한시간 내에 실패하면 내장 공식 원문 시드로 즉시 폴백한다.
+    교육부(moe.go.kr) 고시 제2022-33호 공식 원문 ZIP(별책 5·6·7·8·9·14)을 웹에서 직접 내려받아
+    국어·영어·수학·사회·과학·한국사 성취기준을 자동 파싱·병합하고, 필요 시 내장 2015 개정(2015-74/2018-162/2020-236)
+    공식 성취기준도 함께 병합한다.
     """
     cat_obj = load_curriculum_2022_catalog()
     target_set = set(target_categories) if target_categories else set(CURRICULUM_CATEGORIES)
@@ -356,12 +382,30 @@ def fetch_and_sync_moe_2022_curriculum(
         all_extracted, per_file_counts = _extract_moe_zip_items(zip_bytes, target_set, cat_obj)
         if not all_extracted:
             raise ValueError("교육부 원문 ZIP에서 추출된 성취기준이 0건입니다.")
+        if include_2015 and _MOE_SEED_PATH.exists():
+            try:
+                seed_raw = json.loads(_MOE_SEED_PATH.read_text(encoding="utf-8"))
+                seen_22 = {normalize_standard_code(it.get("code") or "") for it in all_extracted}
+                for it in seed_raw.get("items") or []:
+                    if it.get("category") not in target_set:
+                        continue
+                    code = normalize_standard_code(it.get("code") or "")
+                    if code and code not in seen_22 and (it.get("curriculum") or "2022") == "2015":
+                        all_extracted.append({**it, "code": code})
+                        seen_22.add(code)
+            except Exception:
+                pass
     except Exception as exc:
         if not (allow_seed_fallback and _MOE_SEED_PATH.exists()):
             raise
         seed_raw = json.loads(_MOE_SEED_PATH.read_text(encoding="utf-8"))
         seed_items = seed_raw.get("items") or []
-        all_extracted = [it for it in seed_items if it.get("category") in target_set]
+        all_extracted = [
+            it
+            for it in seed_items
+            if it.get("category") in target_set
+            and (include_2015 or (it.get("curriculum") or "2022") != "2015")
+        ]
         per_file_counts = dict(seed_raw.get("files") or {})
         source_mode = "seed_fallback"
         fallback_reason = str(exc)
@@ -375,3 +419,15 @@ def fetch_and_sync_moe_2022_curriculum(
         "source": source_mode,
         "fallback_reason": fallback_reason,
     }
+
+
+from src.curriculum_2022.seed_builder import (  # noqa: E402
+    _MOE_2015_74_REFERER,
+    _MOE_2015_74_ZIP_URL,
+    _MOE_2018_162_KOREAN_HISTORY_ADDITIONS,
+    _MOE_2020_236_MATH_HWP_URL,
+    _MOE_2020_236_REFERER,
+    _download_url_bytes,
+    _extract_moe_2015_zip_items,
+    build_combined_moe_seed_payload,
+)
