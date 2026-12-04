@@ -14,6 +14,7 @@ from src.models import (
     QuestionRecord,
     normalize_english_group_id,
 )
+from src.text_formatter.general import CIRCLED_NUMS
 from src.ui.common import (
     _usage_scope,
     format_credit_balance_inline,
@@ -22,9 +23,8 @@ from src.ui.common import (
 )
 from src.ui.context import AppContext
 
-_ENG_CIRCLED_NUMS = (
-    "①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩",
-    "⑪", "⑫", "⑬", "⑭", "⑮",
+_ENG_CIRCLED_NUMS = CIRCLED_NUMS + (
+    "⑥", "⑦", "⑧", "⑨", "⑩", "⑪", "⑫", "⑬", "⑭", "⑮",
 )
 
 

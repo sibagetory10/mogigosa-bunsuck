@@ -28,13 +28,14 @@ from src.auth import (
     settle_credit_reservation,
 )
 from src.gemini.usage import TokenUsageRecord, bind_usage_tracker, has_active_usage_tracker
+from src.text_formatter.general import INT_TO_CIRCLED
 from src.ui.context import AppContext
 
 if TYPE_CHECKING:
     from src.models import QuestionRecord, RewrittenQuestion
     from src.storage import StorageManager
 
-CIRCLED_MAP = {"1": "①", "2": "②", "3": "③", "4": "④", "5": "⑤"}
+CIRCLED_MAP = {str(k): v for k, v in INT_TO_CIRCLED.items()}
 REVERSE_CIRCLED_MAP = {v: k for k, v in CIRCLED_MAP.items()}
 
 

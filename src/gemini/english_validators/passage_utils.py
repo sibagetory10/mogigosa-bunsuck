@@ -4,6 +4,35 @@ from __future__ import annotations
 
 import re
 
+from src.pdf_parser.common import (
+    _PDF_ENDASH_ALNUM_RE,
+    _PDF_HYPHEN_CHARS_RE,
+    _normalize_pdf_hyphens,
+)
+
+__all__ = [
+    "_COMMON_ENG_VERBS",
+    "_DANGLING_VERB_END_RE",
+    "_DETERMINER_SET",
+    "_EXAM_STRUCTURE_MARKER_RE",
+    "_INCOMPLETE_BLANK_RE",
+    "_NON_VERB_S_WORDS",
+    "_ORDER_SEQ_RE",
+    "_PDF_ENDASH_ALNUM_RE",
+    "_PDF_HYPHEN_CHARS_RE",
+    "_REPEATABLE_PREPS",
+    "_RESTORE_TARGET_TYPE_KEYWORDS",
+    "_SENT_ABBREV_RE",
+    "_has_exam_structure_markers",
+    "_has_incomplete_english_blank",
+    "_needs_english_passage_restoration",
+    "_normalize_pdf_hyphens",
+    "_preprocess_english_source_passage",
+    "_sentence_has_english_verb",
+    "_split_english_sentences",
+    "_strip_stray_exam_qnum_noise",
+]
+
 _ORDER_SEQ_RE = re.compile(
     r"\(?\s*([ABC])\s*\)?\s*(?:-|→|->|–|—)\s*\(?\s*([ABC])\s*\)?\s*(?:-|→|->|–|—)\s*\(?\s*([ABC])\s*\)?"
 )
@@ -11,8 +40,6 @@ _SENT_ABBREV_RE = re.compile(
     r"\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Mt|vs|etc|e\.g|i\.e|U\.S|U\.K|No|Fig|Vol|p|pp)\.",
     re.IGNORECASE,
 )
-_PDF_HYPHEN_CHARS_RE = re.compile(r"[\u00ad\u2010\u2011\u2012\u2212\uf02d]")
-_PDF_ENDASH_ALNUM_RE = re.compile(r"(?<=[A-Za-z0-9])\u2013(?=[A-Za-z0-9])")
 
 _DETERMINER_SET: frozenset[str] = frozenset(
     {
@@ -136,15 +163,6 @@ _RESTORE_TARGET_TYPE_KEYWORDS = (
     "순서",
     "낱말",
 )
-
-
-def _normalize_pdf_hyphens(text: str) -> str:
-    """PDF 추출 텍스트의 소프트 하이픈·PUA 하이픈·유니코드 대시를 ASCII '-'로 정규화한다."""
-    if not text:
-        return ""
-    out = _PDF_HYPHEN_CHARS_RE.sub("-", text)
-    out = _PDF_ENDASH_ALNUM_RE.sub("-", out)
-    return out
 
 
 def _strip_stray_exam_qnum_noise(text: str) -> str:

@@ -10,8 +10,8 @@ from src.english_v3.routing import ExecutionTier, StageRoute
 from src.english_v3.schemas import BlindSolverVerdict
 from src.english_v3.transport import COMPACT_SOLVER_SYSTEM_PROMPT, call_structured_v3
 from src.models.concept import RewrittenQuestion
+from src.text_formatter.general import CIRCLED_NUMS
 
-CIRCLED_NUMS: tuple[str, ...] = ("①", "②", "③", "④", "⑤")
 _FOOTNOTE_LINE_RE = re.compile(r"^\*{1,2}\s*[A-Za-z][A-Za-z\s\-']*:\s*.+$", re.MULTILINE)
 
 

@@ -13,6 +13,7 @@ from src.pdf_parser.english_pdf_layout import (
     _CIRCLED_TO_INT,
     _DEFAULT_LONG_ORDER_MAP,
     _DEFAULT_ORDER_MAP,
+    _FOOTNOTE_TAIL_CUT_RE,
     _INT_TO_CIRCLED,
     _cache_get,
     _cache_set,
@@ -139,12 +140,6 @@ _ENG_FOOTNOTE_RE = re.compile(
     r"|\s+(?:\d{1,2}\s+)?영어\s*영역"
     r"|\s+[A-Z][a-z]+(?:\s+[A-Za-z0-9,'’\"-]+){3,}"
     r"|$)"
-)
-_FOOTNOTE_TAIL_CUT_RE = re.compile(
-    r"\s*(?:￫|↓|→|⇒|➜|\[요약문\]|\[보기\]|\(A\)\s+"
-    r"|(?:(?:\d{1,2}\s+)?(?:1[89]|[234]\d)\.\s*(?:[가-힣]|윗글|다음|밑줄|주어진))"
-    r"|\[\d{1,2}\s*[~～-]\s*\d{1,2}\]"
-    r"|(?:\d{1,2}\s+)?영어\s*영역).*$"
 )
 
 

@@ -21,8 +21,8 @@ from src.english_v3.schemas import (
     Underline5Spec,
 )
 from src.models.concept import RewrittenQuestion
+from src.text_formatter.general import CIRCLED_NUMS
 
-CIRCLED_NUMS: tuple[str, ...] = ("①", "②", "③", "④", "⑤")
 ORDER_CHOICES: tuple[str, ...] = (
     "(A) - (C) - (B)",
     "(B) - (A) - (C)",

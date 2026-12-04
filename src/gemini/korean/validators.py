@@ -20,9 +20,10 @@ from src.models import (
     RewrittenQuestion,
 )
 from src.text_formatter import format_explanation_text
+from src.text_formatter.general import CIRCLED_NUMS
 
 
-_CIRCLED_NUMS: tuple[str, ...] = ("①", "②", "③", "④", "⑤")
+_CIRCLED_NUMS: tuple[str, ...] = CIRCLED_NUMS
 _KOR_MARKER_TOKEN_RE = re.compile(r"[\u3260-\u327b\u24d0-\u24e9]|\[[A-E]\]|\([가나다라]\)")
 _KOR_STEM_GLOSS_RE = re.compile(r"([\u3260-\u327b\u24d0-\u24e9])\s*\(\s*(['\"‘“])[^)'\"’”]+\2\s*\)")
 _KOR_CONTRA_NOT_RE = re.compile(r"아니지만[^.\n]*아니라는\s*점에서\s*차이")

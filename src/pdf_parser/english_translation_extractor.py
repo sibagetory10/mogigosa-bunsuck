@@ -17,6 +17,7 @@ from src.pdf_parser.english_pdf_layout import (
 )
 from src.pdf_parser.english_problem_extractor import _parse_answer_int, _split_circled_five
 from src.pdf_parser.english_sentence_aligner import split_korean_sentences_clean
+from src.text_formatter.korean import join_korean_wrapped_line
 
 # ---------------------------------------------------------------------------
 # 해설지 PDF (`answer_pdf`) `[해석]` 섹션 결정론적 추출 (AI 0%)
@@ -57,31 +58,7 @@ _INLINE_CIRCLED_TYPES_KW = ("무관", "흐름", "삽입", "어법", "어휘", "�
 
 
 def _join_korean_wrapped_line(prev_line: str, next_line: str) -> str:
-    if not prev_line:
-        return next_line
-    if not next_line:
-        return prev_line
-    if prev_line.endswith((" ", "\t")):
-        return prev_line + next_line
-    # (A), (B), (C), (D) 또는 ①~⑤ 새 항목 시작이면 공백 유지
-    if re.match(r"^(?:\([A-D]\)|[①②③④⑤])\s*", next_line):
-        return f"{prev_line} {next_line}"
-    if re.match(
-        r"^(?:[.,?!:;·\)\]\”\’]|(?:이다|입니다|있다|없다|한다|된다|하며|하여|하고|하면|해서|하는|되는|된|할|될|은|는|이|가|을|를|의|에|에서|에게|로|으로|와|과|도|만|까지|부터|처럼|보다|라고|이라고|라는|이라는|라|이라|며|으며|고|서|니|면|지만|으나|나|거나)\b)",
-        next_line,
-    ):
-        return prev_line + next_line
-    last_tok = prev_line.split()[-1] if prev_line.split() else ""
-    first_tok = next_line.split()[0] if next_line.split() else ""
-    if (
-        1 <= len(last_tok) <= 2
-        and 1 <= len(first_tok) <= 2
-        and re.fullmatch(r"[가-힣]+", last_tok)
-        and re.fullmatch(r"[가-힣]+", first_tok)
-        and len(prev_line) >= 16
-    ):
-        return prev_line + next_line
-    return f"{prev_line} {next_line}"
+    return join_korean_wrapped_line(prev_line, next_line, preserve_marker_space=True)
 
 
 def _join_korean_lines(lines: list[str]) -> str:

@@ -6,7 +6,9 @@ from typing import Any
 
 import pymupdf
 
-_CIRCLED_NUMS = ("①", "②", "③", "④", "⑤")
+from src.text_formatter.general import CIRCLED_NUMS
+
+_CIRCLED_NUMS = CIRCLED_NUMS
 
 def _pick_korean_font_paths() -> tuple[str | None, str | None, str | None]:
     """시스템(Linux/Windows/macOS)에서 명조(시 본문) · 고딕(주석) · 고딕 볼드 폰트 경로를 찾는다 (11,172자 완성형 지원 폰트 우선)."""

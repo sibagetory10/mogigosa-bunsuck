@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from src.config import EXAM_NO_ANSWER_SOLVER_MODEL, EXAM_TAGGING_MODEL, MODEL_LABELS
 from src.curriculum_2022 import build_tagging_grounding_context
+from src.ingest_queue.completeness import expected_question_count_for_subject
 from src.gemini import (
     analyze_english_exam_pdf_batch_with_gemini,
     analyze_english_question_with_gemini,
@@ -54,14 +55,7 @@ from src.ui.tab1_pairing import (  # noqa: F401
 )
 
 def _expected_max_q_for_subject(subject_hint: str) -> int:
-    s = (subject_hint or "").strip()
-    if any(k in s for k in ("국어", "영어")):
-        return 45
-    if any(k in s for k in ("수학", "미적분", "기하", "확률", "대수")):
-        return 30
-    if any(k in s for k in ("사회", "과학", "물리", "화학", "생명", "지구", "한국사", "윤리", "지리", "경제", "정치", "역사")):
-        return 20
-    return 0
+    return expected_question_count_for_subject(subject_hint)
 
 
 def _compute_vision_recovery_pages(

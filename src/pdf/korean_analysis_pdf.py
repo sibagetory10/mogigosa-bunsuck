@@ -10,6 +10,8 @@ from src.diagram_renderer import render_korean_diagram_png
 from src.pdf.common import _render_story_pdf
 from src.pdf.poetry_renderer import _highlight_poem_line_html, _render_poetry_work_png_pages
 from src.pdf.styles import _KOREAN_ANALYSIS_CSS
+from src.text_formatter.general import CIRCLED_NUMS
+from src.text_formatter.korean import join_korean_wrapped_line
 
 _KOR_REFLOW_HEADER_RE = re.compile(r"^(?:\[\d{1,2}\s*[~\-～]\s*\d{1,2}\]|\([가나다라]\)|<[가-힣\s]+>|-\s*.*-\s*$)")
 _KOR_REFLOW_SENT_END_RE = re.compile(r"[.?!…\"”’\)\]]\s*$")
@@ -24,35 +26,7 @@ _KOR_FLOW_STAGE_COLON_RE = re.compile(
 
 def _join_korean_wrapped_line(prev_line: str, next_line: str) -> str:
     """2단 PDF 줄바꿈으로 끊긴 두 줄을 이어 붙일 때 단어·조사 중간에 불필요한 공백이 들어가지 않도록 보정한다."""
-    if not prev_line:
-        return next_line
-    if not next_line:
-        return prev_line
-
-    # 앞 줄 끝이 하이픈/공백이면 그대로 연결
-    if prev_line.endswith((" ", "\t")):
-        return prev_line + next_line
-
-    # 다음 줄이 한국어 문장부호나 대표 조사·어미로 시작하면 붙여쓰기
-    if re.match(
-        r"^(?:[.,?!:;·\)\]\”\’]|(?:이다|입니다|있다|없다|한다|된다|하며|하여|하고|하면|해서|하는|되는|된|할|될|은|는|이|가|을|를|의|에|에서|에게|로|으로|와|과|도|만|까지|부터|처럼|보다|라고|이라고|라는|이라는|라|이라|며|으며|고|서|니|면|지만|으나|나|거나)\b)",
-        next_line,
-    ):
-        return prev_line + next_line
-
-    # 앞 줄 끝 어절(마지막 공백 이후)이 1~2글자이고 다음 줄 첫 어절도 1~2글자 한글이면 한 단어가 줄 끝에서 쪼개졌을 가능성이 높음
-    last_tok = prev_line.split()[-1] if prev_line.split() else ""
-    first_tok = next_line.split()[0] if next_line.split() else ""
-    if (
-        1 <= len(last_tok) <= 2
-        and 1 <= len(first_tok) <= 2
-        and re.fullmatch(r"[가-힣]+", last_tok)
-        and re.fullmatch(r"[가-힣]+", first_tok)
-        and len(prev_line) >= 18
-    ):
-        return prev_line + next_line
-
-    return f"{prev_line} {next_line}"
+    return join_korean_wrapped_line(prev_line, next_line, preserve_marker_space=False)
 
 
 _KOR_PASSAGE_MARKER_RE = re.compile(
@@ -165,9 +139,9 @@ def _format_structure_flow_html(flow_text: str) -> str:
             continue
         formatted.append(html.escape(part))
     return "<br/>".join(formatted)
-_CIRCLED_NUMS = (
-    "①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩",
-    "⑪", "⑫", "⑬", "⑭", "⑮", "⑯", "⑰", "⑱", "⑲", "⑳",
+_CIRCLED_NUMS = CIRCLED_NUMS + (
+    "⑥", "⑦", "⑧", "⑨", "⑩", "⑪", "⑫", "⑬", "⑭", "⑮",
+    "⑯", "⑰", "⑱", "⑲", "⑳",
 )
 
 

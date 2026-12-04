@@ -11,6 +11,9 @@ from src.text_formatter.english import (
     strip_english_embedded_choices,
 )
 from src.text_formatter.general import (
+    CIRCLED_NUMS,
+    CIRCLED_TO_INT,
+    INT_TO_CIRCLED,
     _unescape_newlines,
     find_forbidden_terms_in_text,
     format_chemical_scripts,
@@ -24,11 +27,15 @@ from src.text_formatter.korean import (
     _is_korean_exam_noise_line,
     _join_korean_wrapped_line_for_exam,
     clean_korean_exam_passage,
+    join_korean_wrapped_line,
     render_korean_inline_html,
     split_korean_passage_units,
 )
 
 __all__ = [
+    "CIRCLED_NUMS",
+    "CIRCLED_TO_INT",
+    "INT_TO_CIRCLED",
     "_is_korean_exam_noise_line",
     "_join_korean_wrapped_line_for_exam",
     "_unescape_newlines",
@@ -38,6 +45,7 @@ __all__ = [
     "format_chemical_scripts",
     "format_explanation_text",
     "has_visual_reference",
+    "join_korean_wrapped_line",
     "normalize_english_exam_text",
     "normalize_english_korean_translation",
     "normalize_exam_layout_text",

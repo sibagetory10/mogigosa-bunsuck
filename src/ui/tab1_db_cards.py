@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING, Any, Sequence
 import streamlit as st
 
 from src.curriculum_2022 import get_official_subjects_for_category
+from src.ingest_queue.completeness import normalize_exam_identity as _normalize_exam_identity
 from src.models import (
     QuestionRecord,
     infer_subject_category,
     normalize_english_group_id,
-    normalize_exam_title_year,
     normalize_korean_group_id,
 )
 from src.storage import StorageManager
@@ -300,127 +300,6 @@ def _render_question_tag_details(
             storage.delete_question(rec.id)
             _build_cached_exam_exports.clear()
             st.rerun()
-
-
-
-_EXAM_ID_NOISE_TOKENS: tuple[str, ...] = (
-    "대학수학능력시험",
-    "전국연합학력평가",
-    "한국교육과정평가원",
-    "시도교육청",
-    "서울교육청",
-    "경기교육청",
-    "인천교육청",
-    "부산교육청",
-    "서울특별시",
-    "인천광역시",
-    "부산광역시",
-    "모의평가",
-    "학력평가",
-    "모의고사",
-    "문제지",
-    "시험지",
-    "해설지",
-    "정답표",
-    "학년도",
-    "평가원",
-    "교육청",
-    "서울시",
-    "경기도",
-    "인천시",
-    "부산시",
-    "홀수형",
-    "짝수형",
-    "수능",
-    "학평",
-    "모평",
-    "영역",
-    "서울",
-    "경기",
-    "인천",
-    "부산",
-    "대구",
-    "광주",
-    "대전",
-    "울산",
-    "세종",
-    "강원",
-    "충북",
-    "충남",
-    "전북",
-    "전남",
-    "경북",
-    "경남",
-    "제주",
-    "문제",
-    "해설",
-    "정답",
-    "년",
-)
-_EXAM_ID_AREA_PREFIX_TOKENS: tuple[str, ...] = ("사회탐구", "과학탐구", "사탐", "과탐", "탐구")
-_ROMAN_ASCII_MAP: dict[str, str] = {"III": "3", "II": "2", "I": "1"}
-
-
-def _normalize_exam_identity(name: str) -> str:
-    """회차명 표기 차이(학년도/09월/주관기관/공백/로마숫자 등)를 흡수해 동일 기출 판별용 키를 생성한다."""
-    s = (name or "").strip()
-    if not s:
-        return ""
-    if "학년도" in s:
-        s = normalize_exam_title_year(s) or s
-    s_norm = (
-        s.replace("Ⅰ", "1")
-        .replace("ⅰ", "1")
-        .replace("Ⅱ", "2")
-        .replace("ⅱ", "2")
-        .replace("Ⅲ", "3")
-        .replace("ⅲ", "3")
-    )
-    s_norm = re.sub(
-        r"(물리학|화학|생명과학|지구과학|수학)\s*(III|II|I)(?=$|[^a-zA-Z0-9])",
-        lambda m: f"{m.group(1)}{_ROMAN_ASCII_MAP[m.group(2)]}",
-        s_norm,
-    )
-    for ch in ("(", ")", "[", "]"):
-        s_norm = s_norm.replace(ch, " ")
-
-    year_m = re.search(r"(20\d{2})\s*년?", s_norm)
-    month_m = re.search(r"(?<!\d)(0?[1-9]|1[0-2])\s*월", s_norm)
-    grade_m = re.search(r"(고\s*[123])", s_norm)
-
-    year_tok = year_m.group(1) if year_m else ""
-    month_tok = (
-        str(int(month_m.group(1)))
-        if month_m
-        else ("11" if ("수능" in s_norm or "대학수학능력시험" in s_norm) else "")
-    )
-    grade_tok = (
-        re.sub(r"\s+", "", grade_m.group(1))
-        if grade_m
-        else ("고3" if any(k in s_norm for k in ("수능", "대학수학능력시험", "모의평가", "모평")) else "")
-    )
-
-    if year_tok and month_tok and grade_tok:
-        tail = s_norm
-        if year_m:
-            tail = tail.replace(year_m.group(0), " ")
-        if month_m:
-            tail = tail.replace(month_m.group(0), " ")
-        if grade_m:
-            tail = tail.replace(grade_m.group(0), " ")
-        for noise in _EXAM_ID_NOISE_TOKENS:
-            tail = tail.replace(noise, " ")
-        for area_tok in _EXAM_ID_AREA_PREFIX_TOKENS:
-            if area_tok in tail:
-                cand_tail = tail.replace(area_tok, " ")
-                if re.sub(r"[^가-힣a-zA-Z0-9]+", "", cand_tail):
-                    tail = cand_tail
-        subj_tok = re.sub(r"[^가-힣a-zA-Z0-9]+", "", tail).lower()
-        if not subj_tok:
-            return ""
-        return f"{year_tok}|{month_tok}|{grade_tok}|{subj_tok}"
-
-    return re.sub(r"[^가-힣a-zA-Z0-9]+", "", s_norm).lower()
 
 
 @st.cache_data(show_spinner=False)

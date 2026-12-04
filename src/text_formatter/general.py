@@ -5,6 +5,10 @@ from __future__ import annotations
 import re
 from typing import Sequence
 
+CIRCLED_NUMS: tuple[str, ...] = ("①", "②", "③", "④", "⑤")
+CIRCLED_TO_INT: dict[str, int] = {c: i + 1 for i, c in enumerate(CIRCLED_NUMS)}
+INT_TO_CIRCLED: dict[int, str] = {i + 1: c for i, c in enumerate(CIRCLED_NUMS)}
+
 _SUB_MAP = str.maketrans("0123456789nmk", "₀₁₂₃₄₅₆₇₈₉ₙₘₖ")
 _SUP_MAP = str.maketrans("0123456789+-nmk", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿᵐᵏ")
 

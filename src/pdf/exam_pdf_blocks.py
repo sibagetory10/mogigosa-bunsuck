@@ -13,6 +13,7 @@ from src.models import QuestionRecord
 from src.pdf.common import _build_korean_story_font_bundle
 from src.pdf.styles import EXAM_CSS
 from src.text_formatter import (
+    CIRCLED_NUMS,
     clean_korean_exam_passage,
     format_chemical_scripts,
     render_english_inline_html,
@@ -23,7 +24,6 @@ from src.text_formatter import (
     unicode_scripts_to_html_tags,
 )
 
-CIRCLED_NUMS = ["①", "②", "③", "④", "⑤"]
 _FONT_BUNDLE_CACHE: tuple[Any | None, str] | None = None
 
 

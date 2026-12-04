@@ -10,6 +10,7 @@ from typing import Any
 import pymupdf
 
 from src.pdf_parser.common import _has_vector_hyphen_between, _normalize_pdf_hyphens
+from src.text_formatter.general import CIRCLED_NUMS, CIRCLED_TO_INT, INT_TO_CIRCLED
 
 # ---------------------------------------------------------------------------
 # PDF 텍스트 추출 프로세스 내 캐시 (배치 처리 시 동일 PDF 반복 파싱 방지)
@@ -38,9 +39,16 @@ def _cache_set(kind: str, pdf_bytes: bytes, value: Any) -> None:
         _PDF_EXTRACT_CACHE[key] = value
 
 
-_CIRCLED_NUMS = ("①", "②", "③", "④", "⑤")
-_CIRCLED_TO_INT = {"①": 1, "②": 2, "③": 3, "④": 4, "⑤": 5}
-_INT_TO_CIRCLED = {1: "①", 2: "②", 3: "③", 4: "④", 5: "⑤"}
+_CIRCLED_NUMS = CIRCLED_NUMS
+_CIRCLED_TO_INT = CIRCLED_TO_INT
+_INT_TO_CIRCLED = INT_TO_CIRCLED
+
+_FOOTNOTE_TAIL_CUT_RE = re.compile(
+    r"\s*(?:￫|↓|→|⇒|➜|\[요약문\]|\[보기\]|\(A\)\s+"
+    r"|(?:(?:\d{1,2}\s+)?(?:1[89]|[234]\d)\.\s*(?:[가-힣]|윗글|다음|밑줄|주어진))"
+    r"|\[\d{1,2}\s*[~～-]\s*\d{1,2}\]"
+    r"|(?:\d{1,2}\s+)?영어\s*영역).*$"
+)
 
 _DEFAULT_ORDER_MAP: dict[str, tuple[str, str, str]] = {
     "1": ("A", "C", "B"),

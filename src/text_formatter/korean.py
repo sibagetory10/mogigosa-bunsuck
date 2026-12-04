@@ -262,3 +262,37 @@ def render_korean_inline_html(text: str, *, bold_to_underline: bool = False) -> 
     escaped = _KOR_MARKER_HIGHLIGHT_RE.sub(r"<span class='kor-mk'>\1</span>", escaped)
     return escaped.replace("\n", "<br/>")
 
+
+def join_korean_wrapped_line(
+    prev_line: str,
+    next_line: str,
+    *,
+    preserve_marker_space: bool = False,
+) -> str:
+    """2단 PDF 줄바꿈으로 끊긴 한국어 두 줄을 자연스럽게 이어 붙인다."""
+    if not prev_line:
+        return next_line
+    if not next_line:
+        return prev_line
+    if prev_line.endswith((" ", "\t")):
+        return prev_line + next_line
+    if preserve_marker_space and re.match(r"^(?:\([A-D]\)|[①②③④⑤])\s*", next_line):
+        return f"{prev_line} {next_line}"
+    if re.match(
+        r"^(?:[.,?!:;·\)\]\”\’]|(?:이다|입니다|있다|없다|한다|된다|하며|하여|하고|하면|해서|하는|되는|된|할|될|은|는|이|가|을|를|의|에|에서|에게|로|으로|와|과|도|만|까지|부터|처럼|보다|라고|이라고|라는|이라는|라|이라|며|으며|고|서|니|면|지만|으나|나|거나)\b)",
+        next_line,
+    ):
+        return prev_line + next_line
+    last_tok = prev_line.split()[-1] if prev_line.split() else ""
+    first_tok = next_line.split()[0] if next_line.split() else ""
+    min_prev_len = 16 if preserve_marker_space else 18
+    if (
+        1 <= len(last_tok) <= 2
+        and 1 <= len(first_tok) <= 2
+        and re.fullmatch(r"[가-힣]+", last_tok)
+        and re.fullmatch(r"[가-힣]+", first_tok)
+        and len(prev_line) >= min_prev_len
+    ):
+        return prev_line + next_line
+    return f"{prev_line} {next_line}"
+
