@@ -3,25 +3,21 @@
 from __future__ import annotations
 
 import html
-import io
 import re
 from datetime import datetime
 from typing import Any
 
 import pymupdf
-from PIL import Image
 
-from src.models import ConceptWhitelist, QuestionRecord, RewrittenQuestion
+from src.models import QuestionRecord
 from src.pdf.common import _build_korean_story_font_bundle
 from src.pdf.styles import EXAM_CSS
 from src.text_formatter import (
     clean_korean_exam_passage,
     format_chemical_scripts,
-    format_explanation_text,
     render_english_inline_html,
     render_korean_inline_html,
     split_english_stem_blocks,
-    split_korean_passage_units,
     split_stem_blocks,
     strip_english_embedded_choices,
     unicode_scripts_to_html_tags,

@@ -12,15 +12,12 @@ from PIL import Image
 from src.models import ConceptWhitelist
 from src.pdf.exam_pdf_blocks import (
     CIRCLED_NUMS,
-    _FONT_BUNDLE_CACHE,
     _build_choices_html,
-    _build_english_stem_blocks_html,
     _build_stem_blocks_html,
     _compute_korean_set_ranges,
     _draw_first_page_banner,
     _draw_page_footer,
     _esc_pdf,
-    _extract_short_page_ref,
     _format_answer_badge,
     _format_english_source_text,
     _format_korean_source_text,

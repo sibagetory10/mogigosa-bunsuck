@@ -9,12 +9,10 @@ from src.gemini.english_validators.passage_utils import (
     _has_incomplete_english_blank,
     _needs_english_passage_restoration,
     _normalize_pdf_hyphens,
-    _preprocess_english_source_passage,
     _split_english_sentences,
     _strip_stray_exam_qnum_noise,
 )
-from src.gemini.usage import _CIRCLED_DIGIT_TO_NUM, _normalize_extracted_answer
-from src.text_formatter import normalize_english_exam_text
+from src.gemini.usage import _normalize_extracted_answer
 
 # 기출 원문(question_text) 기반 무손실 각주·빈칸·무관한 문장·순서 추출 및 보정
 # ---------------------------------------------------------------------------

@@ -9,13 +9,6 @@ FLASH_LITE_LABEL: str = "Gemini 3.5 Flash-Lite"
 FLASH_3_6_MODEL: str = "gemini-3.6-flash"
 FLASH_3_8_MODEL: str = "gemini-3.8-flash"
 
-# 하위 호환용 별칭 (전 기능 gemini-3.5-flash-lite 단일 모델 통일)
-HYDROGEN_MODEL: str = FLASH_LITE_MODEL
-HYDROGEN_LABEL: str = FLASH_LITE_LABEL
-
-AVAILABLE_MODELS: list[str] = [
-    FLASH_LITE_MODEL,
-]
 MODEL_LABELS: dict[str, str] = {
     FLASH_LITE_MODEL: FLASH_LITE_LABEL,
     FLASH_3_6_MODEL: "Gemini 3.6 Flash",
@@ -26,7 +19,6 @@ EXAM_TAGGING_MODEL: str = FLASH_LITE_MODEL
 EXAM_NO_ANSWER_SOLVER_MODEL: str = FLASH_LITE_MODEL
 CONCEPT_DB_BUILD_MODEL: str = FLASH_LITE_MODEL
 CONCEPT_SCOPE_MODEL: str = FLASH_LITE_MODEL
-REWRITE_MODEL: str = FLASH_LITE_MODEL
 
 # Gemini 3.5 Flash-Lite 공식 API 단가 (USD / 1M tokens, 출력 단가는 사고 토큰 포함)
 FLASH_LITE_INPUT_USD_PER_1M: float = 0.30

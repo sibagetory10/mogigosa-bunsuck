@@ -234,15 +234,6 @@ class BatchQuestionTagItem(QuestionExtractionOutput):
     q_num: int = Field(..., ge=1, description="문항 번호 (1-based)")
 
 
-class BatchExamExtractionOutput(BaseModel):
-    """전체 모의고사 PDF를 한 번에 태깅해 반환하는 문항 목록 스키마."""
-
-    questions: list[BatchQuestionTagItem] = Field(
-        default_factory=list,
-        description="요청된 전체 문항 번호별 원리·용어·정답·해설 태깅 결과 목록",
-    )
-
-
 class SlimQuestionExtractionOutput(BaseModel):
     """Gemini API 전송용 무주석 경량 문항 태깅 스키마."""
 

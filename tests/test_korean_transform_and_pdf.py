@@ -367,7 +367,7 @@ class KoreanTransformAndPdfTests(unittest.TestCase):
 
             # 이미 본 세트를 모두 마킹하면 미열람 세트가 남아있는 동안 다른 세트를 반환하고, 모두 소진 시 None 반환
             remaining_vids = [v for v in vids[1:] if v != hit_vid1]
-            for rv in remaining_vids:
+            for _ in remaining_vids:
                 hit_next = storage.get_cached_korean_set(key_clean, expected_count=2, username="alice")
                 self.assertIsNotNone(hit_next)
                 self.assertNotEqual(hit_next[1], hit_vid1)

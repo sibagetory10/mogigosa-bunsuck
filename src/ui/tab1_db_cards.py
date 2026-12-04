@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 import html as _html
 import re
 from typing import TYPE_CHECKING, Any, Sequence
 
 import streamlit as st
 
-from src.auth import can_admin_shared_db, resolve_active_gemini_api_key
 from src.curriculum_2022 import get_official_subjects_for_category
 from src.models import (
     QuestionRecord,
@@ -21,14 +19,12 @@ from src.models import (
 from src.storage import StorageManager
 from src.ui.common import (
     _build_cached_exam_exports,
-    _ensure_token_quota,
-    sanitize_id_part,
 )
 from src.ui.context import AppContext
 from src.ui_styles import render_chips
 
 if TYPE_CHECKING:
-    from src.pdf_parser import CroppedQuestion
+    pass
 
 def _render_question_tag_details(
     rec: QuestionRecord,

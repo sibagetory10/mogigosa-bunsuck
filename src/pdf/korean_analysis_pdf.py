@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from src.diagram_renderer import render_korean_diagram_png
-from src.pdf.common import _build_korean_story_font_bundle, _render_story_pdf
+from src.pdf.common import _render_story_pdf
 from src.pdf.poetry_renderer import _highlight_poem_line_html, _render_poetry_work_png_pages
 from src.pdf.styles import _KOREAN_ANALYSIS_CSS
 

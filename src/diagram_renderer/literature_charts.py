@@ -10,13 +10,11 @@ from src.diagram_renderer.primitives import (
     _PALETTES,
     _draw_arrow,
     _draw_node_card,
-    _load_font,
     _measure_card_height,
-    _measure_line_height,
     _wrap_text,
 )
 
-from src.models.korean import KoreanCharacterEdge, KoreanDiagramNode, KoreanEmotionPoint
+from src.models.korean import KoreanDiagramNode
 
 if TYPE_CHECKING:
     from src.models import KoreanVisualDiagram

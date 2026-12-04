@@ -6,9 +6,7 @@ from google.genai import types
 
 from src.gemini.core import (
     _build_client,
-    _generate_content_with_fallback,
     _generate_structured_with_fallback,
-    _parse_structured,
 )
 from src.models import EnglishDictEntry, normalize_english_dict_key
 

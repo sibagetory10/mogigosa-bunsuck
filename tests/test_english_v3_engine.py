@@ -11,7 +11,7 @@ from src.config import FLASH_3_6_MODEL, FLASH_LITE_MODEL
 from src.english_v3.assembler import ORDER_CHOICES, AssemblyError, assemble_question
 from src.english_v3.batch_runner import submit_generation_batch, sync_and_advance_batch_job
 from src.english_v3.discourse import rank_insertion_targets, rank_order_splits
-from src.english_v3.pipeline import generate_batch_questions_v3, generate_english_transformed_question
+from src.english_v3.pipeline import generate_english_transformed_question
 from src.english_v3.preprocessor import (
     build_indexed_passage,
     check_type_feasibility,

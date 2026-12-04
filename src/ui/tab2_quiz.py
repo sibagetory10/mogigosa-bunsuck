@@ -488,6 +488,3 @@ def _render_mode_b_solve_fragment(
             st.session_state["user_answers"] = {}
             st.session_state["graded"] = False
             st.rerun(scope="fragment")
-
-
-render_mode_b_solve_fragment = _render_mode_b_solve_fragment

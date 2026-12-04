@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import html as _html
-import json
 from datetime import datetime
 from typing import Any
 
@@ -9,7 +8,6 @@ import streamlit as st
 
 from src.auth import (
     KST,
-    TIER_LABELS,
     VALID_TIERS,
     adjust_user_bonus_credits,
     approve_payment_order,

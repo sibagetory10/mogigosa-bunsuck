@@ -71,13 +71,6 @@ class VocabStoreMixin:
             _GLOBAL_JSON_CACHE[cache_key] = (sig, clean)
         return clean
 
-    def _load_english_dict_cache_unlocked(self) -> dict[str, Any]:
-        ref = self._load_english_dict_ref_unlocked()
-        return {
-            "entries": {k: dict(v) for k, v in ref["entries"].items()},
-            "aliases": dict(ref["aliases"]),
-        }
-
     def _save_english_dict_cache_unlocked(self, payload: dict[str, Any]) -> None:
         raw = json.dumps(payload, ensure_ascii=False, indent=2)
         _atomic_write_text(self.english_dict_cache_path, raw, encoding="utf-8")

@@ -16,7 +16,6 @@ from src.english_v3.blind_validator import build_blind_solver_prompt, evaluate_b
 from src.english_v3.discourse import rank_insertion_targets, rank_order_splits
 from src.english_v3.pipeline import build_generation_prompt, resolve_schema_for_type
 from src.english_v3.preprocessor import (
-    IndexedPassage,
     build_indexed_passage,
     check_type_feasibility,
     extract_passage_key_vocab,

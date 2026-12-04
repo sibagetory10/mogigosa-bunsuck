@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import concurrent.futures
 import hashlib
 import html as _html
 import re
@@ -11,36 +10,22 @@ import streamlit as st
 
 from src.auth import (
     CREDIT_COST_ENGLISH_VARIANT,
-    TIER_LABELS,
     can_access_shared_concept_db,
-    can_use_premium_features,
-    consume_extraction_quota,
     get_max_batch_questions,
-    resolve_active_gemini_api_key,
 )
-from src.config import EXAM_TAGGING_MODEL, FLASH_LITE_MODEL, MODEL_LABELS
 from src.models import (
     ENGLISH_DEFAULT_EXCLUDED_Q_NUMS,
     ENGLISH_TRANSFORM_TYPES,
     QuestionRecord,
-    RewrittenQuestion,
     StudyMaterialPassageItem,
     StudyMaterialRecord,
     find_related_exam_passages_for_material,
     normalize_english_group_id,
 )
 from src.ui.common import (
-    _auto_save_current_exam,
-    _build_exam_sig,
-    _record_english_seen_for_user,
-    _usage_scope,
-    format_credit_balance_inline,
     sanitize_id_part,
-    settle_credits,
-    try_reserve_credits,
 )
 from src.ui.context import AppContext
-from src.ui.navigation import navigate_to
 from src.ui_styles import render_chips, render_page_header
 
 
@@ -737,6 +722,3 @@ def render_english_workspace_page(ctx: AppContext) -> None:
         st.session_state["tab2_eng_sub_mode"] = "변형 출제"
         st.session_state["tab2_eng_src_mode"] = "학습지 DB"
     _render_tab2_english_transform_section(ctx)
-
-
-render_tab2_english_transform_section = _render_tab2_english_transform_section

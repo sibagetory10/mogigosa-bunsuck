@@ -16,17 +16,13 @@ from src.gemini.core import (
     ScannedBox,
     ScannedPageBoxes,
     _build_client,
-    _build_lang_ncic_grounding_section,
-    _generate_content_with_fallback,
     _is_flash_lite_model,
     _normalize_extracted_answer,
     _generate_structured_with_fallback,
-    _parse_structured,
     optimize_image_for_vision,
     prepare_pdf_part,
 )
 from src.models import (
-    BatchExamExtractionOutput,
     BatchFilePairingOutput,
     BatchQuestionTagItem,
     ConceptBookRecord,

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import concurrent.futures
-import os
 import re
 import time
 from datetime import datetime
 from typing import Any, Callable
 
-import streamlit as st
 
 from src.config import EXAM_NO_ANSWER_SOLVER_MODEL, EXAM_TAGGING_MODEL, MODEL_LABELS
 from src.curriculum_2022 import build_tagging_grounding_context
@@ -25,10 +23,7 @@ from src.gemini import (
 )
 from src.models import (
     QuestionRecord,
-    infer_subject_category,
     normalize_english_group_id,
-    normalize_exam_title_year,
-    normalize_exam_year,
     normalize_korean_group_id,
 )
 from src.pdf_parser import (

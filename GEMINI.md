@@ -61,7 +61,7 @@
 ## 4. 디렉터리 및 모듈 아키텍처 맵 (File & Module Map)
 
 ### 4.1 진입점 & UI 레이어 (`app.py`, `src/ui/`, `src/ui_styles.py`)
-- **`app.py` & `src/ui/navigation.py`**: 토스·매쓰플랫 클린 블루 디자인(`Pretendard Variable` + `#F7F8FA`/`#FFFFFF`/`#3182F6` + `.streamlit/config.toml` 네이티브 토큰) 및 `st.navigation` 멀티페이지 SaaS 라우터. 비로그인 시 `position="hidden"` 중앙 랜딩, 로그인 시 좌측 그룹 사이드바(`홈 대시보드` · `수·사·과·한` · `영어` · `국어` · `실전 풀이·PDF 출력` · `나의 시험지` · `영단어장` · `기출 DB` · `개념서·학습자료 DB` · `관리자`)와 `navigate_to()`(`?session=` 보존) 원클릭 화면 전환 제공.
+- **`src/ui/navigation.py` (`app.py`)**: 토스·매쓰플랫 클린 블루 디자인(`Pretendard Variable` + `#F7F8FA`/`#FFFFFF`/`#3182F6` + `.streamlit/config.toml`) 및 `st.navigation` SaaS 라우터. 비로그인 시 중앙 랜딩, 로그인 시 좌측 사이드바(`홈 대시보드`·`수·사·과·한`·`영어`·`국어`·`실전 풀이·PDF 출력`·`나의 시험지`·`영단어장`·`기출 DB`·`개념서·학습자료 DB`·`관리자`)와 `navigate_to()`(`?session=` 보존) 전환 제공.
 - **`src/ui/context.py` & `src/ui/common.py`**: 공유 `AppContext`(`pages` 라우트 맵 포함), `init_session_defaults`, `get_cached_storage`, `create_lazy_tabs`/`create_lazy_expander`, 경량 토큰 추적(`src.gemini.usage`), 시험지 자동 저장, 답안 정규화.
 - **`src/ui/auth_sidebar.py`, `guest_landing.py`, `home_dashboard.py`, `payment_modal.py`**: OAuth·세션 복원(`resolve_auth_session`), 재사용 인증 폼(`render_auth_card_body`), 중앙 로그인·3종 요금제 랜딩(`ADMIN` 미노출), 사이드바 컴팩트 계정·크레딧 패널(`render_sidebar_account_panel`), 액션형 홈 대시보드(크레딧·이어풀기·빠른 시작·최근 시험지·DB KPI), `@st.dialog` 결제 신청 모달.
 - **`src/ui/exam_studio.py`, `tab2_quiz.py`, `tab2_quiz_actions.py` [실전 풀이 · PDF 출력]**: 상단 통합 액션 바(순서 섞기·번호순 정렬·초기화·즉시 PDF 다운로드) + `st.segmented_control` 뷰 전환(`웹 실전 풀이` / `PDF 상세 설정`), `st.pills` 문항 필터(`전체`/`미응답`/`오답`/`정답`), 국어 공통 지문 보호, 문항 제외 버튼, 자동 채점·AI 해설·1:1 채팅·개별 재변환(`tab2_quiz_actions.py`).
@@ -87,11 +87,11 @@
 - **`src/tagging_audit/` (`__init__.py` PEP 562 지연 export, `permissions.py`, `fingerprint.py`, `rules_l1.py`, `rules_l1_checks.py`, `autofix.py`, `ai_auditor.py`)**: 관리자(`ADMIN`) 전용 2단계 하이브리드 태깅 무결성 검사·0토큰 안전 자동 보정·Gemini L2 정밀 대조 및 Diff 1클릭 반영 엔진(신규/재태깅 자동 L1 연동 포함).
 - **`src/curriculum_2022/` (`catalog.py`, `importers.py`, `grounding.py`, `__init__.py`)**: 2022 개정 교육과정 편제표·NCIC 성취기준 로드·파싱·검증.
 - **`src/pdf_parser/` (`common.py`, `metadata_and_pairing.py`, `concept_slicer.py`, `study_material_parser.py`, `exam_cropper.py`, `english_pdf_layout.py`, `english_problem_extractor.py`, `english_translation_extractor.py`, `english_sentence_aligner.py`, `english_source_extractor.py`, `__init__.py`)**: PyMuPDF 기반 문항 영역 크롭, 2단 레이아웃 파싱, 개념서 슬라이싱, 다중 이미지 PDF 병합·전 페이지 학습지 파싱, 해설지 매칭, 영어 `[해석]` DP 정렬.
-- **`src/pdf/` (`styles.py`, `common.py`, `poetry_renderer.py`, `korean_analysis_pdf.py`, `english_analysis_pdf.py`, `exam_pdf_blocks.py`, `exam_pdf.py`, `vocab_pdf.py`, `__init__.py`)**: 맞춤형 2단 시험지, 국어·영어 지문 분석지, 영단어장 PDF 렌더링.
-- **`src/diagram_renderer/` (`primitives.py`, `academic_charts.py`, `literature_charts.py`, `card_layouts.py`, `__init__.py`)**: Pillow 기반 국어·영어 지문 시각 구조도 PNG 렌더링.
+- **`src/pdf/` (`styles.py`←`styles_exam`/`analysis`/`vocab`, `common.py`, `poetry_renderer.py`←`poetry_layout`, `korean_analysis_pdf.py`, `english_analysis_pdf.py`, `exam_pdf_blocks.py`, `exam_pdf.py`, `vocab_pdf.py`, `__init__.py`)**: 맞춤형 2단 시험지, 국어·영어 지문 분석지, 영단어장 PDF 렌더링.
+- **`src/diagram_renderer/` (`primitives.py`, `academic_charts.py`←`core`/`logic`, `literature_charts.py`, `card_layouts.py`←`compact_layouts`, `__init__.py`)**: Pillow 기반 국어·영어 지문 시각 구조도 PNG 렌더링.
 - **`src/crawler/` (`__init__.py` PEP 562 지연 export, `models.py`, `http_utils.py`, `ebsi.py`, `kice.py`, `generic_url.py`)**: SSRF 방어 · 홀/짝 합본 슬라이싱 · 내용 기반 PDF 분류 및 EBSi·평가원(KICE, 탐구 ZIP 자동 분해 포함)·임의 웹페이지 URL 공개 모의고사 크롤러.
 - **`src/ingest_queue/` (`__init__.py` PEP 562 지연 export, `models.py`, `completeness.py`, `store.py`, `processor.py`, `manager.py`)**: 브라우저 이탈/새로고침에도 중단 없는 2-워커 영구 백그라운드 수집 큐(크롤링·배치·단일2단계·누락복구), 부팅 자동 복구, 부분 태깅 회차 탐지 및 전체 원자적 교체 재태깅, `.update_pending` 안전 업데이트 드레인 연동.
-- **`src/text_formatter/` (`general.py`, `english.py`, `korean.py`, `__init__.py`), `src/ui_styles.py`, `src/exporters.py`, `src/ebsi_fetcher.py`**: 화학/수식 첨자 및 영어/국어 블록 포매팅, 반응형 CSS, JSONL/HTML/MD 내보내기, EBSi 단건 URL 호환 모듈.
+- **`src/text_formatter/` (`general.py`, `english.py`, `korean.py`, `__init__.py`), `src/ui_styles.py`(`ui/css_base`, `ui/css_components`), `src/exporters.py`**: 화학/수식 첨자 및 영어/국어 블록 포매팅, 반응형 CSS, JSONL/HTML/MD 내보내기.
 
 ---
 

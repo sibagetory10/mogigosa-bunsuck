@@ -10,6 +10,8 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "CroppedQuestion",
         "QUESTION_START_RE",
         "SHARED_PASSAGE_RE",
+        "_PDF_ENDASH_ALNUM_RE",
+        "_PDF_HYPHEN_CHARS_RE",
         "crop_normalized_box",
         "extract_first_page_for_metadata",
         "extract_pdf_preview_for_pairing",
@@ -55,8 +57,6 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "parse_page_ranges_spec",
     ),
     "src.pdf_parser.exam_cropper": (
-        "_PDF_ENDASH_ALNUM_RE",
-        "_PDF_HYPHEN_CHARS_RE",
         "_collect_content_boxes_in_column",
         "_detect_columns",
         "_extract_lines_in_column",

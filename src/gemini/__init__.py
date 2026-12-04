@@ -26,7 +26,6 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ),
     "src.gemini.core": (
         "DEFAULT_API_TIMEOUT_SECONDS",
-        "FALLBACK_MODEL_ORDER",
         "MAX_VISION_IMAGE_WIDTH",
         "OVERLOAD_RETRY_DELAYS",
         "RATE_LIMIT_FALLBACK_ORDER",
@@ -121,9 +120,6 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ),
     "src.gemini.english_transform": (
         "_ENGLISH_DIAGRAM_GUIDE",
-        "_RESTORED_PASSAGE_CACHE",
-        "_RESTORED_PASSAGE_LOCK",
-        "_restore_incomplete_source_passage",
         "generate_english_passage_analysis",
         "generate_english_visual_diagram",
     ),

@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import io
 import re
 from dataclasses import dataclass
 
 import pymupdf
-from PIL import Image
 
 QUESTION_START_RE = re.compile(r"^(\d{1,2})\s*\.(?!\d)\s*(.*)$")
 SHARED_PASSAGE_RE = re.compile(r"^[\[\【]\s*(\d{1,2})\s*[~\-～–—∼〜]\s*(\d{1,2})\s*(?:번)?\s*[\]\】]")

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import html as _html
 import json
 import platform
 import subprocess

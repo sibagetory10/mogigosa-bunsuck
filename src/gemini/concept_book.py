@@ -10,15 +10,10 @@ from typing import Any, Callable
 from google import genai
 from google.genai import types
 
-from src.config import DEFAULT_MODEL
 from src.gemini.core import (
     _build_client,
-    _generate_content_with_fallback,
     _is_fatal_config_or_auth_error,
-    _is_rate_limit_error,
-    _is_server_overload_error,
     _generate_structured_with_fallback,
-    _parse_structured,
     optimize_image_for_vision,
     prepare_pdf_part,
     submit_with_usage_context,
@@ -29,7 +24,6 @@ from src.models import (
     BatchMatchResult,
     ConceptBookCoverMetadata,
     ConceptBookExtractionOutput,
-    ConceptBookRecord,
     ConceptUnit,
     ConceptWhitelist,
     QuestionMatchJudgment,

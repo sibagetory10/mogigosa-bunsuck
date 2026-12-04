@@ -177,7 +177,7 @@ class IngestQueueTests(unittest.TestCase):
                 patch("src.ingest_queue.processor._crop_single_exam_pdf", side_effect=_fake_crop),
                 patch("src.ingest_queue.processor._tag_and_save_single_exam", side_effect=_fake_tag),
             ):
-                job = mgr.enqueue_crawl_job(
+                mgr.enqueue_crawl_job(
                     owner_username="admin_user",
                     owner_is_admin=True,
                     selected_items=[item1, item2],
@@ -257,7 +257,7 @@ class IngestQueueTests(unittest.TestCase):
         mgr = IngestQueueManager(self.storage, api_key="fake-key", max_workers=1)
         try:
             with patch("src.ingest_queue.processor.execute_ingest_item", side_effect=_fake_exec):
-                job = mgr.enqueue_crawl_job(
+                mgr.enqueue_crawl_job(
                     owner_username="admin_user",
                     owner_is_admin=True,
                     selected_items=[_make_crawled_item("d1", "드레인1", "2026년 3월 고1 통합과학")],

@@ -16,10 +16,8 @@ from src.auth.tokens import (
     DAILY_SHARED_UPLOAD_LIMITS,
     FREE_MAX_BATCH_QUESTIONS,
     FREE_MONTHLY_CREDIT_LIMIT,
-    FREE_MONTHLY_TOKEN_LIMIT,
     KST,
     MONTHLY_CREDIT_LIMITS,
-    MONTHLY_TOKEN_LIMITS,
     TIER_LABELS,
     _storage_lock,
     get_kst_month_str,
@@ -49,12 +47,6 @@ class CreditReservation:
     settled: bool = False
 
 
-def is_server_api_key_user(user: UserRecord | None) -> bool:
-    """전 등급이 서버 공용 Gemini API 키를 단일 사용한다."""
-    _ = user
-    return True
-
-
 def resolve_active_gemini_api_key(
     user: UserRecord,
     server_api_key: str,
@@ -66,11 +58,6 @@ def resolve_active_gemini_api_key(
     server_key = (server_api_key or "").strip()
     eff_tier = get_effective_tier(user)
     return server_key, f"서버 키 ({TIER_LABELS.get(eff_tier, eff_tier)})"
-
-
-def get_remaining_free_quota(user: UserRecord) -> int | None:
-    """하위 호환용; 가용 크레딧은 get_total_available_credits()를 사용한다."""
-    return get_total_available_credits(user)
 
 
 def get_max_batch_questions(user: UserRecord | None) -> int | None:
@@ -664,31 +651,6 @@ def resolve_model_for_user(user: UserRecord, requested_model: str) -> tuple[str,
 # 백엔드 실제 API 토큰 · 원화 원가 추적 (관리자 모니터링용)
 # ---------------------------------------------------------------------------
 
-def get_monthly_token_limit(user: UserRecord | None) -> int | None:
-    """하위 호환용 월간 토큰 참고 한도 반환."""
-    if user is None:
-        return FREE_MONTHLY_TOKEN_LIMIT
-    return MONTHLY_TOKEN_LIMITS.get(get_effective_tier(user))
-
-
-def get_used_monthly_tokens(user: UserRecord | None) -> int:
-    """이번 달(KST YYYY-MM) 누적 사용 토큰 수를 반환한다."""
-    if user is None:
-        return 0
-    current_month = get_kst_month_str()
-    if getattr(user, "last_used_month", "") != current_month:
-        return 0
-    return max(0, int(getattr(user, "monthly_total_tokens", 0) or 0))
-
-
-def get_remaining_monthly_tokens(user: UserRecord | None) -> int | None:
-    """하위 호환용; 실제 잔액은 get_total_available_credits()를 사용한다."""
-    limit = get_monthly_token_limit(user)
-    if limit is None:
-        return None
-    used = get_used_monthly_tokens(user)
-    return max(0, limit - used)
-
 
 def check_token_quota(
     storage: StorageManager,
@@ -763,24 +725,6 @@ def record_token_usage(
             _ = sync_drive
             storage.save_users(users)
         return target
-
-
-def reset_user_monthly_tokens(
-    storage: StorageManager,
-    target_usernames: list[str],
-) -> tuple[int, str | None]:
-    """하위 호환용: 월간 사용 크레딧 초기화(reset_user_monthly_credits)를 함께 수행한다."""
-    return reset_user_monthly_credits(storage, target_usernames)
-
-
-def get_weekly_premium_limit(user: UserRecord | None) -> int | None:
-    _ = user
-    return None
-
-
-def get_remaining_pro_weekly_quota(user: UserRecord) -> int | None:
-    _ = user
-    return None
 
 
 def record_exam_upload_for_user(

@@ -7,10 +7,7 @@ from typing import Any
 
 import pymupdf
 
-from src.pdf_parser.common import _normalize_pdf_hyphens
 from src.pdf_parser.english_pdf_layout import (
-    _CIRCLED_NUMS,
-    _CIRCLED_TO_INT,
     _DEFAULT_LONG_ORDER_MAP,
     _DEFAULT_ORDER_MAP,
     _cache_get,

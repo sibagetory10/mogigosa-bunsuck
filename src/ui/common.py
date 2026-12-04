@@ -23,7 +23,6 @@ from src.auth import (
     get_total_available_credits,
     get_user_by_username,
     is_premium_model,
-    is_server_api_key_user,
     record_token_usage,
     resolve_model_for_user,
     settle_credit_reservation,
@@ -32,7 +31,7 @@ from src.gemini.usage import TokenUsageRecord, bind_usage_tracker, has_active_us
 from src.ui.context import AppContext
 
 if TYPE_CHECKING:
-    from src.models import QuestionMatchJudgment, QuestionRecord, RewrittenQuestion
+    from src.models import QuestionRecord, RewrittenQuestion
     from src.storage import StorageManager
 
 CIRCLED_MAP = {"1": "①", "2": "②", "3": "③", "4": "④", "5": "⑤"}
@@ -221,9 +220,6 @@ def _ensure_token_quota(
     return True
 
 
-ensure_token_quota = _ensure_token_quota
-
-
 def _render_upgrade_cta_button(prefix: str = "upg_cta") -> None:
     """크레딧 부족 경고 아래에서 결제 신청 모달을 바로 여는 CTA 버튼을 렌더링한다."""
     uname = str(st.session_state.get("logged_in_username") or "").strip()
@@ -369,11 +365,6 @@ def _build_cached_exam_exports(
     )
 
 
-
-
-build_cached_exam_exports = _build_cached_exam_exports
-
-
 def _render_english_rewritten_card_html(rw: RewrittenQuestion) -> str:
     """영어 수능형 변형 문항의 밑줄(<u>)·빈칸·[주어진 문장]·(A)-(B)-(C) 순서·[요약문] 박스 HTML을 조립한다."""
     from src.text_formatter import render_english_inline_html, split_english_stem_blocks
@@ -500,12 +491,6 @@ def _render_rewritten_card_html(rw: RewrittenQuestion) -> str:
     return f"<div class='rewritten-card'>{''.join(body_parts)}{choices_html}</div>"
 
 
-
-
-render_english_rewritten_card_html = _render_english_rewritten_card_html
-render_rewritten_card_html = _render_rewritten_card_html
-
-
 def _gate_regen_model(ctx: AppContext, model_name: str) -> str:
     """재변환 직전 최신 사용자 한도를 확인해 상위 모델 한도 소진 시 3.5 Flash-Lite로 우회시킨다."""
     if not is_premium_model(model_name):
@@ -521,10 +506,6 @@ def _charge_regen_usage(ctx: AppContext, model_name: str) -> None:
     """재변환에 상위 모델이 실제 사용되었다면 1문항 분량을 주간 한도/해금 크레딧에서 차감한다."""
     if is_premium_model(model_name):
         consume_premium_model_usage(ctx.storage, ctx.current_user.username, model_name, count=1)
-
-
-gate_regen_model = _gate_regen_model
-charge_regen_usage = _charge_regen_usage
 
 
 def _record_english_seen_for_user(ctx: AppContext, items: list[dict[str, Any]]) -> None:
@@ -551,9 +532,6 @@ def _record_english_seen_for_user(ctx: AppContext, items: list[dict[str, Any]]) 
         pairs.append((c_key, str(rw_item.rewritten_stem or "")))
     if pairs:
         ctx.storage.mark_user_seen_english_variants(ctx.current_user.username, pairs)
-
-
-record_english_seen_for_user = _record_english_seen_for_user
 
 
 def _record_korean_seen_for_user(ctx: AppContext, items: list[dict[str, Any]]) -> None:
@@ -614,9 +592,6 @@ def _record_korean_seen_for_user(ctx: AppContext, items: list[dict[str, Any]]) -
 
     if variant_ids:
         ctx.storage.mark_user_seen_korean_sets(ctx.current_user.username, variant_ids)
-
-
-record_korean_seen_for_user = _record_korean_seen_for_user
 
 
 def _infer_exam_subject(items: list[dict[str, Any]]) -> str:
@@ -720,7 +695,6 @@ def _deserialize_matched_items(raw_items: list[dict[str, Any]], storage: Storage
 
 deserialize_matched_items = _deserialize_matched_items
 infer_exam_subject = _infer_exam_subject
-build_exam_sig = _build_exam_sig
 serialize_matched_items = _serialize_matched_items
 
 
@@ -746,9 +720,6 @@ def _auto_save_current_exam(
     if score_info is not None:
         record["last_score"] = score_info
     ctx.storage.save_user_exam(ctx.current_user.username, record, pdf_bytes=pdf_bytes)
-
-
-auto_save_current_exam = _auto_save_current_exam
 
 
 def create_lazy_tabs(labels: Sequence[str], *, key: str) -> Any:

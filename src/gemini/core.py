@@ -11,12 +11,7 @@ from google.genai import types
 from pydantic import BaseModel, Field, ValidationError
 
 from src.config import (
-    DEFAULT_MODEL,
-    FLASH_LITE_CACHED_INPUT_USD_PER_1M,
-    FLASH_LITE_INPUT_USD_PER_1M,
     FLASH_LITE_MODEL,
-    FLASH_LITE_OUTPUT_USD_PER_1M,
-    MODEL_TOKEN_PRICING_USD_PER_1M,
     resolve_api_model_name,
 )
 from src.gemini.usage import (  # noqa: F401
@@ -130,9 +125,6 @@ def optimize_image_for_vision(png_bytes: bytes, max_width: int = MAX_VISION_IMAG
         return out.getvalue()
 
 
-FALLBACK_MODEL_ORDER: tuple[str, ...] = (
-    FLASH_LITE_MODEL,
-)
 RATE_LIMIT_FALLBACK_ORDER: tuple[str, ...] = (
     FLASH_LITE_MODEL,
 )

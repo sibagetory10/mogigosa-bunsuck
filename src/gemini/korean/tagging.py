@@ -17,7 +17,6 @@ from src.gemini.core import (
     prepare_pdf_part,
 )
 from src.models import (
-    BatchKoreanExamExtractionOutput,
     BatchKoreanTextOutput,
     BatchKoreanVisionOutput,
     KoreanQuestionExtractionItem,

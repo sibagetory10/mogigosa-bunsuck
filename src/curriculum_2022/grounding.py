@@ -4,7 +4,6 @@ import re
 from typing import TYPE_CHECKING, Any, Sequence
 
 from src.curriculum_2022.catalog import (
-    CURRICULUM_CATEGORIES,
     _canon_subject_key,
     _load_curriculum_2022_catalog_readonly,
     normalize_subject_2022,

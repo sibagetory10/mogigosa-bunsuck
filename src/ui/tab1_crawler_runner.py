@@ -20,7 +20,6 @@ from src.auth import (
 from src.crawler import CrawledExamItem, DownloadedExamPair, download_crawled_item
 from src.ingest_queue import (
     ExamCompletenessInfo,
-    inspect_exam_completeness,
     lookup_exam_completeness,
 )
 from src.models import QuestionRecord, infer_subject_category, normalize_exam_title_year

@@ -17,9 +17,6 @@ _TAGGING_EXPORTS = {
 
 _TRANSFORM_EXPORTS = {
     "_ENGLISH_DIAGRAM_GUIDE",
-    "_RESTORED_PASSAGE_CACHE",
-    "_RESTORED_PASSAGE_LOCK",
-    "_restore_incomplete_source_passage",
     "generate_english_passage_analysis",
     "generate_english_visual_diagram",
 }

@@ -5,17 +5,13 @@ from typing import Any, Callable, Sequence
 
 from google.genai import types
 
-from src.config import EXAM_TAGGING_MODEL
 from src.gemini.core import (
     DEFAULT_API_TIMEOUT_SECONDS,
     _apply_lang_standard_validation,
     _build_client,
     _build_lang_ncic_grounding_section,
-    _generate_content_with_fallback,
-    _is_flash_lite_model,
     _normalize_extracted_answer,
     _generate_structured_with_fallback,
-    _parse_structured,
     optimize_image_for_vision,
     prepare_pdf_part,
 )
@@ -33,13 +29,11 @@ from src.gemini.english_validators.passage_utils import (
 )
 from src.models import (
     BatchEnglishDeltaOutput,
-    BatchEnglishExamExtractionOutput,
     BatchEnglishVisionOutput,
     EnglishQuestionExtractionItem,
     EnglishSingleExtractionOutput,
     normalize_english_group_id,
 )
-from src.text_formatter import normalize_english_exam_text
 
 def _infer_english_group_id(q_num: int, raw_group: str = "") -> str:
     """41~42 / 43~45 장문 세트만 그룹으로 인정하고, 그 외 번호([31~34] 등 발문 헤더)는 항상 개별 지문으로 취급한다."""

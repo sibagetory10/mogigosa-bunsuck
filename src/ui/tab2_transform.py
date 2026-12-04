@@ -2,63 +2,32 @@
 
 from __future__ import annotations
 
-import concurrent.futures
 import hashlib
-import html as _html
-import json
-import random
 import re
-from typing import Any
 
 import streamlit as st
 
 from src.auth import (
-    CREDIT_COST_CONCEPT_MATCH_ORIG,
-    CREDIT_COST_CONCEPT_REWRITE,
     CREDIT_COST_DIRECT_CONCEPT_PDF,
-    CREDIT_COST_STUDY_MATERIAL_VARIANT,
     TIER_LABELS,
     can_access_shared_concept_db,
-    can_use_premium_features,
-    consume_extraction_quota,
-    get_max_batch_questions,
-    get_total_available_credits,
-    get_user_by_username,
     resolve_active_gemini_api_key,
 )
-from src.config import CONCEPT_SCOPE_MODEL, EXAM_TAGGING_MODEL
-from src.gemini.usage import ForbiddenTermRemainingError
+from src.config import CONCEPT_SCOPE_MODEL
 from src.models import (
     ConceptUnit,
-    ConceptWhitelist,
-    QuestionRecord,
-    RewrittenQuestion,
-    StudyMaterialRecord,
     build_whitelist_from_concept_units,
-    build_whitelist_from_study_materials,
-    resolve_question_concept_reference,
 )
-from src.text_formatter import has_visual_reference
 from src.ui.common import (
-    _auto_save_current_exam,
-    _build_exam_sig,
-    _ensure_token_quota,
-    _record_english_seen_for_user,
-    _record_korean_seen_for_user,
-    _render_rewritten_card_html,
     _usage_scope,
     create_lazy_expander,
-    create_lazy_tabs,
-    ensure_credit_quota,
     format_credit_balance_inline,
     is_container_open,
-    sanitize_id_part,
     settle_credits,
     try_reserve_credits,
 )
 from src.ui.context import AppContext
-from src.ui.navigation import navigate_to
-from src.ui_styles import render_chips, render_page_header
+from src.ui_styles import render_page_header
 from src.ui.tab2_concept_extract import _render_concept_matching_and_extract_section
 from src.ui.tab2_study_material_panel import _render_tab2_shared_study_material_panel
 
@@ -376,57 +345,4 @@ def render_concept_workspace_page(ctx: AppContext) -> None:
         st.session_state["tab2_sm_handoff_notice"] = "담은 학습지가 미리 선택되었습니다."
 
     _render_concept_matching_and_extract_section(ctx)
-
-
-def render_tab2(ctx: AppContext) -> None:
-    """하위 호환 래퍼: 기존 통합 탭 2 진입점을 유지한다."""
-    _pending_sm = st.session_state.pop("_pending_tab2_study_material_handoff", None)
-    if isinstance(_pending_sm, dict) and _pending_sm.get("material_id"):
-        _p_mat_id = str(_pending_sm["material_id"])
-        _p_cat = str(_pending_sm.get("subject_category") or "")
-        if _p_cat == "영어":
-            st.session_state["tab2_domain_mode"] = "🔤 영어 (지문 분석지 PDF & 수능 독해 유형 변형)"
-            st.session_state["tab2_eng_handoff_mat_id"] = _p_mat_id
-        elif _p_cat == "국어":
-            st.session_state["tab2_domain_mode"] = "📖 국어 (지문 분석지 PDF & 변형문제 세트 생성)"
-            st.session_state["tab2_kor_handoff_mat_id"] = _p_mat_id
-        else:
-            st.session_state["tab2_domain_mode"] = "📚 수학 · 사회 · 과학 · 한국사 (개념서 범위 추출 & 상위 용어 개조)"
-            st.session_state[f"tab2_sm_chk_{_p_mat_id}"] = True
-            st.session_state["tab2_sm_handoff_notice"] = (
-                "📌 공용 학습자료 DB에서 담은 학습지가 **[내신 학습지 · 수업자료 DB]**에 미리 체크되어 있습니다."
-            )
-
-    tab2_domain_mode = st.radio(
-        "작업 과목 모드 선택",
-        options=[
-            "📚 수학 · 사회 · 과학 · 한국사 (개념서 범위 추출 & 상위 용어 개조)",
-            "📖 국어 (지문 분석지 PDF & 변형문제 세트 생성)",
-            "🔤 영어 (지문 분석지 PDF & 수능 독해 유형 변형)",
-        ],
-        horizontal=True,
-        key="tab2_domain_mode",
-    )
-    is_tab2_english_mode = tab2_domain_mode.startswith("🔤")
-    is_tab2_korean_mode = tab2_domain_mode.startswith("📖")
-    if is_tab2_english_mode:
-        from src.ui.tab2_english import _render_tab2_english_transform_section
-
-        _render_tab2_english_transform_section(ctx)
-    elif is_tab2_korean_mode:
-        from src.ui.tab2_korean import render_tab2_korean_transform_section
-
-        render_tab2_korean_transform_section(ctx)
-    else:
-        _render_concept_matching_and_extract_section(ctx)
-
-    matched_items: list[dict[str, Any]] = st.session_state.get("matched_items") or []
-    is_eng_analysis_submode = is_tab2_english_mode and (
-        "분석지" in str(st.session_state.get("tab2_eng_sub_mode", ""))
-    )
-    if matched_items and not is_eng_analysis_submode:
-        from src.ui.exam_studio import render_exam_studio_page
-
-        st.markdown("---")
-        render_exam_studio_page(ctx)
 

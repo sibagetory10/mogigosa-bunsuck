@@ -9,7 +9,6 @@ from typing import Any, Sequence
 from google.genai import types
 
 from src.gemini.core import (
-    _build_client,
     _generate_structured_with_fallback,
     _normalize_extracted_answer,
 )

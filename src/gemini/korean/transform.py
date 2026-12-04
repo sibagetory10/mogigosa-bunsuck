@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Sequence
+from typing import Any
 
 from google.genai import types
 
@@ -31,7 +31,7 @@ from src.models import (
     RewrittenQuestion,
     normalize_korean_group_id,
 )
-from src.text_formatter import clean_korean_exam_passage, format_explanation_text
+from src.text_formatter import clean_korean_exam_passage
 
 
 def _build_client(api_key: str, timeout_seconds: int = 90):

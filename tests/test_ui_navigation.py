@@ -8,7 +8,6 @@ from streamlit.string_util import validate_icon_or_emoji
 from streamlit.testing.v1 import AppTest
 
 from src.auth import register_user
-from src.models import QuestionRecord, RewrittenQuestion
 from src.storage import StorageManager
 from src.ui.navigation import NAV_ICONS
 

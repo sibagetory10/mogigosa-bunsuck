@@ -3,40 +3,29 @@
 from __future__ import annotations
 
 import hashlib
-import html as _html
 import re
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Sequence
 
 import streamlit as st
 
 from src.auth import can_admin_shared_db, resolve_active_gemini_api_key
-from src.curriculum_2022 import get_official_subjects_for_category
 from src.models import (
     QuestionRecord,
     infer_subject_category,
-    normalize_english_group_id,
     normalize_exam_title_year,
-    normalize_korean_group_id,
 )
-from src.storage import StorageManager
 from src.ui.common import (
     _build_cached_exam_exports,
     _ensure_token_quota,
     sanitize_id_part,
 )
 from src.ui.context import AppContext
-from src.ui_styles import render_chips
 
 if TYPE_CHECKING:
     from src.pdf_parser import CroppedQuestion
 
 
-from src.ui.tab1_db_cards import (
-    _build_recommended_exam_catalog,
-    _normalize_exam_identity,
-    _render_exam_coverage_board,
-    _render_question_tag_details,
-)
+from src.ui.tab1_db_cards import _render_question_tag_details
 
 def render_tab1_db_explorer(
     ctx: AppContext,

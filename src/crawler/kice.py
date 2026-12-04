@@ -7,7 +7,6 @@ import io
 import re
 import time
 import zipfile
-from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
@@ -30,7 +29,6 @@ from src.crawler.models import (
 )
 from src.models.question import infer_subject_category
 
-KICE_BASE_URL = "https://www.suneung.re.kr"
 KICE_LIST_URL = "https://www.suneung.re.kr/boardCnts/list.do"
 KICE_FILE_DOWN_URL = "https://www.suneung.re.kr/boardCnts/fileDown.do?fileSeq={seq}"
 

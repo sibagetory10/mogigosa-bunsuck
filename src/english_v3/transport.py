@@ -34,10 +34,6 @@ COMPACT_SOLVER_SYSTEM_PROMPT: str = (
     "Flag any defensible runner-up in ambiguous_choices."
 )
 
-# Backwards-compatible aliases
-STATIC_SYSTEM_PROMPT_V3: str = COMPACT_GEN_SYSTEM_PROMPT
-STATIC_RUBRIC_CORPUS_V3: str = ""
-
 _THINKING_LEVEL_MAP: dict[ThinkingLevelStr, types.ThinkingLevel] = {
     "minimal": types.ThinkingLevel.MINIMAL,
     "low": types.ThinkingLevel.LOW,

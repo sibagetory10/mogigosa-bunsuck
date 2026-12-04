@@ -18,12 +18,11 @@ from src.auth import (
     resolve_model_for_user,
 )
 from src.config import CONCEPT_DB_BUILD_MODEL, EXAM_TAGGING_MODEL, MODEL_LABELS
-from src.models import ConceptBookRecord, ConceptUnit
+from src.models import ConceptBookRecord
 from src.ui.common import (
     _ensure_token_quota,
     _usage_scope,
     create_lazy_expander,
-    create_lazy_tabs,
     is_container_open,
     sanitize_id_part,
 )

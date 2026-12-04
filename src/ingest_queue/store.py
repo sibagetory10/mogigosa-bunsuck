@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import threading
 import time
@@ -14,7 +13,6 @@ from typing import TYPE_CHECKING, Any, Sequence
 from src.ingest_queue.completeness import normalize_exam_identity
 from src.ingest_queue.models import (
     ACTIVE_ITEM_STATUSES,
-    FINISHED_ITEM_STATUSES,
     KST,
     IngestItemRecord,
     IngestJobRecord,

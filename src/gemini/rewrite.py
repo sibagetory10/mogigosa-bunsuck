@@ -10,7 +10,6 @@ from src.gemini.core import (
     _build_client,
     _generate_content_with_fallback,
     _generate_structured_with_fallback,
-    _parse_structured,
     optimize_image_for_vision,
 )
 from src.gemini.usage import RewriteValidationError, _normalize_extracted_answer
@@ -224,7 +223,7 @@ def rewrite_question_for_pdf(
             initial_note = "이전 변환 결과의 문장을 더 자연스러운 국문 시험지 문체로 다듬고, 개념서 허용 용어만 사용해 완전히 재변환하세요."
 
     rewritten = _invoke_rewrite(correction_note=initial_note)
-    residual_terms, gate1_issues = _collect_gate1_issues(rewritten)
+    _, gate1_issues = _collect_gate1_issues(rewritten)
 
     if gate1_issues:
         rewritten = _invoke_rewrite(correction_note="\n".join(gate1_issues))

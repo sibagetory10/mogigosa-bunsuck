@@ -18,7 +18,6 @@ from src.auth.tokens import (
     MONTHLY_CREDIT_LIMITS,
     PRO_MONTHLY_CREDIT_LIMIT,
     PRO_MONTHLY_PRICE_KRW,
-    TIER_LABELS,
     ULTRA_MONTHLY_CREDIT_LIMIT,
     ULTRA_MONTHLY_PRICE_KRW,
     _storage_lock,

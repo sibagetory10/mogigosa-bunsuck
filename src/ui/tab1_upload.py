@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-import re
 from typing import TYPE_CHECKING, Any
 
 import streamlit as st
@@ -11,11 +9,8 @@ from src.auth import (
     can_admin_shared_db,
     can_contribute_shared_db,
     check_daily_shared_upload_quota,
-    consume_daily_shared_upload_quota,
-    record_exam_upload_for_user,
     resolve_active_gemini_api_key,
 )
-from src.config import EXAM_TAGGING_MODEL, MODEL_LABELS
 from src.models import infer_subject_category, normalize_exam_title_year
 from src.ui.common import (
     _ensure_token_quota,
@@ -23,12 +18,11 @@ from src.ui.common import (
     is_container_open,
 )
 from src.ui.context import AppContext
-from src.ui.tab1_db_explorer import (
-    _normalize_exam_identity,
+from src.ui.tab1_db_cards import (
     _render_exam_coverage_board,
     _render_question_tag_details,
-    render_tab1_db_explorer,
 )
+from src.ui.tab1_db_explorer import render_tab1_db_explorer
 from src.ui_styles import render_page_header
 
 if TYPE_CHECKING:
@@ -320,11 +314,11 @@ def render_tab1(ctx: AppContext) -> None:
             # 분석 성공 여부와 관계없이 5개 입력칸(+대분류)은 항상 즉시 렌더링
             col_m1, col_m2, col_m3, col_m4 = st.columns(4)
             with col_m1:
-                exam_year_input = st.text_input("시행 년도", key="meta_year", placeholder="예: 2026")
+                st.text_input("시행 년도", key="meta_year", placeholder="예: 2026")
             with col_m2:
-                exam_month_input = st.text_input("시행 월", key="meta_month", placeholder="예: 9월")
+                st.text_input("시행 월", key="meta_month", placeholder="예: 9월")
             with col_m3:
-                exam_grade_input = st.text_input("학년", key="meta_grade", placeholder="예: 고1")
+                st.text_input("학년", key="meta_grade", placeholder="예: 고1")
             with col_m4:
                 exam_subject_input = st.text_input(
                     "과목",

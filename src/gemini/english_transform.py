@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-import re
-import threading
 from typing import Sequence
 
 from google.genai import types
@@ -10,15 +7,11 @@ from google.genai import types
 from src.config import EXAM_TAGGING_MODEL
 from src.gemini.core import (
     _build_client,
-    _generate_content_with_fallback,
     _generate_structured_with_fallback,
 )
 from src.gemini.english_validators import (
     _detect_foreign_script_contamination,
-    _has_incomplete_english_blank,
-    _needs_english_passage_restoration,
     _preprocess_english_source_passage,
-    _split_english_sentences,
     _validate_english_summary_diagram_output,
 )
 from src.models import (
@@ -27,100 +20,6 @@ from src.models import (
     EnglishPassageSummaryDiagramOutput,
     KoreanVisualDiagram,
 )
-
-_RESTORED_PASSAGE_CACHE: dict[str, str] = {}
-_RESTORED_PASSAGE_LOCK = threading.RLock()
-
-
-def _restore_incomplete_source_passage(
-    api_key: str,
-    model_name: str,
-    passage: str,
-    orig_question_type: str = "",
-    answer: str = "",
-    choices: Sequence[str] | None = None,
-    explanation: str = "",
-) -> str:
-    """빈칸·어법·어휘·무관한 문장·삽입·순서 등 기출 변형 지문을 원래의 완전하고 문법적으로 올바른 영어 지문으로 복원한다 (해시 캐싱)."""
-    if not api_key or not _needs_english_passage_restoration(passage, orig_question_type):
-        return passage
-    has_circled_markers = bool(re.search(r"[①②③④⑤]", passage))
-    is_irrelevant_q = any(kw in (orig_question_type or "") for kw in ("무관", "흐름"))
-    if is_irrelevant_q and not has_circled_markers and not _has_incomplete_english_blank(passage):
-        # 이미 ①~⑤ 마커와 무관한 문장이 제거된 지문에서 정상 문장을 다시 지우는 사고 방지
-        return _preprocess_english_source_passage(passage)
-
-    choices_str = " | ".join(str(c).strip() for c in (choices or []) if str(c).strip())
-    hash_src = f"{passage}\n||{orig_question_type}||{answer}||{choices_str}"
-    p_hash = hashlib.sha256(hash_src.encode("utf-8")).hexdigest()[:24]
-    with _RESTORED_PASSAGE_LOCK:
-        cached = _RESTORED_PASSAGE_CACHE.get(p_hash)
-        if cached:
-            return cached
-    try:
-        client = _build_client(api_key, timeout_seconds=45)
-        meta_lines: list[str] = []
-        if (orig_question_type or "").strip():
-            meta_lines.append(f"- Original Question Type: {orig_question_type.strip()}")
-        if (answer or "").strip():
-            meta_lines.append(f"- Official Correct Answer: {answer.strip()}")
-        if choices_str:
-            meta_lines.append(f"- Original Choices: {choices_str[:700]}")
-        if (explanation or "").strip():
-            meta_lines.append(f"- Official Explanation (reference): {explanation.strip()[:1000]}")
-        meta_block = ("\n[Exam Metadata]\n" + "\n".join(meta_lines) + "\n") if meta_lines else ""
-
-        prompt = (
-            "Below is an English reading passage extracted from a Korean CSAT/mock exam question. "
-            "Because it was used as an exam question, it may contain one of the following intentional modifications or extraction artifacts:\n"
-            "1) Blank-filling: a missing phrase/clause (e.g. '____', '[   ]', an abrupt gap, or an incomplete sentence).\n"
-            "2) Grammar (어법): ONE grammatically incorrect word/expression (e.g. 'making' instead of 'makes', wrong verb/relative pronoun/tense) OR an '(A)/(B)/(C)' bracketed choice.\n"
-            "3) Vocabulary (어휘): ONE contextually inappropriate/antonym word OR an '(A)/(B)/(C)' bracketed choice.\n"
-            "4) Irrelevant sentence (무관한 문장): ONE off-topic sentence marked with ①~⑤.\n"
-            "5) Sentence insertion / Ordering (문장 삽입 / 글의 순서): insertion markers ①~⑤ or shuffled paragraph markers (A)/(B)/(C).\n\n"
-            "Your task: Restore ONLY the defective/missing/incorrect/misplaced part using the exam metadata (answer/choices/explanation) and context so the passage is a 100% grammatically sound, logically coherent original English text.\n"
-            "- Remove exam markers like ①, ②, ③, ④, ⑤ or (A)/(B)/(C) labels if they are question markers.\n"
-            "- For grammar/vocabulary questions, fix ONLY the single erroneous/antonym expression to the correct form/word.\n"
-            "- For irrelevant-sentence questions, remove ONLY the SINGLE off-topic sentence matching the official answer number (①~⑤) and keep EVERY OTHER sentence 100% intact. If ①~⑤ markers are NOT present, do NOT delete any sentence.\n"
-            "- STRICT ANTI-MUTATION RULE: Keep ALL other words, idioms, parenthetical remarks like '(as commonly supposed)', punctuation, and sentence structures 100% VERBATIM.\n"
-            "- NEVER overwrite unusual source phrasing with famous quotes or prior knowledge (e.g., if the source says 'does it make it sound?', keep 'it sound', do NOT change it to 'a sound'; keep 'at one and the same time', do NOT change it to 'at once').\n"
-            "- Output ONLY the restored English passage with no commentary or markdown.\n"
-            f"{meta_block}\n"
-            f"[Passage]\n{passage}"
-        )
-        resp = _generate_content_with_fallback(
-            client=client,
-            model_name=model_name or EXAM_TAGGING_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                temperature=0.0,
-                max_output_tokens=2048,
-                thinking_config=types.ThinkingConfig(
-                    thinking_level=types.ThinkingLevel.MINIMAL,
-                    include_thoughts=False,
-                ),
-            ),
-            fast_mode=True,
-        )
-        restored = _preprocess_english_source_passage((resp.text or "").strip())
-        orig_sents = _split_english_sentences(_preprocess_english_source_passage(passage))
-        rest_sents = _split_english_sentences(restored)
-        # 무관한 문장(①~⑤ 포함)만 최대 1문장 감소를 허용하고, 그 외 유형은 정상 문장 통누락 차단
-        min_allowed_sents = max(1, len(orig_sents) - (1 if (is_irrelevant_q and has_circled_markers) else 0))
-        if (
-            restored
-            and len(restored) >= int(len(passage) * 0.65)
-            and not _has_incomplete_english_blank(restored)
-            and (not orig_sents or len(rest_sents) >= min_allowed_sents)
-        ):
-            with _RESTORED_PASSAGE_LOCK:
-                if len(_RESTORED_PASSAGE_CACHE) > 512:
-                    _RESTORED_PASSAGE_CACHE.clear()
-                _RESTORED_PASSAGE_CACHE[p_hash] = restored
-            return restored
-    except Exception:
-        pass
-    return _preprocess_english_source_passage(passage)
 
 
 _ENGLISH_DIAGRAM_GUIDE = (

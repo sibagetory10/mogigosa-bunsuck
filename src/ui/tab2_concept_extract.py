@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 import concurrent.futures
-import hashlib
-import html as _html
-import json
-import random
 import re
 from typing import Any
 
@@ -15,51 +11,33 @@ import streamlit as st
 from src.auth import (
     CREDIT_COST_CONCEPT_MATCH_ORIG,
     CREDIT_COST_CONCEPT_REWRITE,
-    CREDIT_COST_DIRECT_CONCEPT_PDF,
-    CREDIT_COST_STUDY_MATERIAL_VARIANT,
-    TIER_LABELS,
-    can_access_shared_concept_db,
-    can_use_premium_features,
     consume_extraction_quota,
     get_max_batch_questions,
     get_total_available_credits,
     get_user_by_username,
     resolve_active_gemini_api_key,
 )
-from src.config import CONCEPT_SCOPE_MODEL, EXAM_TAGGING_MODEL
+from src.config import EXAM_TAGGING_MODEL
 from src.gemini.usage import ForbiddenTermRemainingError, RewriteValidationError
 from src.models import (
-    ConceptUnit,
     ConceptWhitelist,
     QuestionRecord,
     RewrittenQuestion,
-    StudyMaterialRecord,
-    build_whitelist_from_concept_units,
-    build_whitelist_from_study_materials,
     infer_subject_category,
     resolve_question_concept_reference,
 )
-from src.text_formatter import has_visual_reference
 from src.ui.common import (
     _auto_save_current_exam,
     _build_exam_sig,
-    _ensure_token_quota,
-    _record_english_seen_for_user,
-    _record_korean_seen_for_user,
-    _render_rewritten_card_html,
     _usage_scope,
-    create_lazy_expander,
-    create_lazy_tabs,
     ensure_credit_quota,
     format_credit_balance_inline,
-    is_container_open,
-    sanitize_id_part,
     settle_credits,
     try_reserve_credits,
 )
 from src.ui.context import AppContext
 from src.ui.navigation import navigate_to
-from src.ui_styles import render_chips, render_page_header
+from src.ui_styles import render_chips
 
 
 def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
@@ -113,7 +91,6 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
         st.markdown("---")
         st.subheader("기출 매칭 · 개조")
 
-        is_premium = can_use_premium_features(ctx.current_user)
         match_model = EXAM_TAGGING_MODEL
         rewrite_model = EXAM_TAGGING_MODEL
         st.session_state["active_rewrite_model"] = rewrite_model

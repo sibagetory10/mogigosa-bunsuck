@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import concurrent.futures
 import hashlib
 import html as _html
-import json
 import re
 from datetime import datetime
 from typing import Any
@@ -12,14 +10,9 @@ import streamlit as st
 
 from src.auth import (
     CREDIT_COST_KOREAN_SET_TRANSFORM,
-    TIER_LABELS,
     can_access_shared_concept_db,
-    can_use_premium_features,
-    consume_extraction_quota,
     get_max_batch_questions,
-    resolve_active_gemini_api_key,
 )
-from src.config import EXAM_TAGGING_MODEL, MODEL_LABELS
 from src.models import (
     QuestionRecord,
     StudyMaterialPassageItem,
@@ -28,17 +21,9 @@ from src.models import (
     normalize_korean_group_id,
 )
 from src.ui.common import (
-    _auto_save_current_exam,
-    _build_exam_sig,
-    _record_korean_seen_for_user,
-    _usage_scope,
-    format_credit_balance_inline,
     sanitize_id_part,
-    settle_credits,
-    try_reserve_credits,
 )
 from src.ui.context import AppContext
-from src.ui.navigation import navigate_to
 from src.ui_styles import render_chips, render_page_header
 
 
@@ -689,12 +674,3 @@ def render_korean_workspace_page(ctx: AppContext) -> None:
         st.session_state["tab2_kor_sub_mode"] = "세트 변형"
         st.session_state["tab2_kor_src_mode"] = "학습지 DB"
     _render_tab2_korean_transform_section(ctx)
-
-
-def render_tab2_korean_transform_section(
-    ctx: AppContext | None = None,
-    **_: Any,
-) -> None:
-    """하위 호환 래퍼: AppContext를 받아 국어 작업 모드 섹션을 렌더링한다."""
-    if ctx is not None:
-        _render_tab2_korean_transform_section(ctx)

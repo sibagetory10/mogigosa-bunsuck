@@ -14,7 +14,6 @@ from src.ui.tab4_dictionary import (
     _entry_to_user_vocab_item,
     _parse_key_vocab_entry,
 )
-from src.ui_styles import render_chips
 
 _FALLBACK_DISTRACTOR_BANK: tuple[tuple[str, str], ...] = (
     ("ubiquitous", "어디에나 존재하는, 도처에 있는"),

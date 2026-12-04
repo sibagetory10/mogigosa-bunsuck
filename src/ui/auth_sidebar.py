@@ -6,15 +6,10 @@ from typing import TYPE_CHECKING, Any
 import streamlit as st
 
 from src.auth import (
-    FREE_MAX_BATCH_QUESTIONS,
-    FREE_MONTHLY_CREDIT_LIMIT,
-    PRO_MONTHLY_CREDIT_LIMIT,
     TIER_LABELS,
-    ULTRA_MONTHLY_CREDIT_LIMIT,
     authenticate_google_user,
     authenticate_user,
     create_session_token,
-    format_credit_count,
     format_tier_expiry_badge,
     get_bonus_credits,
     get_daily_free_ai_limit,
@@ -606,29 +601,3 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
             st.session_state["generated_exam_pdf"] = None
             st.query_params.pop("session", None)
             st.rerun()
-
-
-def render_guest_landing() -> None:
-    """하위 호환 래퍼: 게스트 요금제 비교 뷰를 렌더링한다."""
-    t_col1, t_col2, t_col3 = st.columns(3)
-    with t_col1:
-        with st.container(border=True):
-            st.markdown("<span class='tier-badge tier-FREE'>FREE · 0원</span>", unsafe_allow_html=True)
-            st.markdown("#### 무료 회원")
-            st.write(f"- **월 {format_credit_count(FREE_MONTHLY_CREDIT_LIMIT)}** 크레딧 제공")
-            st.write(f"- 1회 생성 **최대 {FREE_MAX_BATCH_QUESTIONS}문항** 제한")
-            st.write("- 기출 DB 열람 · AI 해설/영단어 무료")
-    with t_col2:
-        with st.container(border=True):
-            st.markdown("<span class='tier-badge tier-PRO'>PRO · 9,900원/월</span>", unsafe_allow_html=True)
-            st.markdown("#### 스탠다드 유료")
-            st.write(f"- **월 {format_credit_count(PRO_MONTHLY_CREDIT_LIMIT)}** 크레딧 제공")
-            st.write("- 1회 생성 문항 수 **제한 없음**")
-            st.write("- **공용 기출·개념서 DB** 구축/이용 (0C)")
-    with t_col3:
-        with st.container(border=True):
-            st.markdown("<span class='tier-badge tier-ULTRA'>ULTRA · 19,900원/월</span>", unsafe_allow_html=True)
-            st.markdown("#### 대용량 유료 (4배)")
-            st.write("- PRO 모든 혜택 포함")
-            st.write(f"- **월 {format_credit_count(ULTRA_MONTHLY_CREDIT_LIMIT)}** 크레딧 (PRO 4배)")
-            st.write("- 학원·교사용 대용량 출제 최적화")

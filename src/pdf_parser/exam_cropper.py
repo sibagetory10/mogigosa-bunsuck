@@ -10,8 +10,6 @@ from src.pdf_parser.common import (
     QUESTION_START_RE,
     SHARED_PASSAGE_RE,
     CroppedQuestion,
-    _PDF_ENDASH_ALNUM_RE,
-    _PDF_HYPHEN_CHARS_RE,
     _has_vector_hyphen_between,
     _normalize_pdf_hyphens,
 )

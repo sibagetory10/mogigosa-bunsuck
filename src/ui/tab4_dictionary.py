@@ -23,10 +23,7 @@ from src.models import (
 )
 from src.ui.common import (
     create_lazy_expander,
-    create_lazy_tabs,
-    ensure_token_quota,
     is_container_open,
-    sanitize_id_part,
     usage_scope,
 )
 from src.ui.context import AppContext

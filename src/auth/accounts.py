@@ -16,7 +16,6 @@ from src.auth.tokens import (
     _storage_lock,
     get_kst_month_str,
     get_kst_today_str,
-    get_kst_week_str,
     hash_password,
     is_legacy_password_hash,
     normalize_username,
@@ -617,40 +616,6 @@ def register_local_credentials_for_user(
     if err:
         return True, f"아이디(@{norm_new})·비밀번호 등록 완료 ({err})", target
     return True, f"아이디(@{norm_new})와 비밀번호가 등록되었습니다! 이제 일반 로그인도 가능합니다.", target
-
-
-def save_user_custom_api_key(
-    storage: StorageManager,
-    username: str,
-    api_key: str,
-) -> tuple[bool, str, UserRecord | None]:
-    """하위 호환용 안내 (개인 API 키 CUSTOM 등급 폐지)."""
-    _ = (storage, username, api_key)
-    return False, "개인 API 키(CUSTOM) 모드는 폐지되었습니다. 서버 기본 크레딧 요금제를 이용해 주세요.", None
-
-
-def clear_user_custom_api_key(
-    storage: StorageManager,
-    username: str,
-) -> tuple[bool, str, UserRecord | None]:
-    """저장된 레거시 개인 API 키 필드를 비운다."""
-    norm_id = normalize_username(username)
-    with _storage_lock(storage):
-        users = storage.load_users()
-        target: UserRecord | None = None
-        for u in users:
-            if u.username == norm_id:
-                u.custom_api_key = ""
-                if u.tier not in VALID_TIERS:
-                    u.tier = "FREE"
-                target = u
-                break
-        if target is None:
-            return False, "사용자 계정을 찾을 수 없습니다.", None
-        err = storage.save_users(users)
-    if err:
-        return True, f"정리 완료 ({err})", target
-    return True, "무료 회원(FREE) 상태로 정리되었습니다.", target
 
 
 def adjust_user_bonus_credits(

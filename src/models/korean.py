@@ -67,12 +67,6 @@ class KoreanQuestionExtractionItem(KoreanSingleExtractionOutput):
     q_num: int = Field(..., ge=1, le=45, description="문항 번호 (1~45)")
 
 
-class BatchKoreanExamExtractionOutput(BaseModel):
-    """국어 모의고사 PDF 전체 일괄 추출 출력 스키마."""
-
-    questions: list[KoreanQuestionExtractionItem] = Field(default_factory=list)
-
-
 class SlimKoreanTextItem(BaseModel):
     """국어 경량 텍스트 태깅용 무주석 스키마 (passage_text 제외)."""
 
