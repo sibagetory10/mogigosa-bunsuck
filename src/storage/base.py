@@ -132,7 +132,6 @@ class StorageBase:
         self.local_root.mkdir(parents=True, exist_ok=True)
         self.pdfs_dir.mkdir(parents=True, exist_ok=True)
         self.crops_dir.mkdir(parents=True, exist_ok=True)
-        self.organized_dir.mkdir(parents=True, exist_ok=True)
         self.english_analysis_pdfs_root.mkdir(parents=True, exist_ok=True)
         self.korean_analysis_pdfs_root.mkdir(parents=True, exist_ok=True)
         self.saved_exams_root.mkdir(parents=True, exist_ok=True)

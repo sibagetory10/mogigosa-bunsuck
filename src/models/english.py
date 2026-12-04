@@ -69,6 +69,41 @@ class BatchEnglishExamExtractionOutput(BaseModel):
     """영어 모의고사 PDF 전체 일괄 추출 출력 스키마."""
 
     questions: list[EnglishQuestionExtractionItem] = Field(default_factory=list)
+
+
+class SlimEnglishDeltaItem(BaseModel):
+    """영어 경량 텍스트+델타 태깅용 무주석 스키마 (passage_text 제외)."""
+
+    q_num: int = Field(..., ge=1, le=45)
+    english_question_type: str
+    passage_topic: str = ""
+    key_vocabulary: list[str] = Field(default_factory=list)
+    official_explanation: str
+    answer: str
+    correction_find: str = ""
+    correction_replace: str = ""
+    standard_codes: list[str] = Field(default_factory=list)
+
+
+class BatchEnglishDeltaOutput(BaseModel):
+    questions: list[SlimEnglishDeltaItem] = Field(default_factory=list)
+
+
+class SlimEnglishVisionItem(BaseModel):
+    """스캔 영어 PDF 비전 폴백용 무주석 경량 스키마."""
+
+    q_num: int = Field(..., ge=1, le=45)
+    english_question_type: str
+    passage_text: str = ""
+    passage_topic: str = ""
+    key_vocabulary: list[str] = Field(default_factory=list)
+    official_explanation: str
+    answer: str
+    standard_codes: list[str] = Field(default_factory=list)
+
+
+class BatchEnglishVisionOutput(BaseModel):
+    questions: list[SlimEnglishVisionItem] = Field(default_factory=list)
 CURRENT_ENGLISH_ANALYSIS_VERSION: int = 5
 CURRENT_ENGLISH_TRANSFORM_VERSION: int = 2
 

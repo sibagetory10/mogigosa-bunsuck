@@ -33,13 +33,44 @@ from src.models import (
     ExamHeaderMetadata,
     MixedPdfClassificationOutput,
     QuestionExtractionOutput,
+    SlimBatchExamExtractionOutput,
+    SlimBatchQuestionTagItem,
+    SlimQuestionExtractionOutput,
 )
+
+
+def _expand_slim_to_question_output(slim: SlimQuestionExtractionOutput) -> QuestionExtractionOutput:
+    merged_req = list(dict.fromkeys([*(slim.advanced_terms or []), *(slim.basic_terms or [])]))
+    codes = list(slim.standard_codes or [])
+    return QuestionExtractionOutput(
+        curriculum_subject=slim.curriculum_subject,
+        unit_name=slim.unit_name,
+        min_grade=slim.min_grade,
+        core_principles=list(slim.core_principles or []),
+        required_terms=merged_req,
+        advanced_terms=list(slim.advanced_terms or []),
+        basic_terms=list(slim.basic_terms or []),
+        standard_code=codes[0] if codes else "",
+        standard_codes=codes,
+        grade_evidence=slim.grade_evidence,
+        needs_review=False,
+        review_notes=[],
+        is_single_concept=slim.is_single_concept,
+        official_explanation=slim.official_explanation,
+        answer=slim.answer,
+    )
+
+
+def _expand_slim_to_batch_item(slim: SlimBatchQuestionTagItem) -> BatchQuestionTagItem:
+    base = _expand_slim_to_question_output(slim)
+    return BatchQuestionTagItem(q_num=slim.q_num, **base.model_dump())
 
 
 def detect_scanned_question_boxes(
     api_key: str,
     model_name: str,
     page_png_bytes: bytes,
+    service_tier: str = "flex",
 ) -> list[ScannedBox]:
     """텍스트 레이어가 없는 스캔 PDF 페이지에서 문항 좌표를 Gemini Vision으로 탐지한다."""
     client = _build_client(api_key)
@@ -65,6 +96,7 @@ def detect_scanned_question_boxes(
         fast_mode=True,
         schema_cls=ScannedPageBoxes,
         max_parse_retries=2,
+        service_tier=service_tier,
     )
     return result.boxes
 
@@ -83,6 +115,7 @@ def analyze_question_with_gemini(
     grounding_context: str = "",
     question_text_hint: str = "",
     solve_without_answer: bool | None = None,
+    service_tier: str = "flex",
 ) -> QuestionExtractionOutput:
     """
     크롭된 문항 PNG, 해설지 정보(미첨부 시 직접 고해상도 풀이·검산), 2022 공식 기준표 및 개념서 DB를 Gemini에 전달해
@@ -132,7 +165,6 @@ def analyze_question_with_gemini(
         "3) [용어 이중 분리(`advanced_terms` vs `basic_terms`)]: '그림/표/보기/값/cm/g/s' 등 일상어와 기초 단위는 제외하세요.\n"
         "   - `advanced_terms`: 고2~3 선택과목 등 상위 과정이나 심화 사료에서 도입되어 하위 학년·기초 개념서 학습자에게 낯선 전문 용어·기호·심화 역사 용어(예: '몰농도', 'mol', '한계효용', '도함수')\n"
         "   - `basic_terms`: `min_grade` 수준에서 이미 배워 당연한 교과 기본 용어(예: '속력', '질량', '이차방정식', '인권', '갑신정변', '3·1 운동')\n"
-        "   - `required_terms`: 문제 지문·사료·보기에 등장하는 핵심 전문 용어 통합 목록(`advanced_terms` + 주요 `basic_terms`)\n"
         "4) [최저 학년(`min_grade`) 및 근거(`grade_evidence`)]: `core_principles`를 2022 개정 교육과정에서 처음 배우는 최저 학년(1=고1, 2=고2, 3=고3; 한국사1·한국사2는 고1 공통과목이므로 공통 교육과정 범위이면 1)과 1줄 판정 근거를 `grade_evidence`에 명시하세요.\n"
         + rule_5
     )
@@ -171,7 +203,7 @@ def analyze_question_with_gemini(
         gen_config = types.GenerateContentConfig(
             system_instruction=system_inst,
             response_mime_type="application/json",
-            response_schema=QuestionExtractionOutput,
+            response_schema=SlimQuestionExtractionOutput,
             temperature=0.0,
             media_resolution=types.MediaResolution.MEDIA_RESOLUTION_HIGH,
             thinking_config=types.ThinkingConfig(
@@ -184,23 +216,25 @@ def analyze_question_with_gemini(
         gen_config = types.GenerateContentConfig(
             system_instruction=system_inst,
             response_mime_type="application/json",
-            response_schema=QuestionExtractionOutput,
+            response_schema=SlimQuestionExtractionOutput,
             temperature=0.0 if is_self_solve else 0.1,
         )
         use_fast_mode = not is_self_solve
 
-    parsed = _generate_structured_with_fallback(
+    slim_parsed = _generate_structured_with_fallback(
         client=client,
         model_name=model_name,
         contents=contents,
-        schema_cls=QuestionExtractionOutput,
+        schema_cls=SlimQuestionExtractionOutput,
         config=gen_config,
         fast_mode=use_fast_mode,
         status_callback=status_callback,
         max_parse_retries=2,
+        service_tier=service_tier,
     )
     if status_callback is not None:
         status_callback(f"{q_num}번 응답 파싱 및 2022 기준 검증 중...")
+    parsed = _expand_slim_to_question_output(slim_parsed)
     parsed.answer = _normalize_extracted_answer(parsed.answer)
     return validate_and_normalize_extracted_tag(
         parsed,
@@ -221,6 +255,7 @@ def analyze_exam_pdf_batch_with_gemini(
     status_callback: Callable[[str], None] | None = None,
     concept_books: Sequence[ConceptBookRecord] | None = None,
     grounding_context: str = "",
+    service_tier: str = "flex",
 ) -> dict[int, BatchQuestionTagItem]:
     """
     전체 모의고사 문제지 PDF(및 해설지) + 2022 공식 기준표/개념서 DB를 한 번에 Gemini에 전달해
@@ -238,6 +273,7 @@ def analyze_exam_pdf_batch_with_gemini(
             snippet_lines.append(f"[{q}번 해설 발췌] {sn[:500]}")
 
     has_answer_ref = bool(snippet_lines or answer_pdf_part is not None)
+    snippets_cover_mostly = (len(snippet_lines) / max(1, len(ordered_q))) >= 0.80
     use_high_solver = (not has_answer_ref) and (not _is_flash_lite_model(model_name))
     client = _build_client(api_key, timeout_seconds=180 if use_high_solver else 120)
     if status_callback is not None:
@@ -268,14 +304,13 @@ def analyze_exam_pdf_batch_with_gemini(
         "첨부된 전체 모의고사 PDF에서 요청된 모든 문항 번호를 빠짐없이 찾아, "
         "제공된 [2022 공식 기준표 및 개념서 DB]를 근거로 JSON 배열(questions)을 반환하세요.\n"
         "- q_num: 문항 번호 정수 (요청된 문항 번호를 1개도 누락하지 마세요)\n"
-        "- curriculum_subject / unit_name / standard_code / standard_codes: 기준표의 2022 공식 과목명(2015 명칭 금지; 한국사는 전근대·개항기 '한국사1', 일제강점기·현대사 '한국사2')과 단원을 먼저 매핑하고, 기준표에 코드가 있으면 대표 코드는 standard_code, 복합 문항에 걸친 모든 코드는 standard_codes에 적되 목록에 없는 코드를 지어내지 마세요\n"
+        "- curriculum_subject / unit_name / standard_codes: 기준표의 2022 공식 과목명(2015 명칭 금지; 한국사는 전근대·개항기 '한국사1', 일제강점기·현대사 '한국사2')과 단원을 먼저 매핑하고, 기준표에 코드가 있으면 해당하는 모든 코드를 standard_codes에 적되 목록에 없는 코드를 지어내지 마세요\n"
         "- core_principles: 상위 과목 포장 용어를 걷어내고 문제를 푸는 데 필요한 근본적 풀이 원리·법칙·역사적 사건/제도를 간결한 한국어 개념구로 나열\n"
-        "- advanced_terms vs basic_terms vs required_terms: 일상어('그림','표','보기') 및 기초 측정단위('cm','g','s')는 제외하고, 상위 과정/심화 사료에서 새로 도입된 낯선 전문 용어는 advanced_terms, min_grade 시점 기본 용어는 basic_terms, 통합 핵심 용어는 required_terms에 기록\n"
+        "- advanced_terms vs basic_terms: 일상어('그림','표','보기') 및 기초 측정단위('cm','g','s')는 제외하고, 상위 과정/심화 사료에서 새로 도입된 낯선 전문 용어는 advanced_terms, min_grade 시점 기본 용어는 basic_terms에 기록\n"
         "- min_grade / grade_evidence: core_principles를 2022 개정 교육과정에서 처음 배우는 최저 학년(1=고1, 2=고2, 3=고3; 한국사1·한국사2는 고1 공통과목이므로 공통 교육과정 범위이면 1)과 1줄 근거 작성\n"
         + ans_rule_line
     )
 
-    ncic_section, ncic_rule = _build_lang_ncic_grounding_section("국어", exam_name)
     hint_section = (
         "\n[해설지 문항별 발췌]\n" + "\n".join(snippet_lines) + "\n"
         if snippet_lines
@@ -293,7 +328,7 @@ def analyze_exam_pdf_batch_with_gemini(
     )
 
     contents: list[Any] = [prob_part]
-    if answer_pdf_part is not None and not snippet_lines:
+    if answer_pdf_part is not None and not snippets_cover_mostly:
         contents.append(answer_pdf_part)
     contents.append(prompt)
 
@@ -304,7 +339,7 @@ def analyze_exam_pdf_batch_with_gemini(
         batch_config = types.GenerateContentConfig(
             system_instruction=system_inst,
             response_mime_type="application/json",
-            response_schema=BatchExamExtractionOutput,
+            response_schema=SlimBatchExamExtractionOutput,
             temperature=0.0,
             max_output_tokens=32768,
             media_resolution=types.MediaResolution.MEDIA_RESOLUTION_HIGH,
@@ -317,24 +352,26 @@ def analyze_exam_pdf_batch_with_gemini(
         batch_config = types.GenerateContentConfig(
             system_instruction=system_inst,
             response_mime_type="application/json",
-            response_schema=BatchExamExtractionOutput,
+            response_schema=SlimBatchExamExtractionOutput,
             temperature=0.1 if has_answer_ref else 0.0,
             max_output_tokens=32768,
         )
 
-    parsed = _generate_structured_with_fallback(
+    parsed_slim = _generate_structured_with_fallback(
         client=client,
         model_name=model_name,
         contents=contents,
         config=batch_config,
         fast_mode=has_answer_ref,
         status_callback=status_callback,
-        schema_cls=BatchExamExtractionOutput,
+        schema_cls=SlimBatchExamExtractionOutput,
         max_parse_retries=2,
+        service_tier=service_tier,
     )
     out: dict[int, BatchQuestionTagItem] = {}
-    for item in parsed.questions:
-        if item.q_num in ordered_q and item.q_num not in out:
+    for slim_item in parsed_slim.questions:
+        if slim_item.q_num in ordered_q and slim_item.q_num not in out:
+            item = _expand_slim_to_batch_item(slim_item)
             item.answer = _normalize_extracted_answer(item.answer)
             validate_and_normalize_extracted_tag(
                 item,
@@ -351,6 +388,7 @@ def extract_exam_header_metadata(
     first_page_text: str,
     first_page_png_bytes: bytes | None = None,
     filename: str = "",
+    service_tier: str = "flex",
 ) -> ExamHeaderMetadata:
     """
     모의고사 PDF 1페이지 이미지와 텍스트를 AI로 빠르게 교차 분석해
@@ -396,6 +434,7 @@ def extract_exam_header_metadata(
         fast_mode=True,
         schema_cls=ExamHeaderMetadata,
         max_parse_retries=2,
+        service_tier=service_tier,
     )
 
     year = meta.year.strip()
@@ -461,6 +500,7 @@ def match_problem_and_answer_pdfs_with_ai(
     problem_items: Sequence[dict[str, Any]],
     answer_items: Sequence[dict[str, Any]],
     model_name: str = EXAM_TAGGING_MODEL,
+    service_tier: str = "flex",
 ) -> tuple[list[int | None], dict[int, str]]:
     """
     업로드된 문제지 목록(P0..Pm-1)과 해설지 목록(A0..An-1)의 파일명·1페이지 텍스트·스캔 이미지를
@@ -521,6 +561,7 @@ def match_problem_and_answer_pdfs_with_ai(
         fast_mode=True,
         schema_cls=BatchFilePairingOutput,
         max_parse_retries=2,
+        service_tier=service_tier,
     )
 
     matches: list[int | None] = [None] * n_prob
@@ -560,6 +601,7 @@ def classify_mixed_exam_pdfs_with_ai(
     api_key: str,
     pdf_items: Sequence[dict[str, Any]],
     model_name: str = EXAM_TAGGING_MODEL,
+    service_tier: str = "flex",
 ) -> tuple[list[int], list[int]]:
     """
     단일 업로더에 문제지와 해설지가 섞여 업로드된 경우,
@@ -606,6 +648,7 @@ def classify_mixed_exam_pdfs_with_ai(
         fast_mode=True,
         schema_cls=MixedPdfClassificationOutput,
         max_parse_retries=2,
+        service_tier=service_tier,
     )
 
     roles: list[str] = ["problem"] * n_files

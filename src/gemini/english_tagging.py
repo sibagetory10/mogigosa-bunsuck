@@ -22,8 +22,19 @@ from src.gemini.core import (
 from src.gemini.english_validators import (
     _reconcile_english_passage_with_question_text,
 )
+from src.gemini.english_validators.exam_context import (
+    _split_available_circled_choices,
+    _strip_english_question_header_and_footnotes,
+)
+from src.gemini.english_validators.passage_utils import (
+    _has_incomplete_english_blank,
+    _normalize_pdf_hyphens,
+    _strip_stray_exam_qnum_noise,
+)
 from src.models import (
+    BatchEnglishDeltaOutput,
     BatchEnglishExamExtractionOutput,
+    BatchEnglishVisionOutput,
     EnglishQuestionExtractionItem,
     EnglishSingleExtractionOutput,
     normalize_english_group_id,
@@ -157,6 +168,166 @@ def _verify_and_fix_english_tagged_passage(
     return p
 
 
+_ORDER_BCD_RE = re.compile(
+    r"\(?\s*([BCD])\s*\)?\s*(?:-|→|->|–|—)\s*\(?\s*([BCD])\s*\)?\s*(?:-|→|->|–|—)\s*\(?\s*([BCD])\s*\)?"
+)
+_DEFAULT_43_ORDER_CHOICES: dict[str, tuple[str, str, str]] = {
+    "1": ("B", "D", "C"),
+    "2": ("C", "B", "D"),
+    "3": ("C", "D", "B"),
+    "4": ("D", "B", "C"),
+    "5": ("D", "C", "B"),
+}
+
+
+def _apply_english_delta_correction(text: str, find_str: str, replace_str: str) -> tuple[str, bool]:
+    """어법(29)·어휘(30)·장문(42)에서 틀린 표현 1곳을 고친 표현으로 유연하게 치환한다."""
+    f = re.sub(r"\s+", " ", (find_str or "").strip())
+    r = re.sub(r"\s+", " ", (replace_str or "").strip())
+    if not f or not r:
+        return text, False
+    if f.lower() == r.lower():
+        return text, True
+    pat_str = r"\s+".join(re.escape(tok) for tok in f.split())
+    pat = re.compile(rf"(?<![A-Za-z0-9]){pat_str}(?![A-Za-z0-9])", re.IGNORECASE)
+    if pat.search(text):
+        return pat.sub(lambda _m: r, text, count=1), True
+    # 구두점 인접 케이스 폴백
+    pat_loose = re.compile(pat_str, re.IGNORECASE)
+    if pat_loose.search(text):
+        return pat_loose.sub(lambda _m: r, text, count=1), True
+    return text, False
+
+
+def _strip_inline_markers_for_english_passage(text: str) -> str:
+    s = re.sub(r"[①②③④⑤]\s*", "", text or "")
+    s = re.sub(r"\(\s*[a-e]\s*\)\s*", "", s)
+    s = re.sub(r"\[\s*[a-e]\s*\]\s*", "", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _reconstruct_english_passage_locally(
+    q_num: int,
+    local_q_text: str,
+    answer: str,
+    *,
+    correction_find: str = "",
+    correction_replace: str = "",
+    shared_passage_text: str = "",
+    explanation: str = "",
+) -> tuple[str, bool]:
+    """
+    로컬 PyMuPDF 추출 텍스트와 AI 델타(정답 + 29/30/42 수정 1쌍)만으로 순수 영어 지문을 결정론적으로 복원한다.
+    반환: (복원된 지문, 복원 신뢰 가능 여부)
+    """
+    if q_num <= 17:
+        return "", True
+
+    raw_q = _normalize_pdf_hyphens((local_q_text or "").strip())
+    shared_p = _normalize_pdf_hyphens((shared_passage_text or "").strip())
+
+    # 31~39번(빈칸·무관·순서·삽입): 기존 결정론적 복원기에 passage_text=""로 위임해 무손실 조립
+    if q_num in (31, 32, 33, 34, 35, 36, 37, 38, 39):
+        inferred_type = (
+            "빈칸 추론"
+            if q_num in (31, 32, 33, 34)
+            else ("무관한 문장" if q_num == 35 else ("글의 순서" if q_num in (36, 37) else "문장 삽입"))
+        )
+        rebuilt, _ = _reconcile_english_passage_with_question_text(
+            passage_text="",
+            question_text=raw_q,
+            orig_question_type=inferred_type,
+            answer=answer,
+            explanation=explanation,
+        )
+        rebuilt = _strip_stray_exam_qnum_noise(rebuilt).strip()
+        ok = (
+            len(rebuilt) >= 80
+            and not _has_incomplete_english_blank(rebuilt)
+            and not bool(re.search(r"[①②③④⑤]", rebuilt))
+        )
+        return rebuilt, ok
+
+    # 41~42번(장문 어휘)
+    if q_num in (41, 42):
+        base_src = shared_p or re.split(r"(?:^|\n|\s)4[12]\.\s*[^\n]*(?:[가-힣]|\?|시오\.)", raw_q, maxsplit=1)[0]
+        cleaned = _strip_english_question_header_and_footnotes(base_src)
+        cleaned = _strip_inline_markers_for_english_passage(cleaned)
+        delta_ok = True
+        if q_num == 42 and (correction_find.strip() or correction_replace.strip()):
+            cleaned, delta_ok = _apply_english_delta_correction(cleaned, correction_find, correction_replace)
+        return cleaned, (len(cleaned) >= 120 and delta_ok)
+
+    # 43~45번(장문 순서)
+    if q_num in (43, 44, 45):
+        base_src = shared_p or re.split(r"(?:^|\n|\s)4[345]\.\s*[^\n]*(?:[가-힣]|\?|시오\.)", raw_q, maxsplit=1)[0]
+        cleaned = _strip_english_question_header_and_footnotes(base_src)
+        parts = re.split(r"(?:^|\s)\(([ABCD])\)\s+", cleaned)
+        blocks: dict[str, str] = {}
+        for idx_p in range(1, len(parts) - 1, 2):
+            lbl = parts[idx_p]
+            txt = parts[idx_p + 1].strip()
+            if lbl in ("A", "B", "C", "D") and txt:
+                blocks[lbl] = txt
+        if set(blocks.keys()) != {"A", "B", "C", "D"}:
+            return "", False
+        ans_key = _normalize_extracted_answer(answer)
+        m_seq = None
+        if q_num == 43 and raw_q:
+            _, segs = _split_available_circled_choices(raw_q)
+            if ans_key and segs.get(int(ans_key) if ans_key.isdigit() else 0):
+                m_seq = _ORDER_BCD_RE.search(segs[int(ans_key)])
+        seq = (
+            (m_seq.group(1), m_seq.group(2), m_seq.group(3))
+            if m_seq is not None
+            else _DEFAULT_43_ORDER_CHOICES.get(ans_key)
+        )
+        if not seq or set(seq) != {"B", "C", "D"}:
+            return "", False
+        merged = " ".join([blocks["A"], blocks[seq[0]], blocks[seq[1]], blocks[seq[2]]])
+        merged = _strip_inline_markers_for_english_passage(merged)
+        merged = _strip_stray_exam_qnum_noise(merged)
+        return merged, len(merged) >= 120
+
+    cleaned = _strip_english_question_header_and_footnotes(raw_q)
+    if not cleaned:
+        return "", False
+
+    # 40번(요약문 완성): 요약문·선택지 제거
+    if q_num == 40:
+        cleaned = re.split(r"(?:^|\s)(?:\[요약문\]|￫|->|↓|➜)\s*", cleaned, maxsplit=1)[0].strip()
+        prefix, segs = _split_available_circled_choices(cleaned)
+        if len(segs) >= 3 and prefix:
+            cleaned = prefix
+        cleaned = _strip_stray_exam_qnum_noise(cleaned)
+        return cleaned, len(cleaned) >= 80
+
+    # 29번(어법)·30번(어휘): 인라인 ①~⑤ 제거 + 1곳 델타 치환
+    if q_num in (29, 30):
+        prefix, segs = _split_available_circled_choices(cleaned)
+        if len(segs) >= 4 and len(prefix) >= 80 and all(len(v) <= 45 for v in segs.values()):
+            cleaned = prefix
+        cleaned = _strip_inline_markers_for_english_passage(cleaned)
+        cleaned = _strip_stray_exam_qnum_noise(cleaned)
+        delta_ok = True
+        if correction_find.strip() or correction_replace.strip():
+            cleaned, delta_ok = _apply_english_delta_correction(cleaned, correction_find, correction_replace)
+        return cleaned, (len(cleaned) >= 80 and delta_ok)
+
+    # 18~28번(일반 독해/도표/실용문)
+    prefix, segs = _split_available_circled_choices(cleaned)
+    if len(segs) >= 3:
+        has_kor_choices = any(re.search(r"[가-힣]", v) for v in segs.values())
+        if q_num == 25 and not has_kor_choices:
+            # 25번 도표는 본문 문장 앞에 ①~⑤ 마커가 붙어 있으므로 마커 기호만 제거
+            cleaned = _strip_inline_markers_for_english_passage(cleaned)
+        elif prefix:
+            cleaned = prefix
+    cleaned = _strip_stray_exam_qnum_noise(cleaned)
+    min_len = 40 if q_num in (25, 26, 27, 28) else 80
+    return cleaned, len(cleaned) >= min_len
+
+
 def analyze_english_exam_pdf_batch_with_gemini(
     api_key: str,
     model_name: str,
@@ -167,115 +338,251 @@ def analyze_english_exam_pdf_batch_with_gemini(
     answer_pdf_part: Any | None = None,
     status_callback: Callable[[str], None] | None = None,
     question_texts: dict[int, str] | None = None,
+    parsed_crops: Sequence[Any] | None = None,
+    service_tier: str = "flex",
 ) -> dict[int, EnglishQuestionExtractionItem]:
     """
-    영어 모의고사 문제지 PDF(및 해설지)를 일괄 분석하여
-    1~17번(듣기)은 경량 메타데이터로, 18~45번(독해)은 영어 지문 원문(passage_text)·원래 유형·주제·핵심 어휘로 추출한다.
-    41~42번, 43~45번 세트 문항은 공통 지문이 유실되지 않도록 그룹 내 자동 동기화한다.
+    영어 모의고사 문제지 PDF(및 해설지)를 일괄 분석한다.
+    텍스트 레이어가 충분하면 PDF 바이너리 대신 경량 텍스트만 전송하고 AI가 지문 전문을 타이핑하지 않도록
+    델타(29/30/42 수정 1쌍)만 받아 로컬 원문으로 복원한다(스캔 PDF는 자동으로 PDF 비전 모드 폴백).
     """
     ordered_q = sorted({int(q) for q in target_q_nums})
     if not ordered_q:
         return {}
 
-    client = _build_client(api_key, timeout_seconds=120)
-    if status_callback is not None:
-        status_callback(f"📄 영어 모의고사 PDF({len(ordered_q)}문항) 일괄 분석 준비 중...")
+    q_texts_map: dict[int, str] = dict(question_texts or {})
+    shared_passages_by_gid: dict[str, str] = {}
+    for cq in (parsed_crops or []):
+        qn = int(getattr(cq, "q_num", 0) or 0)
+        if qn in ordered_q:
+            qt = (getattr(cq, "extracted_text", "") or "").strip()
+            if qt and len(qt) > len(q_texts_map.get(qn, "")):
+                q_texts_map[qn] = qt
+            gid = _infer_english_group_id(qn, getattr(cq, "passage_group_id", ""))
+            sp = (getattr(cq, "shared_passage_text", "") or "").strip()
+            if gid and len(sp) > len(shared_passages_by_gid.get(gid, "")):
+                shared_passages_by_gid[gid] = sp
 
-    prob_part = prepare_pdf_part(
-        client,
-        prob_pdf_bytes,
-        display_name=f"{exam_name}_english_problem.pdf",
+    reading_qs = [q for q in ordered_q if q >= 18]
+    reading_rich_cnt = sum(
+        1 for q in reading_qs if len(re.sub(r"\s+", "", q_texts_map.get(q, ""))) >= 60
+    )
+    use_lightweight_text_mode = (
+        bool(reading_qs) and (reading_rich_cnt / max(1, len(reading_qs))) >= 0.70
     )
 
     snippets_map = answer_snippets or {}
-    q_texts_map = question_texts or {}
     snippet_lines: list[str] = []
     for q in ordered_q:
         sn = (snippets_map.get(q) or "").strip()
         if sn:
             snippet_lines.append(f"[{q}번 해설 발췌] {sn[:650]}")
+    snippets_cover_mostly = (len(snippet_lines) / max(1, len(ordered_q))) >= 0.80
 
-    ncic_section, ncic_rule = _build_lang_ncic_grounding_section("국어", exam_name)
+    client = _build_client(api_key, timeout_seconds=120)
+    if status_callback is not None:
+        mode_lbl = "경량 텍스트+델타 모드" if use_lightweight_text_mode else "PDF 비전 모드"
+        status_callback(f"📄 영어 모의고사({len(ordered_q)}문항 · {mode_lbl}) 일괄 분석 준비 중...")
+
     hint_section = (
         "\n[해설지 문항별 발췌]\n" + "\n".join(snippet_lines) + "\n"
         if snippet_lines
         else ""
     )
-
     ncic_section, ncic_rule = _build_lang_ncic_grounding_section("영어", exam_name)
-    system_inst = (
-        "당신은 대한민국 수능·평가원·교육청 영어 영역(제3교시) 기출 분석 전문가입니다.\n"
-        "영어 과목은 학년 제한(min_grade)을 두지 않으며, 아래 규칙에 따라 요청된 모든 문항(1~45번)을 JSON(questions)으로 추출하세요.\n\n"
-        "[추출 규칙]\n"
-        "1. `english_section`: 1~17번은 반드시 `'듣기'`, 18~45번은 반드시 `'독해'`로 기록하세요.\n"
-        "2. **듣기(1~17번) 경량 추출**:\n"
-        "   - `passage_text`는 빈 문자열(`\"\"`)로 비워 토큰을 절약하세요.\n"
-        "   - `english_question_type`에 세부 유형(예: '담화 목적', '대화 의견', '화자 관계', '그림 내용 일치', '할 일', '지불 금액', '이유', '언급되지 않은 것', '담화 내용 일치', '도표 선택', '짧은 대화 응답', '긴 대화 응답', '상황에 적절한 말', '세트 듣기')을 기록하세요.\n"
-        "3. **독해(18~45번) 정밀 지문 추출**:\n"
-        "   - `english_question_type`은 다음 표준 유형명 중 하나로 기록하세요: "
-        "'목적', '심경·분위기', '주장', '함축적 의미 추론', '요지 파악', '주제 파악', '제목 추론', '도표·실용문', '내용 일치·불일치', "
-        "'어법', '어휘', '빈칸 추론', '무관한 문장', '글의 순서', '문장 삽입', '요약문 완성', '장문 독해(41~42)', '장문 독해(43~45)'.\n"
-        "   - `passage_text`: 아래 [문항 번호별 영어 지문 정밀 태깅 규칙]에 따라 완성된 영어 지문을 추출하세요.\n"
-        "   - **장문 세트(41~42번, 43~45번)에만** `passage_group_id`를 `'41~42'` 또는 `'43~45'`로 표기하세요. **그 외 모든 문항(예: 31~34, 36~37, 38~39 등 발문 헤더 범위 포함)은 문항마다 지문이 각각 다르므로 `passage_group_id`를 반드시 빈 문자열로 두고 해당 번호 문항의 지문만 추출하세요.**\n"
-        "   - `passage_topic`: 지문의 핵심 소재·주제를 한국어 1줄로 요약하세요.\n"
-        "   - `key_vocabulary`: 지문 내 주요 어휘 3~6개를 `'단어: 한국어 뜻'` 형식으로 나열하세요.\n"
-        "4. `official_explanation`과 `answer`: 해설지 PDF(특히 1페이지 상단 1~45번 빠른 정답표)와 문항별 해설을 대조하여 핵심 풀이 요약과 공식 정답(`'1'`~`'5'`)을 정확히 추출하세요. "
-        "**특히 41번(제목 추론)과 42번(밑줄 (a)~(e) 어휘 적절성), 그리고 43번(순서 배열)·44번(지칭 추론 (a)~(e))·45번(내용 일치) 세트 문항의 정답과 해설이 서로 뒤바뀌지 않도록 문항 번호별 발문과 정답표를 반드시 1:1 확인하세요.**\n\n"
-        + _ENGLISH_PASSAGE_TAGGING_RULES
-        + ncic_rule
-    )
-
     q_list_str = ", ".join(str(q) for q in ordered_q)
-    prompt = (
-        f"시험 회차: {exam_name}\n"
-        f"추출 대상 문항 번호(총 {len(ordered_q)}문항): {q_list_str}\n"
-        f"{ncic_section}"
-        f"{hint_section}\n"
-        "위 영어 문제지 PDF(및 해설지)에서 지정된 모든 문항 번호를 빠짐없이 추출하여 JSON(questions)으로 반환하세요."
-    )
 
-    contents: list[Any] = [prob_part]
-    if answer_pdf_part is not None:
-        contents.append(answer_pdf_part)
-    contents.append(prompt)
+    if use_lightweight_text_mode:
+        text_blocks: list[str] = []
+        emitted_gids: set[str] = set()
+        for q in ordered_q:
+            raw_qt = re.sub(r"\s+", " ", q_texts_map.get(q, "")).strip()
+            if q <= 17:
+                text_blocks.append(f"[{q}번 듣기] {raw_qt[:260]}")
+                continue
+            gid = _infer_english_group_id(q)
+            sp_txt = shared_passages_by_gid.get(gid, "")
+            if gid and sp_txt and gid not in emitted_gids:
+                emitted_gids.add(gid)
+                text_blocks.append(f"=== [장문 공통 지문 {gid}번] ===\n{re.sub(r'\\s+', ' ', sp_txt).strip()[:3200]}")
+            if gid and sp_txt and sp_txt in q_texts_map.get(q, ""):
+                q_only = q_texts_map[q].replace(sp_txt, "").strip()
+                raw_qt = re.sub(r"\s+", " ", q_only).strip()
+            text_blocks.append(f"[{q}번] {raw_qt[:2200]}")
 
-    if status_callback is not None:
-        status_callback(f"⚡ {model_name} 모델로 영어 PDF({len(ordered_q)}문항) 일괄 분석 중...")
+        system_inst = (
+            "당신은 대한민국 수능·평가원·교육청 영어 영역 기출 분석 전문가입니다.\n"
+            "지문 원문은 시스템에 이미 저장되어 있으므로 **지문(passage_text)을 절대 출력하지 말고** "
+            "요청된 전 문항(1~45번)의 메타데이터·정답·해설·수정 델타만 JSON(questions)으로 반환하세요.\n"
+            "1. `english_question_type`: 듣기(1~17번)는 세부 유형명, 독해(18~45번)는 표준 유형명('목적', '심경·분위기', '주장', '함축적 의미 추론', '요지 파악', '주제 파악', '제목 추론', '도표·실용문', '내용 일치·불일치', '어법', '어휘', '빈칸 추론', '무관한 문장', '글의 순서', '문장 삽입', '요약문 완성', '장문 독해(41~42)', '장문 독해(43~45)') 기록.\n"
+            "2. `passage_topic`: 1줄 한국어 핵심 주제·소재 (듣기는 간략 화제).\n"
+            "3. `key_vocabulary`: 독해 주요 어휘 3~5개 (`단어: 한국어 뜻`), 듣기는 빈 배열.\n"
+            "4. `official_explanation` / `answer`: 해설 대조 핵심 근거 1~2문장 및 공식 정답(`'1'`~`'5'`). 41~45번 번호 혼동 금지.\n"
+            "5. `correction_find` / `correction_replace`: **오직 29번(어법), 30번(어휘), 42번(장문 어휘)**에 대해서만 본문 속 틀린 원문 표현(`correction_find`)과 해설지 기준 올바른 표현(`correction_replace`) 1쌍을 적고, 나머지 문항은 빈 문자열(`\"\"`)로 두세요."
+            + ncic_rule
+        )
+        prompt = (
+            f"시험 회차: {exam_name}\n"
+            f"추출 대상 문항 번호(총 {len(ordered_q)}문항): {q_list_str}\n"
+            f"{ncic_section}\n"
+            "[문제지 추출 텍스트]\n"
+            + "\n".join(text_blocks)
+            + f"\n{hint_section}\n"
+            "위 추출 텍스트와 해설 발췌를 바탕으로 지정된 모든 문항의 JSON(questions)을 반환하세요."
+        )
+        contents: list[Any] = []
+        if answer_pdf_part is not None and not snippets_cover_mostly:
+            contents.append(answer_pdf_part)
+        contents.append(prompt)
 
-    parsed = _generate_structured_with_fallback(
-        client=client,
-        model_name=model_name,
-        contents=contents,
-        config=types.GenerateContentConfig(
-            system_instruction=system_inst,
-            response_mime_type="application/json",
-            response_schema=BatchEnglishExamExtractionOutput,
-            temperature=0.0,
-            max_output_tokens=32768,
-        ),
-        fast_mode=True,
-        status_callback=status_callback,
-        schema_cls=BatchEnglishExamExtractionOutput,
-        max_parse_retries=2,
-    )
+        if status_callback is not None:
+            status_callback(f"⚡ {model_name} 경량 텍스트+델타 모드로 영어({len(ordered_q)}문항) 일괄 분석 중...")
 
-    out: dict[int, EnglishQuestionExtractionItem] = {}
-    for item in parsed.questions:
-        if item.q_num in ordered_q and item.q_num not in out:
-            item.english_section = "듣기" if item.q_num <= 17 else "독해"
-            item.passage_group_id = _infer_english_group_id(item.q_num, item.passage_group_id)
-            item.answer = _normalize_extracted_answer(item.answer)
-            if item.q_num <= 17:
-                item.passage_text = ""
-            else:
-                item.passage_text = _verify_and_fix_english_tagged_passage(
-                    item.q_num,
-                    item.passage_text,
-                    item.answer,
-                    local_question_text=q_texts_map.get(item.q_num, ""),
-                )
+        parsed_delta = _generate_structured_with_fallback(
+            client=client,
+            model_name=model_name,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=system_inst,
+                response_mime_type="application/json",
+                response_schema=BatchEnglishDeltaOutput,
+                temperature=0.0,
+                max_output_tokens=32768,
+            ),
+            fast_mode=True,
+            status_callback=status_callback,
+            schema_cls=BatchEnglishDeltaOutput,
+            max_parse_retries=2,
+            service_tier=service_tier,
+        )
+
+        raw_delta_by_q: dict[int, Any] = {}
+        for d_item in parsed_delta.questions:
+            if d_item.q_num in ordered_q and d_item.q_num not in raw_delta_by_q:
+                raw_delta_by_q[d_item.q_num] = d_item
+
+        out: dict[int, EnglishQuestionExtractionItem] = {}
+        for q_num, d_item in raw_delta_by_q.items():
+            sec: Any = "듣기" if q_num <= 17 else "독해"
+            gid = _infer_english_group_id(q_num)
+            ans_norm = _normalize_extracted_answer(d_item.answer)
+            # 41~42의 41번은 42번 델타를, 43~45의 44·45번은 43번 정답을 공유해 일관 복원
+            eff_find = d_item.correction_find
+            eff_repl = d_item.correction_replace
+            eff_ans_for_passage = ans_norm
+            if q_num == 41 and 42 in raw_delta_by_q:
+                eff_find = raw_delta_by_q[42].correction_find
+                eff_repl = raw_delta_by_q[42].correction_replace
+            elif q_num in (44, 45) and 43 in raw_delta_by_q:
+                eff_ans_for_passage = _normalize_extracted_answer(raw_delta_by_q[43].answer)
+
+            p_text, ok_recon = _reconstruct_english_passage_locally(
+                q_num=42 if q_num == 41 else (43 if q_num in (44, 45) else q_num),
+                local_q_text=q_texts_map.get(42 if q_num == 41 else (43 if q_num in (44, 45) else q_num), q_texts_map.get(q_num, "")),
+                answer=eff_ans_for_passage,
+                correction_find=eff_find,
+                correction_replace=eff_repl,
+                shared_passage_text=shared_passages_by_gid.get(gid, ""),
+                explanation=d_item.official_explanation,
+            )
+            if q_num >= 18 and not ok_recon:
+                # 불완전 복원 문항은 배치 결과에서 제외해 개별 Vision 보완 워커가 정밀 복구하도록 위임
+                continue
+            item = EnglishQuestionExtractionItem(
+                q_num=q_num,
+                english_section=sec,
+                english_question_type=(d_item.english_question_type or "").strip() or sec,
+                passage_group_id=gid,
+                passage_text="" if q_num <= 17 else p_text,
+                passage_topic=(d_item.passage_topic or "").strip(),
+                key_vocabulary=list(d_item.key_vocabulary or []),
+                official_explanation=(d_item.official_explanation or "").strip(),
+                answer=ans_norm,
+                standard_code=(d_item.standard_codes[0] if d_item.standard_codes else ""),
+                standard_codes=list(d_item.standard_codes or []),
+            )
             _apply_lang_standard_validation(item, "영어")
-            out[item.q_num] = item
+            out[q_num] = item
+    else:
+        prob_part = prepare_pdf_part(
+            client,
+            prob_pdf_bytes,
+            display_name=f"{exam_name}_english_problem.pdf",
+        )
+        system_inst = (
+            "당신은 대한민국 수능·평가원·교육청 영어 영역(제3교시) 기출 분석 전문가입니다.\n"
+            "영어 과목은 학년 제한(min_grade)을 두지 않으며, 아래 규칙에 따라 요청된 모든 문항(1~45번)을 JSON(questions)으로 추출하세요.\n\n"
+            "[추출 규칙]\n"
+            "1. 듣기(1~17번): `passage_text`는 빈 문자열(`\"\"`), `english_question_type`에 세부 유형 기록.\n"
+            "2. 독해(18~45번): `english_question_type`에 표준 유형명('목적', '심경·분위기', '주장', '함축적 의미 추론', '요지 파악', '주제 파악', '제목 추론', '도표·실용문', '내용 일치·불일치', '어법', '어휘', '빈칸 추론', '무관한 문장', '글의 순서', '문장 삽입', '요약문 완성', '장문 독해(41~42)', '장문 독해(43~45)') 기록, `passage_topic` 1줄 요약, `key_vocabulary` 3~6개(`단어: 뜻`).\n"
+            "3. `official_explanation`과 `answer`: 공식 정답(`'1'`~`'5'`) 및 핵심 근거 요약 (41~45번 번호 혼동 금지).\n\n"
+            + _ENGLISH_PASSAGE_TAGGING_RULES
+            + ncic_rule
+        )
+        prompt = (
+            f"시험 회차: {exam_name}\n"
+            f"추출 대상 문항 번호(총 {len(ordered_q)}문항): {q_list_str}\n"
+            f"{ncic_section}"
+            f"{hint_section}\n"
+            "위 영어 문제지 PDF(및 해설지)에서 지정된 모든 문항 번호를 빠짐없이 추출하여 JSON(questions)으로 반환하세요."
+        )
+        contents = [prob_part]
+        if answer_pdf_part is not None and not snippets_cover_mostly:
+            contents.append(answer_pdf_part)
+        contents.append(prompt)
+
+        if status_callback is not None:
+            status_callback(f"⚡ {model_name} 비전 모드로 영어 PDF({len(ordered_q)}문항) 일괄 분석 중...")
+
+        parsed_vis = _generate_structured_with_fallback(
+            client=client,
+            model_name=model_name,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=system_inst,
+                response_mime_type="application/json",
+                response_schema=BatchEnglishVisionOutput,
+                temperature=0.0,
+                max_output_tokens=32768,
+            ),
+            fast_mode=True,
+            status_callback=status_callback,
+            schema_cls=BatchEnglishVisionOutput,
+            max_parse_retries=2,
+            service_tier=service_tier,
+        )
+
+        out = {}
+        for v_item in parsed_vis.questions:
+            if v_item.q_num in ordered_q and v_item.q_num not in out:
+                ans_norm = _normalize_extracted_answer(v_item.answer)
+                sec = "듣기" if v_item.q_num <= 17 else "독해"
+                gid = _infer_english_group_id(v_item.q_num)
+                p_txt = (
+                    ""
+                    if v_item.q_num <= 17
+                    else _verify_and_fix_english_tagged_passage(
+                        v_item.q_num,
+                        v_item.passage_text,
+                        ans_norm,
+                        local_question_text=q_texts_map.get(v_item.q_num, ""),
+                    )
+                )
+                item = EnglishQuestionExtractionItem(
+                    q_num=v_item.q_num,
+                    english_section=sec,
+                    english_question_type=(v_item.english_question_type or "").strip() or sec,
+                    passage_group_id=gid,
+                    passage_text=p_txt,
+                    passage_topic=(v_item.passage_topic or "").strip(),
+                    key_vocabulary=list(v_item.key_vocabulary or []),
+                    official_explanation=(v_item.official_explanation or "").strip(),
+                    answer=ans_norm,
+                    standard_code=(v_item.standard_codes[0] if v_item.standard_codes else ""),
+                    standard_codes=list(v_item.standard_codes or []),
+                )
+                _apply_lang_standard_validation(item, "영어")
+                out[v_item.q_num] = item
 
     # 41~42(42번 어휘 수정본 우선), 43~45(43번 순서 교정본 우선) 세트 문항 간 공통 지문(passage_text) 및 주제 동기화
     group_best_passage: dict[str, str] = {}
@@ -321,6 +628,7 @@ def analyze_english_question_with_gemini(
     answer_text_hint: str = "",
     question_text_hint: str = "",
     shared_passage_hint: str = "",
+    service_tier: str = "flex",
 ) -> EnglishQuestionExtractionItem:
     """일괄 추출에서 누락된 단일 영어 문항을 크롭 이미지 + 추출 텍스트 + 해설로 보완 추출한다."""
     client = _build_client(api_key, timeout_seconds=DEFAULT_API_TIMEOUT_SECONDS)
@@ -369,6 +677,7 @@ def analyze_english_question_with_gemini(
         fast_mode=True,
         schema_cls=EnglishSingleExtractionOutput,
         max_parse_retries=2,
+        service_tier=service_tier,
     )
     sec: Any = "듣기" if is_listening else "독해"
     grp_id = _infer_english_group_id(q_num, single.passage_group_id)

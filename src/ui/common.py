@@ -342,34 +342,8 @@ def _build_cached_exam_exports(
     records_sig: str,
     _exam_recs: list[QuestionRecord],
 ) -> tuple[bytes, bytes, bytes, bytes]:
-    """회차별 HTML/MD/JSONL/JSON 내보내기 바이트를 캐싱한다. 로컬 정리 파일의 mtime이 db.json 이상이면 즉시 재사용한다."""
-    try:
-        exam_dir = _storage._local_exam_dir(subj_cat, exam_name)
-        html_p = exam_dir / "기출정리.html"
-        md_p = exam_dir / "기출정리.md"
-        jsonl_p = exam_dir / "ai_index.jsonl"
-        json_p = exam_dir / "문제목록.json"
-        if html_p.exists() and md_p.exists() and jsonl_p.exists() and json_p.exists():
-            db_mtime = _storage.db_path.stat().st_mtime_ns if _storage.db_path.exists() else 0
-            min_export_mtime = min(
-                html_p.stat().st_mtime_ns,
-                md_p.stat().st_mtime_ns,
-                jsonl_p.stat().st_mtime_ns,
-                json_p.stat().st_mtime_ns,
-            )
-            if min_export_mtime >= db_mtime:
-                raw_json_bytes = json_p.read_bytes()
-                parsed_list = json.loads(raw_json_bytes.decode("utf-8"))
-                if isinstance(parsed_list, list) and len(parsed_list) == len(_exam_recs):
-                    return (
-                        html_p.read_bytes(),
-                        md_p.read_bytes(),
-                        jsonl_p.read_bytes(),
-                        raw_json_bytes,
-                    )
-    except Exception:
-        pass
-
+    """회차별 HTML/MD/JSONL/JSON 내보내기 바이트를 온디맨드 생성해 캐싱한다 (디스크 중복 저장 없음)."""
+    _ = records_sig
     from src.exporters import build_exam_ai_jsonl, build_exam_html, build_exam_markdown
 
     html_str = build_exam_html(

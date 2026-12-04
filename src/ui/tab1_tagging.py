@@ -291,26 +291,42 @@ def _tag_and_save_single_exam_inner(
     answer_snippets: dict[int, str] = {}
     answer_pdf_part = None
     ans_prep_err = ""
+    _answer_part_attempted = False
+
+    def _get_lazy_answer_pdf_part() -> Any | None:
+        nonlocal answer_pdf_part, _answer_part_attempted, ans_prep_err
+        if answer_pdf_part is not None or _answer_part_attempted or not meta.get("ans_bytes"):
+            return answer_pdf_part
+        _answer_part_attempted = True
+        try:
+            tmp_client = build_gemini_client(api_key, timeout_seconds=30)
+            answer_pdf_part = prepare_pdf_part(
+                tmp_client,
+                meta["ans_bytes"],
+                display_name=f"{safe_exam}_answer.pdf",
+            )
+            _log("📄 해설지 PDF 파트 준비 완료 (30초 타임아웃)")
+        except Exception as exc:
+            ans_prep_err = str(exc)
+            warn_msg = f"해설지 첨부 준비 오류: {exc}"
+            if on_warning:
+                on_warning(warn_msg)
+            _log(f"❌ {warn_msg}")
+        return answer_pdf_part
+
     if meta.get("ans_bytes"):
         _status("📄 해설지 PDF 분석 중 (텍스트 스니펫 우선 추출)...")
         try:
             answer_snippets, ans_has_text = extract_answer_snippets_from_pdf(meta["ans_bytes"])
-            missing_ans_q = [q for q in target_q_nums if q not in answer_snippets]
+            matched_ans_cnt = sum(1 for q in target_q_nums if q in answer_snippets)
+            snippet_cov = matched_ans_cnt / max(1, len(target_q_nums))
             if ans_has_text and answer_snippets:
-                _log(f"📄 해설지 텍스트 스니펫 추출 완료 ({len(answer_snippets)}개 문항 매칭 · 경량 전송)")
-            if not ans_has_text or not answer_snippets or missing_ans_q:
-                tmp_client = build_gemini_client(api_key, timeout_seconds=30)
-                answer_pdf_part = prepare_pdf_part(
-                    tmp_client,
-                    meta["ans_bytes"],
-                    display_name=f"{safe_exam}_answer.pdf",
+                _log(
+                    f"📄 해설지 텍스트 스니펫 추출 완료 ({matched_ans_cnt}/{len(target_q_nums)}문항 · "
+                    f"{snippet_cov * 100:.0f}% 매칭 · 경량 전송)"
                 )
-                if ans_has_text and answer_snippets and missing_ans_q:
-                    _log(
-                        f"📄 해설지 스니펫 미탐지 문항({len(missing_ans_q)}개) 대비 원본 해설지 PDF 파트도 함께 준비"
-                    )
-                else:
-                    _log("📄 스캔/통합 해설지 PDF 파트 준비 완료 (30초 타임아웃)")
+            if not ans_has_text or not answer_snippets or snippet_cov < 0.80:
+                _get_lazy_answer_pdf_part()
         except Exception as exc:
             ans_prep_err = str(exc)
             warn_msg = f"해설지 첨부 준비 오류: {exc}"
@@ -357,6 +373,7 @@ def _tag_and_save_single_exam_inner(
                     answer_pdf_part=answer_pdf_part,
                     status_callback=_status,
                     question_texts={c.q_num: (c.extracted_text or "") for c in target_crops},
+                    parsed_crops=target_crops,
                 )
                 extracted_by_q.update(batch_map)
                 _log(
@@ -369,6 +386,8 @@ def _tag_and_save_single_exam_inner(
 
         missing_crops = [c for c in target_crops if c.q_num not in extracted_by_q]
         if missing_crops:
+            if any(c.q_num not in answer_snippets for c in missing_crops):
+                _get_lazy_answer_pdf_part()
             _status(f"🔁 누락된 영어 {len(missing_crops)}개 문항 보완 추출 중 ({tagging_model_label})...")
 
             def _analyze_eng_worker(cq_item: CroppedQuestion) -> tuple[CroppedQuestion, Any, float]:
@@ -455,6 +474,8 @@ def _tag_and_save_single_exam_inner(
 
         missing_crops = [c for c in target_crops if c.q_num not in extracted_by_q]
         if missing_crops:
+            if any(c.q_num not in answer_snippets for c in missing_crops):
+                _get_lazy_answer_pdf_part()
             _status(f"🔁 누락된 국어 {len(missing_crops)}개 문항 보완 추출 중 ({tagging_model_label})...")
 
             def _analyze_kor_worker(cq_item: CroppedQuestion) -> tuple[CroppedQuestion, Any, float]:
@@ -564,6 +585,8 @@ def _tag_and_save_single_exam_inner(
 
         missing_crops = [c for c in target_crops if c.q_num not in extracted_by_q]
         if missing_crops:
+            if has_answer_sheet and any(c.q_num not in answer_snippets for c in missing_crops):
+                _get_lazy_answer_pdf_part()
             if has_answer_sheet:
                 _status(f"🔁 누락된 {len(missing_crops)}개 문항 보완 태깅 중 ({tagging_model_label})...")
             else:
@@ -850,7 +873,7 @@ def _tag_and_save_single_exam_inner(
             sync_err = storage.save_db(
                 sorted_all_records,
                 target_exams={meta["exam_name"]},
-                sync_local_organized=True,
+                sync_local_organized=False,
             )
         try:
             _build_cached_exam_exports.clear()

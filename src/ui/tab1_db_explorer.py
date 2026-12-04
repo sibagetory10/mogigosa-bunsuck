@@ -46,8 +46,8 @@ def render_tab1_db_explorer(
     st.markdown("---")
     st.subheader("3️⃣ 과목별 · 모의고사 회차별 기출 DB 탐색 & 파일 내보내기")
     st.caption(
-        "💾 로컬 `./exam_db/과목별_기출DB/<과목>/<회차명>/` 폴더에 "
-        "`기출정리.html`, `기출정리.md`, `문제목록.json`, 크롭 PNG, 원본 PDF가 자동 정리됩니다."
+        "💾 서버 `./exam_db` 단일 저장소에 메타데이터(`db.json`) · 압축 크롭 PNG(`crops/`) · 원본 PDF(`pdfs/`)가 보관되며, "
+        "`HTML / MD / JSONL / JSON` 내보내기는 다운로드 시 즉시 생성됩니다."
     )
 
     if db_records is None:

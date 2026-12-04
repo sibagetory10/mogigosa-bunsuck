@@ -87,6 +87,64 @@ def _render_server_storage_admin_section(ctx: AppContext) -> None:
         ]
         st.dataframe(rows, hide_index=True, width="stretch")
 
+    with st.expander("🧹 저장공간 최적화 (중복 제거 · PNG/PDF 무손실 압축)", expanded=False):
+        st.caption(
+            "레거시 `과목별_기출DB` 중복 복사본을 안전 이관 후 정리하고, "
+            "기존 크롭 PNG(220 DPI 유지·16계조 팔레트)와 원본 PDF를 무손실 재압축합니다."
+        )
+        oc1, oc2, oc3 = st.columns(3)
+        opt_org = oc1.checkbox("과목별_기출DB 중복 정리", value=True, key="admin_opt_org")
+        opt_crops = oc2.checkbox("크롭 PNG 압축 (-70%)", value=True, key="admin_opt_crops")
+        opt_pdfs = oc3.checkbox("원본 PDF 무손실 재압축", value=True, key="admin_opt_pdfs")
+
+        bc1, bc2 = st.columns(2)
+        run_dry = bc1.button("🔍 절감 용량 미리보기 (Dry-Run)", key="admin_opt_dry_btn", width="stretch")
+        run_apply = bc2.button("⚡ 저장공간 최적화 실행", key="admin_opt_apply_btn", type="primary", width="stretch")
+
+        if run_dry or run_apply:
+            from src.storage.media_opt import migrate_and_compact_exam_storage
+
+            label = "미리보기 스캔 중..." if run_dry else "중복 정리 및 무손실 압축 실행 중..."
+            with st.spinner(label):
+                rep = migrate_and_compact_exam_storage(
+                    ctx.storage,
+                    dry_run=bool(run_dry and not run_apply),
+                    delete_organized=bool(opt_org),
+                    compress_crops=bool(opt_crops),
+                    compress_pdfs=bool(opt_pdfs),
+                )
+            st.session_state["admin_storage_opt_report"] = rep
+            if run_apply:
+                st.cache_data.clear()
+
+        rep = st.session_state.get("admin_storage_opt_report")
+        if isinstance(rep, dict):
+            mode_lbl = "미리보기(Dry-Run)" if rep.get("dry_run") else "실행 완료"
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("총 절감(예상) 용량", _format_bytes_human(int(rep.get("total_bytes_freed") or 0)), delta=mode_lbl, delta_color="off")
+            m2.metric(
+                "과목별_기출DB 정리",
+                f"{int(rep.get('organized_files_removed') or 0):,}개",
+                delta=_format_bytes_human(int(rep.get("organized_bytes_freed") or 0)),
+                delta_color="off",
+            )
+            m3.metric(
+                "크롭 PNG 압축",
+                f"{int(rep.get('crops_compressed') or 0)}/{int(rep.get('crops_scanned') or 0)}개",
+                delta=_format_bytes_human(int(rep.get("crops_bytes_freed") or 0)),
+                delta_color="off",
+            )
+            m4.metric(
+                "PDF 재압축",
+                f"{int(rep.get('pdfs_compressed') or 0)}/{int(rep.get('pdfs_scanned') or 0)}개",
+                delta=_format_bytes_human(int(rep.get("pdfs_bytes_freed") or 0)),
+                delta_color="off",
+            )
+            if int(rep.get("migrated_orphans") or 0) > 0:
+                st.info(f"고아 파일 {int(rep['migrated_orphans'])}개를 정식 `crops/`·`pdfs/` 경로로 안전 이관 대상으로 확인했습니다.")
+            if rep.get("errors"):
+                st.warning(f"일부 항목 경고 ({len(rep['errors'])}건): {rep['errors'][:3]}")
+
 
 def _run_git_cmd(repo_dir: Path, args: list[str], timeout: int = 15) -> tuple[bool, str]:
     try:

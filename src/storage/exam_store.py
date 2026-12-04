@@ -121,7 +121,7 @@ class ExamStoreMixin:
         self,
         records: list[QuestionRecord],
         target_exams: set[str] | None = None,
-        sync_local_organized: bool = True,
+        sync_local_organized: bool = False,
     ) -> str | None:
         with self._lock:
             # 방어 로직: 기존 파일이 존재하고 유효한 데이터가 있는데 빈 레코드로 덮어쓰려는 경우 방어
@@ -323,10 +323,12 @@ class ExamStoreMixin:
         subject_category: str = "",
         exam_name: str = "",
     ) -> str | None:
+        from src.storage.media_opt import optimize_crop_png_bytes
+
+        _ = (subject_category, exam_name)
+        opt_bytes = optimize_crop_png_bytes(png_bytes)
         with self._lock:
-            _atomic_write_bytes(self.crops_dir / filename, png_bytes)
-            if subject_category and exam_name:
-                _atomic_write_bytes(self._local_exam_dir(subject_category, exam_name) / filename, png_bytes)
+            _atomic_write_bytes(self.crops_dir / filename, opt_bytes)
             return None
 
     def save_pdf_file(
@@ -336,10 +338,12 @@ class ExamStoreMixin:
         subject_category: str = "",
         exam_name: str = "",
     ) -> str | None:
+        from src.storage.media_opt import optimize_pdf_bytes_lossless
+
+        _ = (subject_category, exam_name)
+        opt_bytes = optimize_pdf_bytes_lossless(pdf_bytes)
         with self._lock:
-            _atomic_write_bytes(self.pdfs_dir / filename, pdf_bytes)
-            if subject_category and exam_name:
-                _atomic_write_bytes(self._local_exam_dir(subject_category, exam_name) / filename, pdf_bytes)
+            _atomic_write_bytes(self.pdfs_dir / filename, opt_bytes)
             return None
 
     def _resolve_exam_meta_for_file(
@@ -578,10 +582,10 @@ class ExamStoreMixin:
                 pass
             return total_b, file_cnt
 
+        org_stats = _dir_stats(self.organized_dir)
         specs: list[tuple[str, str, tuple[int, int]]] = [
             ("기출 원본 PDF", str(self.pdfs_dir), _dir_stats(self.pdfs_dir)),
             ("크롭 문항 이미지", str(self.crops_dir), _dir_stats(self.crops_dir)),
-            ("과목별 정리 파일", str(self.organized_dir), _dir_stats(self.organized_dir)),
             ("영어 지문 분석지 PDF", str(self.english_analysis_pdfs_root), _dir_stats(self.english_analysis_pdfs_root)),
             ("국어 지문 분석지 PDF", str(self.korean_analysis_pdfs_root), _dir_stats(self.korean_analysis_pdfs_root)),
             ("나의 시험지 보관함", str(self.saved_exams_root), _dir_stats(self.saved_exams_root)),
@@ -589,6 +593,8 @@ class ExamStoreMixin:
             ("DB JSON · 캐시 파일", str(self.local_root), _root_files_stats(self.local_root)),
             ("공용 개념서 DB", str(self.concept_root), _dir_stats(self.concept_root)),
         ]
+        if org_stats[1] > 0:
+            specs.insert(2, ("과목별 정리 파일 (레거시 중복)", str(self.organized_dir), org_stats))
 
         breakdown = [
             {

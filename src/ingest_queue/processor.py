@@ -23,8 +23,14 @@ from src.ingest_queue.completeness import (
     normalize_exam_identity,
 )
 from src.ingest_queue.models import IngestItemRecord, IngestJobRecord, dict_to_crawled_item
-from src.models import infer_subject_category, normalize_exam_title_year
+from src.models import (
+    infer_subject_category,
+    normalize_english_group_id,
+    normalize_exam_title_year,
+    normalize_korean_group_id,
+)
 from src.pdf_parser import extract_exam_metadata_fast
+from src.pdf_parser.metadata_and_pairing import parse_exam_header_locally
 from src.ui.common import _ensure_token_quota
 from src.ui.tab1_pairing import _detect_single_exam_cover
 from src.ui.tab1_tagging import _crop_single_exam_pdf, _tag_and_save_single_exam
@@ -77,6 +83,34 @@ def _format_missing_preview(comp: ExamCompletenessInfo) -> str:
     nums = ", ".join(f"{n}번" for n in comp.missing_q_nums[:6])
     suffix = " ..." if len(comp.missing_q_nums) > 6 else ""
     return f"{comp.saved_count}/{comp.expected_count}문항 저장 · 누락: {nums}{suffix}"
+
+
+def _expand_missing_with_shared_groups(
+    missing_q_nums: list[int],
+    crops: list[Any],
+    subject_category: str,
+) -> list[int]:
+    """소수 누락 문항 보완 시 세트 지문(국어/영어 41~45)에 속한 문항은 세트 전체를 함께 보완 대상으로 포함한다."""
+    target_set = set(missing_q_nums)
+    if subject_category == "영어":
+        for q in list(target_set):
+            gid = normalize_english_group_id(q)
+            if gid:
+                for c in crops:
+                    if normalize_english_group_id(c.q_num) == gid:
+                        target_set.add(c.q_num)
+    elif subject_category == "국어":
+        missing_gids = {
+            normalize_korean_group_id(getattr(c, "passage_group_id", ""), c.q_num)
+            for c in crops
+            if c.q_num in target_set
+        }
+        missing_gids.discard("")
+        for c in crops:
+            gid = normalize_korean_group_id(getattr(c, "passage_group_id", ""), c.q_num)
+            if gid and gid in missing_gids:
+                target_set.add(c.q_num)
+    return sorted(target_set)
 
 
 def process_exam_pair(
@@ -168,12 +202,16 @@ def process_exam_pair(
         return {"file": pair.prob_filename, "exam_name": pair.exam_name_hint, "status": "cancelled", "saved_count": 0, "message": "취소됨"}
 
     on_progress(0.15, f"🔍 `{pair.prob_filename}` 표지 메타데이터 판독 중...")
+    hint_meta = parse_exam_header_locally(pair.exam_name_hint or "", filename=pair.prob_filename) or {}
+    if pair.subject_name_hint and not (hint_meta.get("subject") or "").strip():
+        hint_meta["subject"] = pair.subject_name_hint.strip()
     parsed_local, _, _ = _detect_single_exam_cover(
         pair.prob_bytes,
         pair.prob_filename,
         verified_key,
         storage_obj=storage,
         username=owner_username,
+        hint_meta=hint_meta or None,
     )
     raw_title = (parsed_local.get("exam_title") or "").strip()
     if not raw_title:
@@ -243,6 +281,7 @@ def process_exam_pair(
         cropped_q_set = {c.q_num for c in crops}
         replace_exam_records = allow_overwrite or force_partial_retag
         replace_exam_names: list[str] = []
+        target_q_nums = [c.q_num for c in crops]
 
         if comp_crop is not None:
             if comp_crop.exam_name and comp_crop.exam_name != norm_exam_name:
@@ -258,12 +297,21 @@ def process_exam_pair(
                     "message": "실제 PDF 전체 문항이 이미 DB에 등록됨(중복 건너뜀)",
                 }
             if not cropped_q_set.issubset(saved_q_set):
-                replace_exam_records = True
                 missing_real = sorted(cropped_q_set - saved_q_set)
-                on_log(
-                    f"🔄 부분 누락 회차 확정 (기존 {len(saved_q_set)}문항 / 실제 {len(crops)}문항 · "
-                    f"누락 {len(missing_real)}개) → 전체 문항 재태깅 후 교체합니다."
-                )
+                missing_ratio = len(missing_real) / max(1, len(crops))
+                if not allow_overwrite and not force_partial_retag and missing_ratio < 0.30:
+                    replace_exam_records = False
+                    target_q_nums = _expand_missing_with_shared_groups(missing_real, crops, subj_cat)
+                    on_log(
+                        f"🎯 소수 누락 회차({len(missing_real)}/{len(crops)}문항 · {missing_ratio * 100:.0f}%) "
+                        f"→ 누락 문항({', '.join(f'{q}번' for q in target_q_nums)})만 타겟 보완 태깅합니다."
+                    )
+                else:
+                    replace_exam_records = True
+                    on_log(
+                        f"🔄 부분 누락 회차 확정 (기존 {len(saved_q_set)}문항 / 실제 {len(crops)}문항 · "
+                        f"누락 {len(missing_real)}개) → 전체 문항 재태깅 후 교체합니다."
+                    )
 
         on_log(f"✂️ 크롭 완료: {len(crops)}문항 (해설/정답: {pair.ans_filename})")
         res = _tag_and_save_single_exam(
@@ -279,7 +327,7 @@ def process_exam_pair(
                 "replace_exam_names": replace_exam_names,
             },
             parsed_crops=crops,
-            target_q_nums=[c.q_num for c in crops],
+            target_q_nums=target_q_nums,
             is_retry=False,
             push_status=lambda m: on_progress(0.70, m),
             append_log=on_log,

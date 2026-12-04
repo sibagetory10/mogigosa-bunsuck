@@ -241,6 +241,36 @@ class BatchExamExtractionOutput(BaseModel):
         default_factory=list,
         description="요청된 전체 문항 번호별 원리·용어·정답·해설 태깅 결과 목록",
     )
+
+
+class SlimQuestionExtractionOutput(BaseModel):
+    """Gemini API 전송용 무주석 경량 문항 태깅 스키마."""
+
+    curriculum_subject: str
+    unit_name: str
+    min_grade: int = Field(..., ge=1, le=3)
+
+    @field_validator("min_grade", mode="before")
+    @classmethod
+    def _validate_slim_grade(cls, value: Any) -> int:
+        return _coerce_grade_int(value)
+
+    core_principles: list[str]
+    advanced_terms: list[str] = Field(default_factory=list)
+    basic_terms: list[str] = Field(default_factory=list)
+    standard_codes: list[str] = Field(default_factory=list)
+    grade_evidence: str = ""
+    is_single_concept: bool = True
+    official_explanation: str
+    answer: str
+
+
+class SlimBatchQuestionTagItem(SlimQuestionExtractionOutput):
+    q_num: int = Field(..., ge=1)
+
+
+class SlimBatchExamExtractionOutput(BaseModel):
+    questions: list[SlimBatchQuestionTagItem] = Field(default_factory=list)
 class ExamHeaderMetadata(BaseModel):
     year: str = Field(..., description="시행 년도 (예: '2026')")
     month: str = Field(..., description="시행 월 (예: '3월', '6월', '9월', '11월')")

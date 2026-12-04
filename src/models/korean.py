@@ -73,6 +73,35 @@ class BatchKoreanExamExtractionOutput(BaseModel):
     questions: list[KoreanQuestionExtractionItem] = Field(default_factory=list)
 
 
+class SlimKoreanTextItem(BaseModel):
+    """국어 경량 텍스트 태깅용 무주석 스키마 (passage_text 제외)."""
+
+    q_num: int = Field(..., ge=1, le=45)
+    korean_section: Literal["독서", "문학", "화법과 작문", "언어와 매체"]
+    korean_subgenre: str = ""
+    question_type: str = ""
+    passage_group_id: str = ""
+    passage_topic: str = ""
+    key_vocabulary: list[str] = Field(default_factory=list)
+    official_explanation: str
+    answer: str
+    standard_codes: list[str] = Field(default_factory=list)
+
+
+class BatchKoreanTextOutput(BaseModel):
+    questions: list[SlimKoreanTextItem] = Field(default_factory=list)
+
+
+class SlimKoreanVisionItem(SlimKoreanTextItem):
+    """스캔 국어 PDF 비전 폴백용 무주석 경량 스키마."""
+
+    passage_text: str = ""
+
+
+class BatchKoreanVisionOutput(BaseModel):
+    questions: list[SlimKoreanVisionItem] = Field(default_factory=list)
+
+
 class KoreanSetQuestionOutput(BaseModel):
     """국어 지문 세트 전체 재구성 시 생성되는 개별 문항."""
 

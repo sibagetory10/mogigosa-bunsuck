@@ -194,6 +194,26 @@ def _is_timeout_error(msg: str) -> bool:
     return any(k in msg for k in ("504", "deadline", "timeout"))
 
 
+def _should_fallback_from_flex(msg: str) -> bool:
+    if _is_fatal_config_or_auth_error(msg) and not any(k in msg for k in ("service_tier", "flex")):
+        return False
+    return any(
+        k in msg
+        for k in (
+            "429",
+            "503",
+            "504",
+            "unavailable",
+            "overloaded",
+            "resource_exhausted",
+            "timeout",
+            "deadline",
+            "service_tier",
+            "flex",
+        )
+    )
+
+
 def _call_with_retry(fn: Callable[[], T], max_retries: int = 3) -> T:
     """503 일시 과부하는 지수 백오프(2→4→6초+지터)로 재시도하고 400/401/403/429은 즉시 반환한다."""
     max_overload_retries = min(len(OVERLOAD_RETRY_DELAYS), max(0, max_retries))
@@ -302,13 +322,16 @@ def _generate_content_with_fallback(
     config: types.GenerateContentConfig | None = None,
     fast_mode: bool = False,
     status_callback: Callable[[str], None] | None = None,
+    service_tier: str = "standard",
 ) -> Any:
     """
-    - 429 RESOURCE_EXHAUSTED: 대기 없이 별도 할당량 보조 모델(gemini-3.5-flash → gemini-3.5-flash-lite)로 즉시 우회
+    - service_tier='flex': 50% 할인 Flex 티어로 우선 호출 후 지연/오류 시 Standard로 즉시 폴백
+    - 429 RESOURCE_EXHAUSTED: 대기 없이 별도 할당량 보조 모델로 즉시 우회
     - 503 UNAVAILABLE/혼잡: 동일 모델 최대 3회(2s→4s→6s+지터) 재시도 후 폴백 체인 순차 전환
     - 400/401/403 설정·권한 오류: 재시도/폴백 없이 즉시 실패
     """
     attempt_models = build_model_fallback_chain(model_name)
+    req_tier = "flex" if (service_tier or "").strip().lower() == "flex" else "standard"
 
     last_err: Exception | None = None
     idx = 0
@@ -321,23 +344,47 @@ def _generate_content_with_fallback(
         for overload_attempt in range(max_overload_retries + 1):
             if status_callback is not None:
                 status_callback(
-                    f"Gemini API 호출 중 (모델: {cand_model}, 체인 {idx + 1}/{len(attempt_models)}, "
+                    f"Gemini API 호출 중 (모델: {cand_model}, 티어: {req_tier}, 체인 {idx + 1}/{len(attempt_models)}, "
                     f"시도 {overload_attempt + 1}/{max_overload_retries + 1}, 타임아웃 30초)..."
                 )
             eff_cfg = _clone_config_for_model(config, cand_model, fast_mode=fast_mode)
+            used_tier = req_tier
+            call_cfg = eff_cfg
+            if req_tier == "flex":
+                call_cfg = (eff_cfg if eff_cfg is not None else types.GenerateContentConfig()).model_copy(
+                    update={"service_tier": types.ServiceTier.FLEX}
+                )
             try:
                 resp = client.models.generate_content(
                     model=cand_model,
                     contents=contents,
-                    config=eff_cfg,
+                    config=call_cfg,
                 )
-                _emit_usage_from_response(resp, cand_model)
+                _emit_usage_from_response(resp, cand_model, service_tier=used_tier)
                 return resp
             except Exception as exc:
                 last_err = exc
                 msg = str(exc).lower()
+                if used_tier == "flex" and _should_fallback_from_flex(msg):
+                    used_tier = "standard"
+                    std_cfg = call_cfg.model_copy(update={"service_tier": None}) if call_cfg is not None else eff_cfg
+                    if status_callback is not None:
+                        status_callback("⚡ Flex 티어 일시 지연/미지원 → Standard 티어로 즉시 폴백 호출 중...")
+                    try:
+                        std_resp = client.models.generate_content(
+                            model=cand_model,
+                            contents=contents,
+                            config=std_cfg,
+                        )
+                        _emit_usage_from_response(std_resp, cand_model, service_tier="standard")
+                        return std_resp
+                    except Exception as std_exc:
+                        last_err = std_exc
+                        msg = str(std_exc).lower()
+                        call_cfg = std_cfg
+
                 # thinking_config / media_resolution 미지원 400 오류 시 단계별 안전 복구 시도
-                recovery_configs = _build_400_recovery_configs(config, eff_cfg, cand_model, msg)
+                recovery_configs = _build_400_recovery_configs(config, call_cfg, cand_model, msg)
                 for rec_cfg in recovery_configs:
                     try:
                         rec_resp = client.models.generate_content(
@@ -345,7 +392,7 @@ def _generate_content_with_fallback(
                             contents=contents,
                             config=rec_cfg,
                         )
-                        _emit_usage_from_response(rec_resp, cand_model)
+                        _emit_usage_from_response(rec_resp, cand_model, service_tier=used_tier)
                         return rec_resp
                     except Exception as exc2:
                         last_err = exc2
@@ -466,6 +513,7 @@ def _generate_structured_with_fallback(
     fast_mode: bool = False,
     status_callback: Callable[[str], None] | None = None,
     max_parse_retries: int = 2,
+    service_tier: str = "standard",
 ) -> T:
     """
     구조화 JSON 생성 + 파싱 전용 래퍼.
@@ -502,6 +550,7 @@ def _generate_structured_with_fallback(
             config=attempt_cfg,
             fast_mode=fast_mode,
             status_callback=status_callback,
+            service_tier=service_tier,
         )
         try:
             return _parse_structured(resp, schema_cls)

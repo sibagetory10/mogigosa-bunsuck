@@ -70,11 +70,11 @@
 
 ### 4.2 Gemini AI 도메인 서비스 (`src/gemini/` & 파사드)
 - **`src/gemini/usage.py` & `src/gemini/core.py`**: 경량 토큰 추적(`bind_usage_tracker`, `submit_with_usage_context`, `ForbiddenTermRemainingError`, `RewriteValidationError`)과 GenAI 클라이언트·재시도·폴백·비전 최적화·구조화 파싱 분리.
-- **`src/gemini/exam_tagging.py`**: 시험지 헤더 메타데이터 추출, 문제지-해설지 AI 자동 페어링, 스캔본 문항 박스 감지, 과목별 배치 문항 태깅.
+- **`src/gemini/exam_tagging.py`**: 시험지 헤더 메타데이터 추출, 문제지-해설지 AI 자동 페어링, 스캔본 문항 박스 감지, 경량 스키마·Flex(50% 할인) 기반 배치 문항 태깅.
 - **`src/gemini/concept_book.py`**: 개념서 표지/목차/본문 단원 추출, 개념 화이트리스트(`ConceptWhitelist`) 추출, 문항-화이트리스트 엄격 매칭 + 2차 상위용어 게이트(`_enforce_match_out_of_scope_terms`).
 - **`src/gemini/rewrite.py`**: 금지 상위 용어 제거 문항 개조(`rewrite_question_for_pdf` + Gate 2 정답은닉 Blind Solver 검증), 개념서 근거 해설, 후속 질의응답.
 - **`src/english_v3/` (`__init__.py` PEP 562 지연 export, `routing.py`, `schemas.py`, `preprocessor.py`, `discourse.py`, `transport.py`, `assembler.py`, `rules_gate.py`, `blind_validator.py`, `pipeline.py`, `batch_runner.py`)**: 백지 재설계 수능 영어 11종 변형 엔진 v3 (초경량 좌표/델타 스키마, `순서`/`삽입` 담화 0토큰 조립 + 단일 Blind Solver 통합 검수, 파이썬 하드규칙 Gate 1, 8종 Blind Solver Gate 2, `thinking_level` 차등 라우팅, Standard/Flex/Batch 50% 할인).
-- **`src/gemini/english_tagging.py`, `english_transform.py`, `english_validators/`(`passage_utils.py`, `exam_context.py`, `analysis_validate.py`), `english.py`(지연 파사드)**: 영어 문항 태깅·기출 문맥 복원·정밀 지문 분석지 PDF(`generate_english_passage_analysis`) 전용; 변형문제·해설·채팅 export는 `src/english_v3/pipeline.py`로 연결.
+- **`src/gemini/english_tagging.py`, `english_transform.py`, `english_validators/`(`passage_utils.py`, `exam_context.py`, `analysis_validate.py`), `english.py`(지연 파사드)**: 영어 문항 태깅(경량 텍스트+델타 복원 모드·스캔 시 비전 폴백·Flex 50% 할인)·기출 문맥 복원·정밀 지문 분석지 PDF(`generate_english_passage_analysis`) 전용; 변형문제·해설·채팅 export는 `src/english_v3/pipeline.py`로 연결.
 - **`src/gemini/korean/` (`__init__.py` PEP 562 지연 export, `tagging.py`, `validators.py`, `transform.py`, `analysis.py`)**: 국어 지문 노이즈 정제, 세트 지문 동기화, 문학 작품 웹 브리프 조회, 지문 심층 분석·교열, 시각 다이어그램, 2-Gate(하드규칙+Blind Solver) 세트 문항 재구성 및 정답 분산·모드 B 해설/채팅/단일 재출제.
 - **`src/gemini/dictionary.py`**: 영단어 Gemini 사전 조회(`lookup_english_word_with_gemini`).
 - **`src/gemini/study_material.py`**: 학습지 1쪽 메타데이터 추출, 전 과목 학습자료 구조화(단원·수록문항·지문), 수·사·과·한 쌍둥이/개념 5지선다 변형 출제(2-Gate Blind Solver 검증).
@@ -83,7 +83,7 @@
 ### 4.3 코어 스키마 · 인증 · 저장소 · PDF · 교육과정 엔진 (`src/`)
 - **`src/models/` (`question.py`, `concept.py`, `study_material.py`, `korean.py`, `english.py`, `user.py`, `payment.py`, `vocab.py`, `tagging_audit.py`, `__init__.py`)**: PEP 562 지연 export 기반 Pydantic v2 스키마 패키지(연관 기출 추천 `find_related_exam_passages_for_material` 포함).
 - **`src/auth/` (`tokens.py`, `oauth.py`, `accounts.py`, `quota.py`, `payments.py`, `__init__.py`)**: PBKDF2 인증, 서명 세션 토큰, Google OAuth 2.0, 30일 유료 만료·환불 부채 상계·결제 승인 서비스, 등급·크레딧 쿼터 관리.
-- **`src/storage/` (`base.py` 상한 256 캐시, `exam_store.py` `load_db_readonly`/`load_users_readonly`, `audit_store.py`, `study_material_store.py`, `user_exams_store.py`, `payment_store.py`, `english_pool_store.py`, `korean_pool_store.py`, `analysis_pool_store.py`, `vocab_store.py`, `__init__.py`)**: `StorageManager` — `threading.RLock` + 원자적 파일 교체(`_atomic_write_text`/`_bytes`), `mtime_ns`/`size` 캐시, O(1) `get_db_summary_counts()`.
+- **`src/storage/` (`base.py` 상한 256 캐시, `media_opt.py` PNG/PDF 압축·중복 정리, `exam_store.py` 단일 저장 & `load_db_readonly`/`load_users_readonly`, `audit_store.py`, `study_material_store.py`, `user_exams_store.py`, `payment_store.py`, `english_pool_store.py`, `korean_pool_store.py`, `analysis_pool_store.py`, `vocab_store.py`, `__init__.py`)**: `StorageManager` — `threading.RLock`, `_atomic_write_text`/`_bytes`, `mtime_ns` 캐시, `get_db_summary_counts()` (`scripts/compact_exam_storage.py` 정리 지원).
 - **`src/tagging_audit/` (`__init__.py` PEP 562 지연 export, `permissions.py`, `fingerprint.py`, `rules_l1.py`, `rules_l1_checks.py`, `autofix.py`, `ai_auditor.py`)**: 관리자(`ADMIN`) 전용 2단계 하이브리드 태깅 무결성 검사·0토큰 안전 자동 보정·Gemini L2 정밀 대조 및 Diff 1클릭 반영 엔진(신규/재태깅 자동 L1 연동 포함).
 - **`src/curriculum_2022/` (`catalog.py`, `importers.py`, `grounding.py`, `__init__.py`)**: 2022 개정 교육과정 편제표·NCIC 성취기준 로드·파싱·검증.
 - **`src/pdf_parser/` (`common.py`, `metadata_and_pairing.py`, `concept_slicer.py`, `study_material_parser.py`, `exam_cropper.py`, `english_pdf_layout.py`, `english_problem_extractor.py`, `english_translation_extractor.py`, `english_sentence_aligner.py`, `english_source_extractor.py`, `__init__.py`)**: PyMuPDF 기반 문항 영역 크롭, 2단 레이아웃 파싱, 개념서 슬라이싱, 다중 이미지 PDF 병합·전 페이지 학습지 파싱, 해설지 매칭, 영어 `[해석]` DP 정렬.
@@ -101,7 +101,7 @@
   - `data/csat_vocab_seed.json`: 수능 필수 영단어 내장 시드 DB
   - `data/curriculum_2022.json` & `data/curriculum_2022_moe_seed.json`: 2022 개정 교육과정 편제표 및 교육부 고시 제2022-33호 시드
 - **런타임 영구 DB (`.gitignore` 제외 대상, 서버 디스크 보존)**:
-  - `exam_db/db.json` 및 `exam_db/과목별_기출DB/`: 전체 기출 문항 메타데이터 및 과목별 정리본
+  - `exam_db/db.json`: 전체 기출 문항 메타데이터 단일 영구 저장 (`과목별_기출DB` 중복 복사 폐지 · HTML/MD/JSONL/JSON은 DB 탐색기 온디맨드 생성)
   - `exam_db/tagging_audit_state.json`: 관리자 태깅 무결성 정상 승인(해시 기반)·L2 AI 대조 캐시·감사 이력·최근 L1 요약
   - `exam_db/ingest_jobs.json`, `ingest_worker_state.json`, `ingest_spool/`, `.update_pending`: 백그라운드 수집 대기열, 워커 상태, PDF/크롭 스풀 및 안전 업데이트 드레인 신호
   - `exam_db/pdfs/`, `exam_db/crops/`: 업로드된 원본 PDF 및 크롭 문항/지문 PNG

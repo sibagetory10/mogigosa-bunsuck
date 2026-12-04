@@ -18,6 +18,8 @@ from src.gemini.core import (
 )
 from src.models import (
     BatchKoreanExamExtractionOutput,
+    BatchKoreanTextOutput,
+    BatchKoreanVisionOutput,
     KoreanQuestionExtractionItem,
     KoreanSingleExtractionOutput,
     normalize_korean_group_id,
@@ -109,6 +111,7 @@ def analyze_korean_exam_pdf_batch_with_gemini(
     answer_pdf_part: Any | None = None,
     status_callback: Callable[[str], None] | None = None,
     parsed_crops: Sequence[Any] | None = None,
+    service_tier: str = "flex",
 ) -> dict[int, KoreanQuestionExtractionItem]:
     """
     국어 모의고사 문제지 PDF(및 해설지)를 일괄 분석하여
@@ -239,6 +242,7 @@ def analyze_korean_exam_pdf_batch_with_gemini(
     if status_callback is not None:
         status_callback(f"⚡ {model_name} 모델로 국어 전 문항({len(ordered_q)}문항 · 독서/문학/화작/언매) 일괄 분석 중...")
 
+    target_schema = BatchKoreanTextOutput if use_lightweight_text_mode else BatchKoreanVisionOutput
     parsed = _generate_structured_with_fallback(
         client=client,
         model_name=model_name,
@@ -246,7 +250,7 @@ def analyze_korean_exam_pdf_batch_with_gemini(
         config=types.GenerateContentConfig(
             system_instruction=system_inst,
             response_mime_type="application/json",
-            response_schema=BatchKoreanExamExtractionOutput,
+            response_schema=target_schema,
             temperature=0.1,
             max_output_tokens=32768,
             thinking_config=types.ThinkingConfig(
@@ -256,15 +260,30 @@ def analyze_korean_exam_pdf_batch_with_gemini(
         ),
         fast_mode=True,
         status_callback=status_callback,
-        schema_cls=BatchKoreanExamExtractionOutput,
+        schema_cls=target_schema,
         max_parse_retries=2,
+        service_tier=service_tier,
     )
 
     items_list: list[KoreanQuestionExtractionItem] = []
     seen_q: set[int] = set()
-    for item in parsed.questions:
-        if item.q_num in ordered_q and item.q_num not in seen_q:
-            item.answer = _normalize_extracted_answer(item.answer)
+    for slim_it in parsed.questions:
+        if slim_it.q_num in ordered_q and slim_it.q_num not in seen_q:
+            std_codes = list(getattr(slim_it, "standard_codes", []) or [])
+            item = KoreanQuestionExtractionItem(
+                q_num=slim_it.q_num,
+                korean_section=slim_it.korean_section,
+                korean_subgenre=slim_it.korean_subgenre,
+                question_type=slim_it.question_type,
+                passage_group_id=slim_it.passage_group_id,
+                passage_text=getattr(slim_it, "passage_text", "") or "",
+                passage_topic=slim_it.passage_topic,
+                key_vocabulary=list(slim_it.key_vocabulary or []),
+                official_explanation=slim_it.official_explanation,
+                answer=_normalize_extracted_answer(slim_it.answer),
+                standard_code=std_codes[0] if std_codes else "",
+                standard_codes=std_codes,
+            )
             cq_ref = crop_by_q.get(item.q_num)
             fallback_gid = getattr(cq_ref, "passage_group_id", "") if cq_ref is not None else ""
             item.passage_group_id = normalize_korean_group_id(item.passage_group_id or fallback_gid, item.q_num)
@@ -293,6 +312,7 @@ def analyze_korean_question_with_gemini(
     answer_text_hint: str = "",
     question_text_hint: str = "",
     shared_passage_hint: str = "",
+    service_tier: str = "flex",
 ) -> KoreanSingleExtractionOutput:
     """국어 단일 누락 문항 보완 추출 (독서·문학·화작·언매 전 영역 판별 및 지문·정답 추출)."""
     client = _build_client(api_key, timeout_seconds=45)
@@ -338,6 +358,7 @@ def analyze_korean_question_with_gemini(
         fast_mode=True,
         schema_cls=KoreanSingleExtractionOutput,
         max_parse_retries=2,
+        service_tier=service_tier,
     )
     out.answer = _normalize_extracted_answer(out.answer)
     out.passage_group_id = normalize_korean_group_id(out.passage_group_id, q_num)
