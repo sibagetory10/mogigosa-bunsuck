@@ -54,8 +54,8 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
     avail_text = "무제한" if total_avail is None else f"{total_avail:,}C"
     exp_part = f" · 📅 {exp_badge}" if exp_badge else ""
     st.markdown(
-        f"<div style='background:#F8FAFC; border:1px solid #CBD5E1; border-radius:10px; "
-        f"padding:0.7rem 0.95rem; margin-bottom:0.8rem;'>"
+        f"<div style='background:rgba(241,246,252,0.85); border:1px solid rgba(20,27,45,0.08); border-radius:14px; "
+        f"padding:0.75rem 0.95rem; margin-bottom:0.8rem;'>"
         f"<div style='display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;'>"
         f"<div><b>현재 내 멤버십</b>: <span class='tier-badge tier-{eff_tier}'>{_html.escape(tier_kor)}</span>"
         f"{_html.escape(exp_part)}</div>"
@@ -226,8 +226,8 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
                 elif ord_item.status in ("REJECTED", "REFUNDED") and ord_item.admin_memo:
                     extra_line = f" · 사유: {_html.escape(ord_item.admin_memo)}"
                 st.markdown(
-                    f"<div style='font-size:0.82rem; padding:0.45rem 0.65rem; margin-bottom:0.4rem; "
-                    f"background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px;'>"
+                    f"<div style='font-size:0.82rem; padding:0.5rem 0.72rem; margin-bottom:0.4rem; "
+                    f"background:rgba(241,246,252,0.85); border:1px solid rgba(20,27,45,0.08); border-radius:12px;'>"
                     f"<b style='color:{badge_color};'>[{badge_lbl}]</b> "
                     f"<b>{ord_item.plan_tier} 30일권</b> (₩{ord_item.amount_krw:,}) · "
                     f"입금자: {_html.escape(ord_item.depositor_name)} · "

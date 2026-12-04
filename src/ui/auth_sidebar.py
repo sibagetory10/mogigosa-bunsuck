@@ -64,9 +64,10 @@ def _render_google_oauth_link_button(auth_url: str, label: str) -> None:
         <a href="{safe_url}" target="_self" style="
             display:flex; align-items:center; justify-content:center; gap:9px;
             width:100%; padding:0.56rem 0.75rem; margin-top:0.25rem; margin-bottom:0.25rem;
-            background:#FFFFFF; color:#191F28; border:1px solid #D1D6DB; border-radius:10px;
+            background:rgba(255,255,255,0.92); color:#141B2D;
+            border:1px solid rgba(20,27,45,0.12); border-radius:12px;
             font-size:0.9rem; font-weight:600; text-decoration:none;
-            box-shadow:0 1px 2px rgba(25,31,40,0.05); box-sizing:border-box;">
+            box-shadow:0 2px 8px rgba(20,27,45,0.05); box-sizing:border-box;">
           {google_g_svg}
           <span>{safe_label}</span>
         </a>
@@ -357,7 +358,7 @@ def render_auth_card_body(
 
 
 def render_sidebar_account_panel(ctx: AppContext) -> None:
-    """로그인 사용자용 사이드바 상단 컴팩트 멤버십·크레딧·계정 관리 패널을 렌더링한다."""
+    """로그인 사용자용 슬림 글래스 사이드바 멤버십·크레딧·계정 팝오버 패널을 렌더링한다."""
     current_user = ctx.current_user
     if current_user is None:
         return
@@ -386,38 +387,41 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
         free_ai_used = get_daily_free_ai_used(current_user)
         free_ai_lim = get_daily_free_ai_limit(current_user)
 
-        bonus_html = f" <span style='color:#059669;'>(+{bonus_rem:,}C)</span>" if bonus_rem > 0 else ""
+        bonus_html = f" <span style='color:#059669; font-size:0.74rem;'>(+{bonus_rem:,}C)</span>" if bonus_rem > 0 else ""
         exp_badge = format_tier_expiry_badge(current_user)
-        exp_html = (
-            f"<div style='font-size:0.74rem; color:#4E5968; margin-top:3px;'>📅 {_html.escape(exp_badge)}</div>"
-            if exp_badge
-            else ""
-        )
+        exp_part = f" · {_html.escape(exp_badge)}" if exp_badge else ""
         refund_debt = max(0, int(getattr(current_user, "refund_credit_debt", 0) or 0))
         debt_html = (
-            f"<div style='color:#B45309; font-size:0.74rem; margin-top:2px;'>⚠️ 환불 정산 대기: {refund_debt:,}C</div>"
+            f"<div style='color:#B45309; font-size:0.71rem; margin-top:2px;'>⚠️ 정산 대기 {refund_debt:,}C</div>"
             if refund_debt > 0
             else ""
         )
 
         if tier_code == "ADMIN":
             status_line = (
-                "<div style='font-size:0.82rem; color:#1B64DA; font-weight:700; margin-top:0.5rem;'>"
-                "무제한 관리자 계정"
-                f"<div style='font-size:0.74rem; color:#4E5968; font-weight:400; margin-top:2px;'>이번 달 사용: {credit_used:,}C</div>"
+                "<div style='margin-top:0.38rem;'>"
+                "<div style='display:flex; justify-content:space-between; align-items:baseline;'>"
+                "<span style='font-size:0.74rem; color:#475569; font-weight:600;'>관리자 모드</span>"
+                f"<span style='font-size:0.92rem; font-weight:800; color:#3B6EF5;'>무제한</span>"
+                "</div>"
+                f"<div style='font-size:0.71rem; color:#64748B; margin-top:2px;'>이번 달 사용 {credit_used:,}C</div>"
                 "</div>"
             )
         else:
             avail_disp = f"{total_avail:,} C" if total_avail is not None else "무제한"
-            lim_disp = f"{base_rem:,}/{credit_limit or 0:,}C"
+            rem_pct = 0.0
+            if credit_limit is not None and base_rem is not None:
+                rem_pct = round(max(0.0, min(1.0, base_rem / max(1, credit_limit))) * 100.0, 1)
             status_line = (
-                f"<div style='margin-top:0.55rem;'>"
-                f"<div style='display:flex; justify-content:space-between; align-items:baseline;'>"
-                f"<span style='font-size:0.76rem; color:#4E5968; font-weight:600;'>가용 크레딧</span>"
-                f"<span style='font-size:1.08rem; font-weight:800; color:#3182F6;'>{avail_disp}{bonus_html}</span>"
-                f"</div>"
-                f"<div style='font-size:0.74rem; color:#6B7684; margin-top:2px;'>월간 {lim_disp} · 무료 AI {free_ai_used}/{free_ai_lim}회</div>"
-                f"{exp_html}{debt_html}</div>"
+                "<div style='margin-top:0.38rem;'>"
+                "<div style='display:flex; justify-content:space-between; align-items:baseline;'>"
+                "<span style='font-size:0.73rem; color:#475569; font-weight:600;'>가용 크레딧</span>"
+                f"<span style='font-size:1.02rem; font-weight:800; color:#141B2D; font-variant-numeric:tabular-nums;'>"
+                f"{avail_disp}{bonus_html}</span>"
+                "</div>"
+                f"<div class='sb-progress-track'><div class='sb-progress-fill' style='width:{rem_pct}%;'></div></div>"
+                f"<div style='font-size:0.71rem; color:#64748B;'>무료 AI {free_ai_used}/{free_ai_lim}{exp_part}</div>"
+                f"{debt_html}</div>"
             )
 
         _has_local = bool(getattr(current_user, "has_local_credentials", True) and current_user.password_hash)
@@ -425,7 +429,7 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
         if _has_local:
             _sub_line_html = f"@{_html.escape(current_user.username)}"
             if _linked_email:
-                _sub_line_html += f"<div style='font-size:0.7rem; color:#3182F6; margin-top:1px;'>🔗 {_html.escape(_linked_email)}</div>"
+                _sub_line_html += f" · <span style='color:#3B6EF5;'>Google 연동</span>"
         else:
             _disp_email = _html.escape(_linked_email) if _linked_email else "미등록"
             _sub_line_html = f"Google · {_disp_email}"
@@ -434,10 +438,9 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
             f"""
             <div class="account-card">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                <div>
-                  <div style="font-size:0.96rem; font-weight:800; color:#191F28;">{_html.escape(current_user.nickname)}</div>
-                  <div style="font-size:0.75rem; color:#6B7684;">{_sub_line_html}</div>
-                </div>
+                <span style="font-size:0.94rem; font-weight:800; color:#141B2D; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                  {_html.escape(current_user.nickname)}
+                </span>
                 <span class="tier-badge tier-{tier_code}">{tier_kor}</span>
               </div>
               {status_line}
@@ -446,158 +449,179 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
             unsafe_allow_html=True,
         )
 
-        if credit_limit is not None and base_rem is not None:
-            rem_ratio = max(0.0, min(1.0, base_rem / max(1, credit_limit)))
-            st.progress(rem_ratio)
-
-        if tier_code == "ADMIN":
-            pending_pay_cnt = storage.count_pending_payment_orders()
-            if pending_pay_cnt > 0:
-                st.warning(f"입금 대기 **{pending_pay_cnt}건** · [관리자] 메뉴에서 확인하세요.")
-        else:
-            _my_pending_pay = any(
-                o.username == current_user.username and o.status == "PENDING"
-                for o in storage.load_payment_orders()
-            )
-            if _my_pending_pay:
-                _pay_btn_label = "승인 대기 · 내역"
-                _pay_btn_icon = ":material/hourglass_top:"
-                _pay_btn_type = "secondary"
-            elif tier_code == "FREE":
-                _pay_btn_label = "요금제 업그레이드"
-                _pay_btn_icon = ":material/workspace_premium:"
-                _pay_btn_type = "primary"
-            else:
-                _pay_btn_label = "요금제 관리"
-                _pay_btn_icon = ":material/payments:"
-                _pay_btn_type = "secondary"
-
-            _open_pay_clicked = st.button(
-                _pay_btn_label,
-                icon=_pay_btn_icon,
-                key="sidebar_open_payment_modal_btn",
-                type=_pay_btn_type,
-                width="stretch",
-            )
-            _open_pay_requested = bool(st.session_state.pop("open_payment_modal_requested", False))
-            if _open_pay_clicked or _open_pay_requested:
-                from src.ui.payment_modal import open_payment_dialog
-
-                open_payment_dialog(storage, current_user)
-
-        _show_credit_ledger = st.toggle(
-            "사용 내역",
-            key="sidebar_toggle_my_credit_ledger",
-        )
-        if _show_credit_ledger:
-            ledger_rows = storage.read_credit_ledger(username=current_user.username, limit=20)
-            if not ledger_rows:
-                st.caption("아직 크레딧 사용·지급 내역이 없습니다.")
-            else:
-                for lr in ledger_rows:
-                    ts_disp = str(lr.get("ts") or "")[5:16].replace("T", " ")
-                    delta_v = int(lr.get("delta") or 0)
-                    delta_str = f"+{delta_v:,}C" if delta_v > 0 else f"{delta_v:,}C"
-                    ev = str(lr.get("event") or "")
-                    ev_badge = {
-                        "USE": "차감",
-                        "REFUND": "환불",
-                        "BONUS_GRANT": "보너스",
-                        "BONUS_DEDUCT": "회수",
-                        "MONTHLY_RESET": "초기화",
-                        "PAYMENT_APPROVE": "결제승인",
-                        "PAYMENT_REFUND": "환불회수",
-                        "SUBSCRIPTION_EXPIRED": "기간만료",
-                    }.get(ev, ev)
-                    avail_v = lr.get("avail_after")
-                    bal_txt = "무제한" if avail_v is None else f"{int(avail_v):,}C"
-                    rsn = _html.escape(str(lr.get("reason") or ""))
+        act_c1, act_c2 = st.columns([1.22, 1.0], gap="small")
+        with act_c1:
+            if tier_code == "ADMIN":
+                pending_pay_cnt = storage.count_pending_payment_orders()
+                if pending_pay_cnt > 0:
                     st.markdown(
-                        f"<div style='font-size:0.74rem; padding:5px 7px; margin-bottom:4px; "
-                        f"background:#F7F8FA; border:1px solid #E5E8EB; border-radius:8px;'>"
-                        f"<b>[{ev_badge}] {delta_str}</b> · 잔여 {bal_txt} "
-                        f"<span style='color:#6B7684;'>({ts_disp})</span><br/>"
-                        f"<span style='color:#4E5968;'>{rsn}</span></div>",
+                        f"<div style='font-size:0.75rem; font-weight:700; color:#B45309; "
+                        f"background:rgba(254,243,199,0.85); border:1px solid #FDE68A; "
+                        f"border-radius:12px; padding:0.48rem 0.6rem; text-align:center;'>"
+                        f"입금 대기 {pending_pay_cnt}건</div>",
                         unsafe_allow_html=True,
                     )
-
-        _show_acc_link = st.toggle(
-            "계정 연동",
-            key="sidebar_toggle_account_link",
-        )
-        if _show_acc_link:
-            if not _has_local:
-                st.caption(
-                    "현재 Google 로그인 전용 계정입니다. 아이디와 비밀번호를 등록하면 일반 로그인도 사용할 수 있습니다."
-                )
-                with st.form("sidebar_register_local_creds_form"):
-                    _new_local_id = st.text_input("등록할 아이디 (영문·숫자 3~30자)", placeholder="예: student01")
-                    _new_local_pw = st.text_input("비밀번호 (4자 이상)", type="password")
-                    _new_local_pw2 = st.text_input("비밀번호 확인", type="password")
-                    _reg_local_btn = st.form_submit_button(
-                        "아이디·비밀번호 등록",
-                        type="primary",
-                        width="stretch",
-                    )
-                if _reg_local_btn:
-                    if _new_local_pw != _new_local_pw2:
-                        st.error("비밀번호 확인이 일치하지 않습니다.")
-                    else:
-                        _ok_lc, _msg_lc, _updated_lc = register_local_credentials_for_user(
-                            storage,
-                            current_user.username,
-                            _new_local_id,
-                            _new_local_pw,
-                        )
-                        if _ok_lc and _updated_lc is not None:
-                            st.session_state["logged_in_username"] = _updated_lc.username
-                            st.query_params["session"] = create_session_token(
-                                _updated_lc.username, storage=storage
-                            )
-                            st.session_state["auth_flash_msg"] = ("success", _msg_lc)
-                            st.rerun()
-                        else:
-                            st.error(_msg_lc)
-
-            _has_google = bool((getattr(current_user, "google_sub", "") or "").strip())
-            if _has_google:
-                st.caption(f"✅ 연동 Google: `{_linked_email or '연동됨'}`")
-                if _has_local:
-                    if st.button(
-                        "Google 연동 해제",
-                        key="unlink_google_btn",
-                        width="stretch",
-                    ):
-                        _ok_ul, _msg_ul, _ = unlink_google_account(storage, current_user.username)
-                        if _ok_ul:
-                            st.session_state["auth_flash_msg"] = ("info", _msg_ul)
-                            st.rerun()
-                        else:
-                            st.error(_msg_ul)
                 else:
-                    st.caption("아이디·비밀번호를 먼저 등록해야 Google 연동을 해제할 수 있습니다.")
+                    st.markdown(
+                        "<div style='font-size:0.75rem; font-weight:700; color:#2554D9; "
+                        "background:rgba(59,110,245,0.09); border:1px solid rgba(59,110,245,0.18); "
+                        "border-radius:12px; padding:0.48rem 0.6rem; text-align:center;'>"
+                        "관리자 활성</div>",
+                        unsafe_allow_html=True,
+                    )
             else:
-                if google_login_cfg.is_configured:
-                    _link_state = create_google_oauth_state(
-                        "link",
-                        username=current_user.username,
-                        storage=storage,
-                    )
-                    _render_google_oauth_link_button(
-                        build_google_authorize_url(google_login_cfg, _link_state),
-                        "Google 계정 연동하기",
-                    )
+                _my_pending_pay = any(
+                    o.username == current_user.username and o.status == "PENDING"
+                    for o in storage.load_payment_orders()
+                )
+                if _my_pending_pay:
+                    _pay_btn_label = "승인 대기"
+                    _pay_btn_icon = ":material/hourglass_top:"
+                    _pay_btn_type = "secondary"
+                elif tier_code == "FREE":
+                    _pay_btn_label = "업그레이드"
+                    _pay_btn_icon = ":material/workspace_premium:"
+                    _pay_btn_type = "primary"
                 else:
-                    st.caption("서버에 Google OAuth 설정이 아직 등록되지 않았습니다.")
-                    if is_admin:
-                        st.caption(
-                            "`.streamlit/secrets.toml`에 `GOOGLE_LOGIN_CLIENT_ID`, `GOOGLE_LOGIN_CLIENT_SECRET`, `GOOGLE_LOGIN_REDIRECT_URI`를 추가해 주세요."
-                        )
+                    _pay_btn_label = "요금제"
+                    _pay_btn_icon = ":material/payments:"
+                    _pay_btn_type = "secondary"
 
-        if st.button("로그아웃", icon=":material/logout:", key="logout_btn", width="stretch"):
-            st.session_state["logged_in_username"] = ""
-            st.session_state["pending_google_signup"] = None
-            st.session_state["matched_items"] = []
-            st.session_state["generated_exam_pdf"] = None
-            st.query_params.pop("session", None)
-            st.rerun()
+                _open_pay_clicked = st.button(
+                    _pay_btn_label,
+                    icon=_pay_btn_icon,
+                    key="sidebar_open_payment_modal_btn",
+                    type=_pay_btn_type,
+                    width="stretch",
+                )
+                _open_pay_requested = bool(st.session_state.pop("open_payment_modal_requested", False))
+                if _open_pay_clicked or _open_pay_requested:
+                    from src.ui.payment_modal import open_payment_dialog
+
+                    open_payment_dialog(storage, current_user)
+
+        with act_c2:
+            with st.popover("계정", icon=":material/manage_accounts:", width="stretch"):
+                st.markdown(
+                    f"<div style='font-size:0.8rem; color:#475569; margin-bottom:0.45rem;'>"
+                    f"<b style='color:#141B2D;'>{_html.escape(current_user.nickname)}</b> · {_sub_line_html}</div>",
+                    unsafe_allow_html=True,
+                )
+
+                _show_credit_ledger = st.toggle(
+                    "사용 내역",
+                    key="sidebar_toggle_my_credit_ledger",
+                )
+                if _show_credit_ledger:
+                    ledger_rows = storage.read_credit_ledger(username=current_user.username, limit=20)
+                    if not ledger_rows:
+                        st.caption("아직 크레딧 사용·지급 내역이 없습니다.")
+                    else:
+                        for lr in ledger_rows:
+                            ts_disp = str(lr.get("ts") or "")[5:16].replace("T", " ")
+                            delta_v = int(lr.get("delta") or 0)
+                            delta_str = f"+{delta_v:,}C" if delta_v > 0 else f"{delta_v:,}C"
+                            ev = str(lr.get("event") or "")
+                            ev_badge = {
+                                "USE": "차감",
+                                "REFUND": "환불",
+                                "BONUS_GRANT": "보너스",
+                                "BONUS_DEDUCT": "회수",
+                                "MONTHLY_RESET": "초기화",
+                                "PAYMENT_APPROVE": "결제승인",
+                                "PAYMENT_REFUND": "환불회수",
+                                "SUBSCRIPTION_EXPIRED": "기간만료",
+                            }.get(ev, ev)
+                            avail_v = lr.get("avail_after")
+                            bal_txt = "무제한" if avail_v is None else f"{int(avail_v):,}C"
+                            rsn = _html.escape(str(lr.get("reason") or ""))
+                            st.markdown(
+                                f"<div style='font-size:0.74rem; padding:6px 8px; margin-bottom:4px; "
+                                f"background:rgba(241,246,252,0.85); border:1px solid rgba(20,27,45,0.08); border-radius:10px;'>"
+                                f"<b>[{ev_badge}] {delta_str}</b> · 잔여 {bal_txt} "
+                                f"<span style='color:#64748B;'>({ts_disp})</span><br/>"
+                                f"<span style='color:#475569;'>{rsn}</span></div>",
+                                unsafe_allow_html=True,
+                            )
+
+                _show_acc_link = st.toggle(
+                    "계정 연동",
+                    key="sidebar_toggle_account_link",
+                )
+                if _show_acc_link:
+                    if not _has_local:
+                        st.caption(
+                            "현재 Google 로그인 전용 계정입니다. 아이디와 비밀번호를 등록하면 일반 로그인도 사용할 수 있습니다."
+                        )
+                        with st.form("sidebar_register_local_creds_form"):
+                            _new_local_id = st.text_input("등록할 아이디 (영문·숫자 3~30자)", placeholder="예: student01")
+                            _new_local_pw = st.text_input("비밀번호 (4자 이상)", type="password")
+                            _new_local_pw2 = st.text_input("비밀번호 확인", type="password")
+                            _reg_local_btn = st.form_submit_button(
+                                "아이디·비밀번호 등록",
+                                type="primary",
+                                width="stretch",
+                            )
+                        if _reg_local_btn:
+                            if _new_local_pw != _new_local_pw2:
+                                st.error("비밀번호 확인이 일치하지 않습니다.")
+                            else:
+                                _ok_lc, _msg_lc, _updated_lc = register_local_credentials_for_user(
+                                    storage,
+                                    current_user.username,
+                                    _new_local_id,
+                                    _new_local_pw,
+                                )
+                                if _ok_lc and _updated_lc is not None:
+                                    st.session_state["logged_in_username"] = _updated_lc.username
+                                    st.query_params["session"] = create_session_token(
+                                        _updated_lc.username, storage=storage
+                                    )
+                                    st.session_state["auth_flash_msg"] = ("success", _msg_lc)
+                                    st.rerun()
+                                else:
+                                    st.error(_msg_lc)
+
+                    _has_google = bool((getattr(current_user, "google_sub", "") or "").strip())
+                    if _has_google:
+                        st.caption(f"✅ 연동 Google: `{_linked_email or '연동됨'}`")
+                        if _has_local:
+                            if st.button(
+                                "Google 연동 해제",
+                                key="unlink_google_btn",
+                                width="stretch",
+                            ):
+                                _ok_ul, _msg_ul, _ = unlink_google_account(storage, current_user.username)
+                                if _ok_ul:
+                                    st.session_state["auth_flash_msg"] = ("info", _msg_ul)
+                                    st.rerun()
+                                else:
+                                    st.error(_msg_ul)
+                        else:
+                            st.caption("아이디·비밀번호를 먼저 등록해야 Google 연동을 해제할 수 있습니다.")
+                    else:
+                        if google_login_cfg.is_configured:
+                            _link_state = create_google_oauth_state(
+                                "link",
+                                username=current_user.username,
+                                storage=storage,
+                            )
+                            _render_google_oauth_link_button(
+                                build_google_authorize_url(google_login_cfg, _link_state),
+                                "Google 계정 연동하기",
+                            )
+                        else:
+                            st.caption("서버에 Google OAuth 설정이 아직 등록되지 않았습니다.")
+                            if is_admin:
+                                st.caption(
+                                    "`.streamlit/secrets.toml`에 `GOOGLE_LOGIN_CLIENT_ID`, `GOOGLE_LOGIN_CLIENT_SECRET`, `GOOGLE_LOGIN_REDIRECT_URI`를 추가해 주세요."
+                                )
+
+                st.divider()
+                if st.button("로그아웃", icon=":material/logout:", key="logout_btn", width="stretch"):
+                    st.session_state["logged_in_username"] = ""
+                    st.session_state["pending_google_signup"] = None
+                    st.session_state["matched_items"] = []
+                    st.session_state["generated_exam_pdf"] = None
+                    st.query_params.pop("session", None)
+                    st.rerun()

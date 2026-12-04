@@ -352,8 +352,8 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
 
         if entry.summary_ko:
             st.markdown(
-                f"<div style='background:#F8FAFC; border-left:4px solid #2563EB; padding:0.6rem 0.9rem; "
-                f"border-radius:0 8px 8px 0; margin:0.45rem 0 0.8rem 0; font-size:1.05rem; font-weight:700; color:#1E293B;'>"
+                f"<div style='background:rgba(241,246,252,0.85); border-left:4px solid #3B6EF5; padding:0.65rem 0.95rem; "
+                f"border-radius:0 12px 12px 0; margin:0.45rem 0 0.8rem 0; font-size:1.05rem; font-weight:700; color:#141B2D;'>"
                 f"{_html.escape(entry.summary_ko)}</div>",
                 unsafe_allow_html=True,
             )
@@ -369,8 +369,8 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
                 ex_html = ""
                 if sense.example_en:
                     ex_html = (
-                        f"<div style='background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:0.45rem 0.7rem; margin-top:6px;'>"
-                        f"<div style='font-size:0.9rem; color:#0F172A;'>{_html.escape(sense.example_en)}</div>"
+                        f"<div style='background:rgba(241,246,252,0.85); border:1px solid rgba(20,27,45,0.08); border-radius:12px; padding:0.5rem 0.75rem; margin-top:6px;'>"
+                        f"<div style='font-size:0.9rem; color:#141B2D;'>{_html.escape(sense.example_en)}</div>"
                         f"<div style='font-size:0.83rem; color:#64748B; margin-top:2px;'>{_html.escape(sense.example_ko)}</div>"
                         f"</div>"
                     )
@@ -448,7 +448,7 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
                     else ""
                 )
                 st.markdown(
-                    f"<div style='background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:0.55rem 0.75rem; margin-bottom:0.45rem;'>"
+                    f"<div style='background:rgba(241,246,252,0.85); border:1px solid rgba(20,27,45,0.08); border-radius:12px; padding:0.6rem 0.8rem; margin-bottom:0.45rem;'>"
                     f"<div style='font-size:0.8rem; color:#475569; font-weight:700;'>"
                     f"📄 {_html.escape(str(h['exam_name']))} · {h['q_num']}번{_html.escape(grp_badge)} "
                     f"({ _html.escape(str(h['question_type'])) }){_html.escape(topic_txt)}</div>"

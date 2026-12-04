@@ -330,8 +330,8 @@ def _render_single_quiz_question_card(
 
         if concept_ref_str:
             st.markdown(
-                f"<div style='background:#EFF6FF; border-left:4px solid #2563EB; padding:8px 12px; "
-                f"border-radius:6px; margin:8px 0; font-size:0.9rem; font-weight:600; color:#1E3A8A;'>"
+                f"<div style='background:rgba(59,110,245,0.08); border-left:4px solid #3B6EF5; padding:8px 12px; "
+                f"border-radius:10px; margin:8px 0; font-size:0.9rem; font-weight:600; color:#141B2D;'>"
                 f"{_html.escape(concept_ref_str)}</div>",
                 unsafe_allow_html=True,
             )

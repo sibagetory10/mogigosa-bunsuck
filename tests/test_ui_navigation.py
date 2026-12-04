@@ -178,6 +178,65 @@ class UINavigationTests(unittest.TestCase):
                         f"Exception on page_mode={page_mode}: {at_p.exception}",
                     )
 
+            def _run_home_quick_search_script() -> None:
+                import streamlit as st
+                from pathlib import Path
+                from src.auth import get_user_by_username
+                from src.config import FLASH_LITE_MODEL, GoogleLoginConfig, ResolvedCredentials
+                from src.storage import StorageManager
+                from src.ui.auth_sidebar import render_sidebar_account_panel
+                from src.ui.common import init_session_defaults
+                from src.ui.context import AppContext
+                from src.ui.home_dashboard import render_home_dashboard_page
+                from src.ui.navigation import build_sidebar_navigation
+                from src.ui_styles import inject_responsive_css
+
+                inject_responsive_css()
+                init_session_defaults()
+                r_path = Path(st.session_state["_test_root"])
+                st_mgr = StorageManager(local_root=r_path / "exam_db", concept_root=r_path / "concept_db")
+                u_obj = get_user_by_username(st_mgr, "uitestuser")
+                st.session_state["logged_in_username"] = "uitestuser"
+                ctx = AppContext(
+                    storage=st_mgr,
+                    creds=ResolvedCredentials(gemini_api_key="", gemini_source="test"),
+                    google_login_cfg=GoogleLoginConfig(
+                        client_id="",
+                        client_secret="",
+                        redirect_uri="",
+                        source="test",
+                    ),
+                    current_user=u_obj,
+                    is_admin=True,
+                    selected_model=FLASH_LITE_MODEL,
+                    active_gemini_key="",
+                    active_key_label="테스트",
+                    upload_gemini_key="",
+                    upload_key_label="테스트",
+                )
+                build_sidebar_navigation(ctx)
+                render_sidebar_account_panel(ctx)
+                render_home_dashboard_page(ctx)
+
+            for query_val, expected_text in (("영어", "바로 이동"), ("존재하지않는검색어", "일치하는 메뉴나 시험지가 없습니다.")):
+                with self.subTest(quick_search=query_val):
+                    at_q = AppTest.from_function(_run_home_quick_search_script, default_timeout=20)
+                    at_q.session_state["_test_root"] = str(root)
+                    at_q.session_state["home_quick_search_query"] = query_val
+                    at_q.run()
+                    self.assertEqual(len(at_q.exception), 0, f"Exception on quick search={query_val}: {at_q.exception}")
+                    captions = "\n".join(c.value for c in at_q.caption)
+                    self.assertIn(expected_text, captions)
+
+    def test_glassmorphism_tokens_present_in_css(self) -> None:
+        from src.ui.css_base import CSS_BASE
+        from src.ui.css_components import CSS_COMPONENTS
+
+        self.assertIn("--glass-blue: #3B6EF5", CSS_BASE)
+        self.assertIn("backdrop-filter: blur(", CSS_BASE)
+        self.assertIn(".glass-membership-card", CSS_BASE)
+        self.assertIn("var(--glass-surface-reading)", CSS_COMPONENTS)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -187,10 +187,24 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
     ctx.pages = pages_map
 
     with st.sidebar:
+        _brand_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
+            'fill="none" style="flex-shrink:0;">'
+            '<rect width="24" height="24" rx="7" fill="url(#mgBrandGrad)"/>'
+            '<path d="M7 15.5V8.5L12 12.2L17 8.5V15.5" stroke="#FFFFFF" stroke-width="2" '
+            'stroke-linecap="round" stroke-linejoin="round"/>'
+            '<defs><linearGradient id="mgBrandGrad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">'
+            '<stop stop-color="#3B6EF5"/><stop offset="1" stop-color="#141B2D"/>'
+            '</linearGradient></defs></svg>'
+        )
         st.markdown(
-            """
+            f"""
             <div class="sidebar-brand">
-              <span class="sidebar-brand-title">📘 모기모기</span>
+              <div class="sidebar-brand-left">
+                {_brand_svg}
+                <span class="sidebar-brand-title">모기모기</span>
+              </div>
+              <span class="sidebar-brand-pill">2022</span>
             </div>
             """,
             unsafe_allow_html=True,

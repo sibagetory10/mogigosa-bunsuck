@@ -9,7 +9,7 @@ from src.ui.css_components import CSS_COMPONENTS
 
 
 def inject_responsive_css() -> None:
-    """토스·매쓰플랫 클린 블루 디자인 토큰과 전 기기 반응형 스타일을 주입한다."""
+    """아이스 펄 글래스모피즘(Ice Pearl Glassmorphism) 디자인 토큰과 반응형 스타일을 주입한다."""
     st.markdown(
         f"<style>\n{CSS_BASE}\n{CSS_COMPONENTS}\n</style>",
         unsafe_allow_html=True,
@@ -17,7 +17,7 @@ def inject_responsive_css() -> None:
 
 
 def render_page_header(title: str, subtitle: str = "", badge: str = "") -> None:
-    """각 워크스페이스 상단에 토스·매쓰플랫 스타일의 깔끔한 페이지 헤더를 렌더링한다."""
+    """각 워크스페이스 상단에 플로팅 글래스 페이지 헤더를 렌더링한다."""
     badge_html = (
         f"<div class='tds-page-badge'>{_html.escape(badge)}</div>"
         if badge

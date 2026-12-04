@@ -429,10 +429,10 @@ def _render_english_analysis_results_section() -> None:
                             else ""
                         )
                         st.markdown(
-                            "<div style='border:1px solid #E2E8F0;background:#FFFFFF;border-radius:6px;"
+                            "<div style='border:1px solid rgba(20,27,45,0.08);background:rgba(255,255,255,0.92);border-radius:12px;"
                             "padding:10px 12px;margin-bottom:8px;'>"
-                            f"<div style='font-weight:600;color:#0F172A;line-height:1.6;'>"
-                            f"<strong style='color:#1E3A8A;margin-right:6px;'>{n_badge}</strong>"
+                            f"<div style='font-weight:600;color:#141B2D;line-height:1.6;'>"
+                            f"<strong style='color:#2554D9;margin-right:6px;'>{n_badge}</strong>"
                             f"{_html.escape(orig_eng)}</div>"
                             f"{kor_block}"
                             "</div>",

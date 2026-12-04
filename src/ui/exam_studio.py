@@ -165,7 +165,7 @@ def render_exam_studio_page(ctx: AppContext) -> None:
     whitelist: ConceptWhitelist | None = st.session_state.get("concept_whitelist")
 
     if not matched_items:
-        with st.container(border=True):
+        with st.container(border=True, key="glass_card_studio_empty"):
             st.markdown("#### 준비된 시험지가 없습니다")
             st.caption("과목별 출제 화면에서 만들거나 내 시험지에서 불러오세요.")
             e1, e2, e3, e4 = st.columns(4)
@@ -194,7 +194,7 @@ def render_exam_studio_page(ctx: AppContext) -> None:
     default_pdf_title, is_all_eng, is_all_kor, default_include_fig = _compute_pdf_defaults(matched_items)
 
     # 상단 통합 시험지 액션 바
-    with st.container(border=True):
+    with st.container(border=True, key="glass_card_studio_toolbar"):
         st.markdown(
             f"""
             <div class="exam-toolbar-meta">
@@ -203,7 +203,7 @@ def render_exam_studio_page(ctx: AppContext) -> None:
               <span class="chip {'chip-green' if graded_flag else 'chip-amber'}">
                 {'채점 완료' if graded_flag else f'응답 {answered_cnt}/{len(matched_items)}'}
               </span>
-              <span style="font-size:0.84rem; color:#4E5968;">{_html.escape(str(src_label))}</span>
+              <span style="font-size:0.84rem; color:#475569;">{_html.escape(str(src_label))}</span>
             </div>
             """,
             unsafe_allow_html=True,
@@ -328,7 +328,7 @@ def render_exam_studio_page(ctx: AppContext) -> None:
                 _render_upgrade_cta_button("studio_pdf_upg_cta")
             return
 
-        with st.container(border=True):
+        with st.container(border=True, key="glass_card_studio_pdf"):
             with st.form("studio_mode_a_pdf_form", border=False):
                 pdf_title = st.text_input(
                     "시험지 제목",
