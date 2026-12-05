@@ -318,9 +318,17 @@ def audit_exam_with_ai(
                 response_schema=AiBatchAuditOutput,
                 temperature=0.0,
                 max_output_tokens=16384,
+                media_resolution=types.MediaResolution.MEDIA_RESOLUTION_MEDIUM,
+                thinking_config=types.ThinkingConfig(
+                    thinking_level=types.ThinkingLevel.LOW,
+                    include_thoughts=False,
+                ),
             ),
             fast_mode=True,
             max_parse_retries=2,
+            service_tier="flex",
+            allow_custom_thinking=True,
+            allow_custom_media_resolution=True,
         )
 
         by_q = {int(it.q_num): it for it in parsed.items}

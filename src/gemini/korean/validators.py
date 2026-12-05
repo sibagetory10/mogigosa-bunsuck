@@ -278,13 +278,14 @@ def _verify_korean_set_with_blind_solver(
             temperature=0.0,
             max_output_tokens=4096,
             thinking_config=types.ThinkingConfig(
-                thinking_level=types.ThinkingLevel.MEDIUM,
+                thinking_level=types.ThinkingLevel.LOW,
                 include_thoughts=False,
             ),
         ),
         fast_mode=True,
         schema_cls=KoreanBlindSetVerdict,
         max_parse_retries=2,
+        allow_custom_thinking=True,
     )
 
 
@@ -346,6 +347,7 @@ def _repair_defective_korean_questions(
         fast_mode=True,
         schema_cls=KoreanSetRepairOutput,
         max_parse_retries=2,
+        allow_custom_thinking=True,
     )
     return list(repaired_out.questions or [])
 
@@ -392,11 +394,36 @@ def _parse_choice_explanations_from_text(exp_text: str) -> tuple[str, list[str]]
     return raw, []
 
 
+_CHOICE_REF_RE = re.compile(
+    r"([①②③④⑤])|(?<![\d.])([1-5])(?=\s*번(?=\s*(?:선지|보기|은|는|이|가|을|를|의|과|와|에서|으로|로|이다|다|임|입니다|정답|[.,:;)]|$)))"
+)
+
+
+def _remap_choice_refs_in_text(text: str, old_to_new_1based: dict[int, int]) -> str:
+    """해설 텍스트 내 원문자(①~⑤)와 선지 맥락 아라비아 숫자('[1-5]번')를 단일 패스로 동시 치환한다."""
+    if not text or not old_to_new_1based:
+        return text
+    sym_to_num = {sym: idx + 1 for idx, sym in enumerate(_CIRCLED_NUMS)}
+
+    def _repl(m: re.Match[str]) -> str:
+        c_sym = m.group(1)
+        if c_sym is not None:
+            old_n = sym_to_num[c_sym]
+            new_n = old_to_new_1based.get(old_n, old_n)
+            return _CIRCLED_NUMS[new_n - 1]
+        a_dig = m.group(2)
+        old_n = int(a_dig)
+        new_n = old_to_new_1based.get(old_n, old_n)
+        return str(new_n)
+
+    return _CHOICE_REF_RE.sub(_repl, text)
+
+
 def _permute_rewritten_question_choices(
     rw: RewrittenQuestion,
     target_ans: str,
 ) -> RewrittenQuestion:
-    """문항의 정답 번호를 target_ans('1'~'5')로 이동시키고 선지와 선지별 해설을 동일 순열로 재배치한다."""
+    """문항의 정답 번호를 target_ans('1'~'5')로 이동시키고 선지와 선지별 해설·정답 해설 참조를 동일 순열로 재배치한다."""
     cur_ans = _normalize_extracted_answer(rw.preserved_answer)
     if cur_ans not in {"1", "2", "3", "4", "5"} or target_ans not in {"1", "2", "3", "4", "5"}:
         return rw
@@ -407,18 +434,20 @@ def _permute_rewritten_question_choices(
     new_idx = int(target_ans) - 1
     perm = [0, 1, 2, 3, 4]
     perm[old_idx], perm[new_idx] = perm[new_idx], perm[old_idx]
+    old_to_new_1based = {old_i + 1: new_i + 1 for new_i, old_i in enumerate(perm)}
 
     new_choices = [rw.rewritten_choices[p] for p in perm]
     head, per_choice = _parse_choice_explanations_from_text(rw.pdf_grounded_explanation)
     if len(per_choice) == 5:
-        new_per_choice = [per_choice[p] for p in perm]
+        remapped_head = _remap_choice_refs_in_text(head, old_to_new_1based) if head else ""
+        new_per_choice = [_remap_choice_refs_in_text(per_choice[p], old_to_new_1based) for p in perm]
         per_block = "[선지별 분석]\n" + "\n".join(
             f"{_CIRCLED_NUMS[i]} {new_per_choice[i]}" for i in range(5)
         )
-        new_exp = f"{head}\n\n{per_block}".strip() if head else per_block
+        new_exp = f"{remapped_head}\n\n{per_block}".strip() if remapped_head else per_block
         new_exp = format_explanation_text(new_exp, for_markdown=False)
     else:
-        new_exp = rw.pdf_grounded_explanation
+        new_exp = _remap_choice_refs_in_text(rw.pdf_grounded_explanation, old_to_new_1based)
 
     return rw.model_copy(
         update={

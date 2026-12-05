@@ -330,6 +330,35 @@ class ConceptMatchRewriteAndPdfTests(unittest.TestCase):
         # 크롭 이미지가 확인 사항 박스(y=625 ~ 705) 위쪽에서 끝났으므로 높이가 220dpi 기준 1450px 미만이어야 함
         self.assertLess(q20.height, 1450)
 
+    def test_clone_config_for_model_preserves_default_guardrail_and_allows_opt_in(self) -> None:
+        from google.genai import types
+
+        from src.config import FLASH_LITE_MODEL
+        from src.gemini.core import _clone_config_for_model
+
+        base_cfg = types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MEDIUM, include_thoughts=True),
+            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_MEDIUM,
+        )
+        # 기본값: 기존 비용 통제 가드레일(MINIMAL + LOW) 유지
+        default_eff = _clone_config_for_model(base_cfg, FLASH_LITE_MODEL, fast_mode=True)
+        assert default_eff is not None
+        self.assertEqual(default_eff.thinking_config.thinking_level, types.ThinkingLevel.MINIMAL)
+        self.assertEqual(default_eff.media_resolution, types.MediaResolution.MEDIA_RESOLUTION_LOW)
+
+        # 명시적 opt-in 시에만 caller 설정 존중 (include_thoughts는 항상 False 강제)
+        opt_eff = _clone_config_for_model(
+            base_cfg,
+            FLASH_LITE_MODEL,
+            fast_mode=True,
+            allow_custom_thinking=True,
+            allow_custom_media_resolution=True,
+        )
+        assert opt_eff is not None
+        self.assertEqual(opt_eff.thinking_config.thinking_level, types.ThinkingLevel.MEDIUM)
+        self.assertFalse(opt_eff.thinking_config.include_thoughts)
+        self.assertEqual(opt_eff.media_resolution, types.MediaResolution.MEDIA_RESOLUTION_MEDIUM)
+
 
 if __name__ == "__main__":
     unittest.main()

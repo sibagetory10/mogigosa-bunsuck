@@ -405,6 +405,140 @@ class KoreanTransformAndPdfTests(unittest.TestCase):
             self.assertEqual(storage.clear_korean_pool(), 1)
             self.assertEqual(storage.load_korean_pool(), {})
 
+    def test_korean_2gate_abort_and_explanation_arabic_remap(self) -> None:
+        from src.gemini.korean.transform import regenerate_single_korean_question
+        from src.gemini.korean.validators import _permute_rewritten_question_choices
+        from src.gemini.usage import RewriteValidationError
+        from src.models.korean import (
+            KoreanBlindQuestionVerdict,
+            KoreanBlindSetVerdict,
+            KoreanSetQuestionOutput,
+            KoreanSetReconstructionOutput,
+            KoreanSetRepairOutput,
+        )
+
+        # 1) 선지 셔플 시 [정답 해설] 원문자 + 아라비아 숫자('4번 선지') + [선지별 분석] 교차 참조 동시 치환 (단, '1문단', '3차' 보존)
+        rw_orig = RewrittenQuestion(
+            original_question_id="q1",
+            rewritten_stem="윗글의 내용으로 적절한 것은?",
+            rewritten_choices=["오답A", "오답B", "오답C", "정답D", "오답E"],
+            pdf_grounded_explanation=(
+                "[정답 해설]\n1문단의 3차 원리에 따라 4번 선지가 옳다. ④는 지문과 정확히 부합한다.\n\n"
+                "[선지별 분석]\n"
+                "① 오답 A다.\n"
+                "② ①과 달리 오답 B다.\n"
+                "③ 오답 C다.\n"
+                "④ 정답 D다.\n"
+                "⑤ ④와 달리 오답 E다."
+            ),
+            preserved_answer="4",
+            self_verification_note="ok",
+            target_question_type="내용 일치",
+            subject_domain="국어",
+        )
+        swapped = _permute_rewritten_question_choices(rw_orig, "2")
+        self.assertEqual(swapped.preserved_answer, "2")
+        self.assertEqual(swapped.rewritten_choices[1], "정답D")
+        self.assertIn("1문단의 3차 원리에 따라 2번 선지가 옳다.", swapped.pdf_grounded_explanation)
+        self.assertIn("②는 지문과 정확히 부합한다.", swapped.pdf_grounded_explanation)
+        self.assertIn("② 정답 D다.", swapped.pdf_grounded_explanation)
+        self.assertIn("②와 달리 오답 E다.", swapped.pdf_grounded_explanation)
+        # 2회 연속 셔플(2 -> 5)에도 일관성 유지
+        swapped2 = _permute_rewritten_question_choices(swapped, "5")
+        self.assertIn("5번 선지가 옳다.", swapped2.pdf_grounded_explanation)
+        self.assertIn("⑤ 정답 D다.", swapped2.pdf_grounded_explanation)
+
+        # 2) 재출제 후에도 Gate 2 실패 시 풀에 저장하지 않고 RewriteValidationError 발생
+        passage = "이것은 충분히 긴 한국어 비문학 지문 원문입니다. 핵심 원리와 근거가 문단마다 명확하게 제시되어 있습니다. 결론은 타당합니다."
+        rec = _make_korean_record(1, "1~1", "인문", passage)
+        q_out = KoreanSetQuestionOutput(
+            slot_index=1,
+            question_type_label="내용 일치",
+            stem="윗글에 대한 이해로 가장 적절한 것은?",
+            bogi_text="",
+            choices=["선지1이다.", "선지2이다.", "선지3이다.", "선지4이다.", "선지5이다."],
+            answer="1",
+            explanation="1번이 옳다.",
+            choice_explanations=["1번 옳다.", "2번 틀리다.", "3번 틀리다.", "4번 틀리다.", "5번 틀리다."],
+        )
+        bad_verdict = KoreanBlindSetVerdict(
+            verdicts=[
+                KoreanBlindQuestionVerdict(
+                    slot_index=1,
+                    selected_answer="3",
+                    ambiguous_choices=[],
+                    has_flaw=True,
+                    flaw_reason="정답 불일치",
+                )
+            ]
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            storage = StorageManager(local_root=root / "exam_db", concept_root=root / "concept_db")
+
+            with (
+                patch("src.gemini.korean.transform._build_client", return_value=object()),
+                patch(
+                    "src.gemini.korean.transform._generate_structured_with_fallback",
+                    return_value=KoreanSetReconstructionOutput(set_intro="다음 글을 읽고 물음에 답하시오.", questions=[q_out]),
+                ),
+                patch("src.gemini.korean.transform._verify_korean_set_with_blind_solver", return_value=bad_verdict),
+                patch("src.gemini.korean.transform._repair_defective_korean_questions", return_value=[q_out]),
+            ):
+                with self.assertRaises(RewriteValidationError):
+                    generate_korean_set_reconstruction(
+                        api_key="dummy",
+                        model_name="gemini-3.5-flash-lite",
+                        source_records=[rec],
+                        passage_text=passage,
+                        korean_section="독서",
+                        storage=storage,
+                        use_cache=False,
+                    )
+            self.assertEqual(storage.load_korean_pool(), {})
+
+            # 초기 Gate 2 예외도 삼키지 않고 RewriteValidationError 전파
+            with (
+                patch("src.gemini.korean.transform._build_client", return_value=object()),
+                patch(
+                    "src.gemini.korean.transform._generate_structured_with_fallback",
+                    return_value=KoreanSetReconstructionOutput(set_intro="다음 글을 읽고 물음에 답하시오.", questions=[q_out]),
+                ),
+                patch("src.gemini.korean.transform._verify_korean_set_with_blind_solver", side_effect=RuntimeError("solver down")),
+            ):
+                with self.assertRaises(RewriteValidationError):
+                    generate_korean_set_reconstruction(
+                        api_key="dummy",
+                        model_name="gemini-3.5-flash-lite",
+                        source_records=[rec],
+                        passage_text=passage,
+                        korean_section="독서",
+                        storage=storage,
+                        use_cache=False,
+                    )
+            self.assertEqual(storage.load_korean_pool(), {})
+
+            # 3) regenerate_single_korean_question도 Gate 2 실행 및 실패 시 RewriteValidationError
+            with (
+                patch("src.gemini.korean.transform._build_client", return_value=object()),
+                patch(
+                    "src.gemini.korean.transform._generate_structured_with_fallback",
+                    return_value=KoreanSetRepairOutput(questions=[q_out]),
+                ),
+                patch("src.gemini.korean.transform._verify_korean_set_with_blind_solver", return_value=bad_verdict) as mock_blind,
+                patch("src.gemini.korean.transform._repair_defective_korean_questions", return_value=[q_out]),
+            ):
+                with self.assertRaises(RewriteValidationError):
+                    regenerate_single_korean_question(
+                        api_key="dummy",
+                        model_name="gemini-3.5-flash-lite",
+                        question=rec,
+                        passage_text=passage,
+                        korean_section="독서",
+                    )
+                self.assertGreaterEqual(mock_blind.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

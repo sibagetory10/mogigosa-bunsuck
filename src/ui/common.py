@@ -513,6 +513,8 @@ def _record_english_seen_for_user(ctx: AppContext, items: list[dict[str, Any]]) 
     """현재 계정이 PDF 생성 또는 풀이 채점을 완료한 영어 변형 문항을 기록해 중복 출제를 막는다."""
     if ctx.current_user is None or not items:
         return
+    from src.english_v3.preprocessor import build_indexed_passage
+
     pairs: list[tuple[str, str]] = []
     for it in items:
         rw_item: RewrittenQuestion | None = it.get("rewritten")
@@ -523,8 +525,9 @@ def _record_english_seen_for_user(ctx: AppContext, items: list[dict[str, Any]]) 
         t_type = str(eng_meta.get("target_type") or rw_item.target_question_type or "").strip()
         if not passage or not t_type:
             continue
+        canon_passage = build_indexed_passage(passage).clean_text or passage
         c_key = ctx.storage.build_english_pool_key(
-            source_passage=passage,
+            source_passage=canon_passage,
             target_type=t_type,
             difficulty=str(eng_meta.get("difficulty") or ""),
             blank_unit=str(eng_meta.get("blank_unit") or ""),

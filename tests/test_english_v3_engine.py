@@ -825,6 +825,88 @@ class EnglishV3EngineTestCase(unittest.TestCase):
         test_poulet_quote_preservation_and_source_reconciliation()
         test_live_server_regression_schemas_json_fence_blank_root_and_long_markers()
 
+    def test_english_seen_history_matches_canonical_clean_key_even_with_footnotes(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from src.english_v3.preprocessor import build_indexed_passage
+        from src.models.concept import RewrittenQuestion
+        from src.models.question import QuestionRecord
+        from src.models.user import UserRecord
+        from src.storage import StorageManager
+        from src.ui.common import _record_english_seen_for_user
+
+        raw_with_footnote = (
+            "Urban resilience helps cities absorb climate shocks effectively. "
+            "Planners design flood barriers and green roofs to reduce heat stress. "
+            "Communities recover faster when infrastructure adapts to changing weather. "
+            "Long-term investment saves municipal budgets over decades.\n"
+            "* resilience: 회복탄력성  ** municipal: 지방 자치단체의"
+        )
+        indexed = build_indexed_passage(raw_with_footnote)
+        pool_key = StorageManager.build_english_pool_key(
+            source_passage=indexed.clean_text,
+            target_type="주제 파악",
+            difficulty="고3 평가원·수능 수준",
+            blank_unit="구 (3~6단어)",
+            vocab_style="밑줄형 (①~⑤)",
+        )
+        rw = RewrittenQuestion(
+            original_question_id="eng_fn_q",
+            rewritten_stem=f"다음 글의 주제로 가장 적절한 것은?\n\n{indexed.clean_text}",
+            rewritten_choices=[
+                "urban climate resilience through adaptive infrastructure",
+                "industrial zoning laws in coastal cities",
+                "reducing tourism impact on heritage sites",
+                "short-term tax incentives for commuters",
+                "privatization of municipal water systems",
+            ],
+            pdf_grounded_explanation="해설",
+            preserved_answer="1",
+            self_verification_note="ok",
+            target_question_type="주제 파악",
+            subject_domain="영어",
+        )
+        with tempfile.TemporaryDirectory() as td:
+            storage = StorageManager(local_root=Path(td) / "exam_db", concept_root=Path(td) / "concept_db")
+            storage.save_cached_english_question(pool_key, rw, max_per_key=5)
+            self.assertIsNotNone(
+                storage.get_cached_english_question(pool_key, username="free_u")
+            )
+            ctx = SimpleNamespace(
+                storage=storage,
+                current_user=UserRecord(username="free_u", nickname="free", password_hash="x", tier="FREE"),
+            )
+            items = [
+                {
+                    "question": QuestionRecord(
+                        id="eng_fn_q",
+                        exam_name="2025년 9월 고3 영어",
+                        q_num=23,
+                        subject_category="영어",
+                        curriculum_subject="영어",
+                        unit_name="주제 파악",
+                        answer="1",
+                        official_explanation="해설",
+                    ),
+                    "rewritten": rw,
+                    "english_meta": {
+                        "source_passage": raw_with_footnote,
+                        "target_type": "주제 파악",
+                        "difficulty": "고3 평가원·수능 수준",
+                        "blank_unit": "구 (3~6단어)",
+                        "vocab_style": "밑줄형 (①~⑤)",
+                    },
+                }
+            ]
+            _record_english_seen_for_user(ctx, items)  # type: ignore[arg-type]
+            # 유일 변형을 열람했으므로 미열람 캐시 조회는 None이어야 함
+            self.assertIsNone(
+                storage.get_cached_english_question(pool_key, username="free_u")
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

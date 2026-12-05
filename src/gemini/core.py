@@ -248,18 +248,32 @@ def _clone_config_for_model(
     config: types.GenerateContentConfig | None,
     cand_model: str,
     fast_mode: bool = False,
+    *,
+    allow_custom_thinking: bool = False,
+    allow_custom_media_resolution: bool = False,
 ) -> types.GenerateContentConfig | None:
     resolved_model = resolve_api_model_name(cand_model)
     if _is_flash_lite_model(resolved_model):
-        # 3.5 Flash-Lite 호출 시 fast_mode·config 여부와 무관하게 항상 최소 토큰(MINIMAL 사고 + 저해상도 미디어) 강제 적용
+        # 3.5 Flash-Lite 기본값은 최소 토큰(MINIMAL 사고 + 저해상도 미디어)이며, 명시적 opt-in 시에만 호출부 설정을 허용한다.
         base_cfg = config if config is not None else types.GenerateContentConfig()
+        caller_thinking = getattr(base_cfg, "thinking_config", None)
+        if allow_custom_thinking and caller_thinking is not None:
+            eff_thinking = caller_thinking.model_copy(update={"include_thoughts": False})
+        else:
+            eff_thinking = types.ThinkingConfig(
+                thinking_level=types.ThinkingLevel.MINIMAL,
+                include_thoughts=False,
+            )
+        caller_media = getattr(base_cfg, "media_resolution", None)
+        eff_media = (
+            caller_media
+            if (allow_custom_media_resolution and caller_media is not None)
+            else types.MediaResolution.MEDIA_RESOLUTION_LOW
+        )
         return base_cfg.model_copy(
             update={
-                "thinking_config": types.ThinkingConfig(
-                    thinking_level=types.ThinkingLevel.MINIMAL,
-                    include_thoughts=False,
-                ),
-                "media_resolution": types.MediaResolution.MEDIA_RESOLUTION_LOW,
+                "thinking_config": eff_thinking,
+                "media_resolution": eff_media,
             }
         )
 
@@ -315,6 +329,9 @@ def _generate_content_with_fallback(
     fast_mode: bool = False,
     status_callback: Callable[[str], None] | None = None,
     service_tier: str = "standard",
+    *,
+    allow_custom_thinking: bool = False,
+    allow_custom_media_resolution: bool = False,
 ) -> Any:
     """
     - service_tier='flex': 50% 할인 Flex 티어로 우선 호출 후 지연/오류 시 Standard로 즉시 폴백
@@ -339,7 +356,13 @@ def _generate_content_with_fallback(
                     f"Gemini API 호출 중 (모델: {cand_model}, 티어: {req_tier}, 체인 {idx + 1}/{len(attempt_models)}, "
                     f"시도 {overload_attempt + 1}/{max_overload_retries + 1}, 타임아웃 30초)..."
                 )
-            eff_cfg = _clone_config_for_model(config, cand_model, fast_mode=fast_mode)
+            eff_cfg = _clone_config_for_model(
+                config,
+                cand_model,
+                fast_mode=fast_mode,
+                allow_custom_thinking=allow_custom_thinking,
+                allow_custom_media_resolution=allow_custom_media_resolution,
+            )
             used_tier = req_tier
             call_cfg = eff_cfg
             if req_tier == "flex":
@@ -506,6 +529,9 @@ def _generate_structured_with_fallback(
     status_callback: Callable[[str], None] | None = None,
     max_parse_retries: int = 2,
     service_tier: str = "standard",
+    *,
+    allow_custom_thinking: bool = False,
+    allow_custom_media_resolution: bool = False,
 ) -> T:
     """
     구조화 JSON 생성 + 파싱 전용 래퍼.
@@ -543,6 +569,8 @@ def _generate_structured_with_fallback(
             fast_mode=fast_mode,
             status_callback=status_callback,
             service_tier=service_tier,
+            allow_custom_thinking=allow_custom_thinking,
+            allow_custom_media_resolution=allow_custom_media_resolution,
         )
         try:
             return _parse_structured(resp, schema_cls)

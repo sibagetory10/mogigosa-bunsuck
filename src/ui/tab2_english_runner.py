@@ -156,11 +156,15 @@ def _execute_english_transform_jobs(
                 progress_callback=_on_v3_progress,
             )
 
+        from src.english_v3.preprocessor import build_indexed_passage
+
         for idx, job in enumerate(jobs):
             rw_item = results_by_idx.get(idx)
             if rw_item is None:
                 continue
             base_q: QuestionRecord = job["base_question"]
+            prep_passage = str((prepared_jobs[idx].get("passage_text") if idx < len(prepared_jobs) else "") or job["passage_text"])
+            canon_passage = build_indexed_passage(prep_passage).clean_text or prep_passage
             unique_q = base_q.model_copy(
                 update={
                     "id": f"{base_q.id}__eng_{idx + 1:02d}",
@@ -177,7 +181,7 @@ def _execute_english_transform_jobs(
                     "rewritten": rw_item,
                     "concept_reference": f"📚 {job['source_label']}",
                     "english_meta": {
-                        "source_passage": job["passage_text"],
+                        "source_passage": canon_passage,
                         "target_type": job["target_type"],
                         "difficulty": job["difficulty"],
                         "blank_unit": job["blank_unit"],
@@ -220,12 +224,13 @@ def _execute_english_transform_jobs(
     st.session_state["ai_explanations"] = {}
     st.session_state["ai_chats"] = {}
 
+    default_title = "수능·모의고사 영어 지문 맞춤형 변형 모의고사"
+    pre_pdf_bytes: bytes | None = None
     if can_use_premium_features(ctx.current_user):
         try:
             import json
             from src.pdf.exam_pdf import generate_custom_exam_pdf
 
-            default_title = "수능·모의고사 영어 지문 맞춤형 변형 모의고사"
             default_layout = "2단 모의고사 스타일"
             items_sig = hashlib.sha256(
                 json.dumps(
@@ -253,16 +258,17 @@ def _execute_english_transform_jobs(
             )
             st.session_state["generated_exam_pdf"] = pre_pdf_bytes
             st.session_state["generated_exam_pdf_sig"] = items_sig
-            _record_english_seen_for_user(ctx, assembled)
-            _auto_save_current_exam(
-                ctx,
-                assembled,
-                title=default_title,
-                pdf_bytes=pre_pdf_bytes,
-                sig=_build_exam_sig(assembled),
-            )
         except Exception:
-            pass
+            pre_pdf_bytes = None
+
+    _record_english_seen_for_user(ctx, assembled)
+    _auto_save_current_exam(
+        ctx,
+        assembled,
+        title=default_title,
+        pdf_bytes=pre_pdf_bytes,
+        sig=_build_exam_sig(assembled),
+    )
 
     rem_msg = format_credit_balance_inline(
         ctx.storage,

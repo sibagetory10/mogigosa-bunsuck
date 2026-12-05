@@ -354,10 +354,17 @@ def _verify_study_material_variant_blind(
             response_mime_type="application/json",
             response_schema=StudyMaterialBlindVerdict,
             temperature=0.0,
+            max_output_tokens=2048,
+            thinking_config=types.ThinkingConfig(
+                thinking_level=types.ThinkingLevel.LOW,
+                include_thoughts=False,
+            ),
         ),
         fast_mode=True,
         schema_cls=StudyMaterialBlindVerdict,
         max_parse_retries=2,
+        service_tier="standard",
+        allow_custom_thinking=True,
     )
 
 

@@ -90,11 +90,13 @@ def detect_scanned_question_boxes(
             response_mime_type="application/json",
             response_schema=ScannedPageBoxes,
             temperature=0.0,
+            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_MEDIUM,
         ),
         fast_mode=True,
         schema_cls=ScannedPageBoxes,
         max_parse_retries=2,
         service_tier=service_tier,
+        allow_custom_media_resolution=True,
     )
     return [b for b in result.boxes if 1 <= int(b.q_num) <= eff_max]
 

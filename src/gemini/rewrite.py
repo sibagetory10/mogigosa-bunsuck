@@ -35,6 +35,7 @@ def _verify_rewritten_question_blind(
     crop_png_bytes: bytes | None = None,
     *,
     attach_visual: bool = False,
+    thinking_level: types.ThinkingLevel = types.ThinkingLevel.LOW,
 ) -> RewrittenQuestionBlindVerdict:
     """원본 정답·해설을 숨긴 채 개조 문항만 독립 풀이해 논리 완결성·근거 보존·단일 정답 여부를 검증한다."""
     choices_str = "\n".join(
@@ -78,10 +79,17 @@ def _verify_rewritten_question_blind(
             response_mime_type="application/json",
             response_schema=RewrittenQuestionBlindVerdict,
             temperature=0.0,
+            max_output_tokens=2048,
+            thinking_config=types.ThinkingConfig(
+                thinking_level=thinking_level,
+                include_thoughts=False,
+            ),
         ),
         fast_mode=True,
         schema_cls=RewrittenQuestionBlindVerdict,
         max_parse_retries=2,
+        service_tier="standard",
+        allow_custom_thinking=True,
     )
 
 
@@ -101,7 +109,7 @@ def rewrite_question_for_pdf(
     업로드된 PDF 허용 용어만 사용해 개조하고, 금지 용어 잔존 여부를 후처리 정규식으로 검증한다.
     잔존 시 누락 용어를 명시해 1회 자동 재개조하며, 재개조 후에도 잔존 시 ForbiddenTermRemainingError를 발생시킨다.
     """
-    client = _build_client(api_key)
+    client = _build_client(api_key, timeout_seconds=60)
 
     system_inst = (
         "당신은 고난도 교육과정 기반 문항 리라이터(PDF-Grounded Rewriter)입니다.\n"
@@ -276,6 +284,7 @@ def rewrite_question_for_pdf(
             rewritten=rewritten,
             crop_png_bytes=crop_png_bytes,
             attach_visual=_has_rw_visual(rewritten),
+            thinking_level=types.ThinkingLevel.MEDIUM,
         )
         solved_retry = _normalize_extracted_answer(verdict_retry.solved_answer)
         if (
@@ -309,7 +318,7 @@ def generate_pdf_grounded_explanation(
     concept_reference: str = "",
 ) -> str:
     """모드 B: 문항 이미지 + PDF 범위 + 사용자 오답을 바탕으로 PDF 용어만 사용한 AI 자동 해설을 생성한다."""
-    client = _build_client(api_key)
+    client = _build_client(api_key, timeout_seconds=60)
 
     system_inst = (
         "당신은 학생 맞춤형 1:1 AI 튜터입니다.\n"
@@ -380,7 +389,7 @@ def chat_followup_with_pdf(
     sliced_text: str = "",
 ) -> str:
     """모드 B: 문항별 추가 질문 채팅에 대해 PDF 개념/용어 범위 내에서만 답변한다."""
-    client = _build_client(api_key)
+    client = _build_client(api_key, timeout_seconds=60)
 
     system_inst = (
         "당신은 업로드된 개념서 PDF 범위 안에서만 답변하는 친절한 학습 튜터입니다. "

@@ -10,8 +10,10 @@ from google.genai import types
 from src.gemini.core import (
     _generate_content_with_fallback,
     _generate_structured_with_fallback,
+    _is_fatal_config_or_auth_error,
     _normalize_extracted_answer,
 )
+from src.gemini.usage import RewriteValidationError
 from src.gemini.korean.tagging import _is_korean_dialogue_or_poetry
 from src.gemini.korean.validators import (
     _CIRCLED_NUMS,
@@ -32,6 +34,34 @@ from src.models import (
     normalize_korean_group_id,
 )
 from src.text_formatter import clean_korean_exam_passage
+
+
+def _collect_korean_blind_defects(
+    questions: list[Any],
+    blind_res: Any,
+) -> dict[int, list[str]]:
+    defects: dict[int, list[str]] = {}
+    verdict_map = {v.slot_index: v for v in (getattr(blind_res, "verdicts", None) or [])}
+    for q_obj in questions:
+        v = verdict_map.get(q_obj.slot_index)
+        if v is None:
+            defects.setdefault(q_obj.slot_index, []).append("Blind Solver 검수 결과 누락")
+            continue
+        intended = _normalize_extracted_answer(q_obj.answer)
+        if v.selected_answer != intended:
+            defects.setdefault(q_obj.slot_index, []).append(
+                f"Blind Solver 정답 불일치(출제={intended}번 vs 검수={v.selected_answer}번: {v.flaw_reason})"
+            )
+        other_amb = [a for a in (v.ambiguous_choices or []) if a != intended]
+        if other_amb:
+            defects.setdefault(q_obj.slot_index, []).append(
+                f"복수 정답 경합({','.join(other_amb)}번: {v.flaw_reason})"
+            )
+        if v.has_flaw:
+            defects.setdefault(q_obj.slot_index, []).append(
+                f"논리/표현 결함({v.flaw_reason})"
+            )
+    return defects
 
 
 def _build_client(api_key: str, timeout_seconds: int = 90):
@@ -181,13 +211,14 @@ def generate_korean_set_reconstruction(
             temperature=0.3,
             max_output_tokens=16384,
             thinking_config=types.ThinkingConfig(
-                thinking_level=types.ThinkingLevel.MEDIUM,
+                thinking_level=types.ThinkingLevel.LOW,
                 include_thoughts=False,
             ),
         ),
         fast_mode=True,
         schema_cls=KoreanSetReconstructionOutput,
         max_parse_retries=2,
+        allow_custom_thinking=True,
     )
     raw_qs = sorted(parsed.questions or [], key=lambda x: x.slot_index)[:n_questions]
     if not raw_qs:
@@ -211,30 +242,16 @@ def generate_korean_set_reconstruction(
             clean_passage=clean_passage,
             questions=sanitized_qs,
         )
-        verdict_map = {v.slot_index: v for v in (blind_res.verdicts or [])}
-        for q_obj in sanitized_qs:
-            v = verdict_map.get(q_obj.slot_index)
-            if v is None:
-                continue
-            intended = _normalize_extracted_answer(q_obj.answer)
-            if v.selected_answer != intended:
-                defect_reasons.setdefault(q_obj.slot_index, []).append(
-                    f"Blind Solver 정답 불일치(출제={intended}번 vs 검수={v.selected_answer}번: {v.flaw_reason})"
-                )
-            other_amb = [a for a in (v.ambiguous_choices or []) if a != intended]
-            if other_amb:
-                defect_reasons.setdefault(q_obj.slot_index, []).append(
-                    f"복수 정답 경합({','.join(other_amb)}번: {v.flaw_reason})"
-                )
-            if v.has_flaw:
-                defect_reasons.setdefault(q_obj.slot_index, []).append(
-                    f"논리/표현 결함({v.flaw_reason})"
-                )
-    except Exception:
-        pass
+        for slot_k, msgs in _collect_korean_blind_defects(sanitized_qs, blind_res).items():
+            defect_reasons.setdefault(slot_k, []).extend(msgs)
+    except Exception as exc:
+        if _is_fatal_config_or_auth_error(str(exc).lower()):
+            raise
+        raise RewriteValidationError(f"국어 세트 2-Gate 검증(Blind Solver) 오류: {exc}") from exc
 
-    # 결함 슬롯 1회 타겟 재출제 + Gate 1 & Gate 2 재확인
+    # 결함 슬롯 1회 타겟 재출제 + Gate 1 & Gate 2 재확인 (실패 시 중단·환불, 캐시 저장 금지)
     if defect_reasons:
+        remaining_defects: dict[int, list[str]] = {}
         try:
             repaired_list = _repair_defective_korean_questions(
                 client=client,
@@ -248,21 +265,42 @@ def generate_korean_set_reconstruction(
             )
             rep_map = {r.slot_index: r for r in repaired_list}
             for i_s, cur_q in enumerate(sanitized_qs):
-                if cur_q.slot_index in rep_map:
-                    cand_rep, _ = _validate_and_sanitize_korean_question(
-                        rep_map[cur_q.slot_index], clean_passage, allowed_markers
-                    )
-                    if len(cand_rep.choices) == 5 and cand_rep.stem:
-                        sanitized_qs[i_s] = cand_rep
-            # Gate 2 재확인
-            _verify_korean_set_with_blind_solver(
+                slot_i = cur_q.slot_index
+                if slot_i not in defect_reasons:
+                    continue
+                if slot_i not in rep_map:
+                    remaining_defects.setdefault(slot_i, []).append("재출제 결과에서 슬롯 누락")
+                    continue
+                cand_rep, rep_g1_errs = _validate_and_sanitize_korean_question(
+                    rep_map[slot_i], clean_passage, allowed_markers
+                )
+                if len(cand_rep.choices) != 5 or not cand_rep.stem:
+                    remaining_defects.setdefault(slot_i, []).append("재출제 문항 선지 5개 또는 발문 누락")
+                else:
+                    sanitized_qs[i_s] = cand_rep
+                if rep_g1_errs:
+                    remaining_defects.setdefault(slot_i, []).extend(rep_g1_errs)
+
+            post_blind_res = _verify_korean_set_with_blind_solver(
                 client=client,
                 model_name=model_name,
                 clean_passage=clean_passage,
                 questions=sanitized_qs,
             )
-        except Exception:
-            pass
+            for slot_k, msgs in _collect_korean_blind_defects(sanitized_qs, post_blind_res).items():
+                remaining_defects.setdefault(slot_k, []).extend(msgs)
+        except RewriteValidationError:
+            raise
+        except Exception as exc:
+            if _is_fatal_config_or_auth_error(str(exc).lower()):
+                raise
+            raise RewriteValidationError(f"국어 세트 재출제/재검증 오류: {exc}") from exc
+
+        if remaining_defects:
+            summary_errs = "; ".join(
+                f"{s}번({', '.join(msgs[:2])})" for s, msgs in sorted(remaining_defects.items())
+            )
+            raise RewriteValidationError(f"국어 세트 2-Gate 검증 미통과: {summary_errs}")
 
     raw_intro = re.sub(r"^\s*\[?\s*\d{1,2}\s*[~\-～]\s*\d{1,2}\s*\]?\s*", "", (parsed.set_intro or "").strip()).strip()
     set_instruction = raw_intro or "다음 글을 읽고 물음에 답하시오."
@@ -270,9 +308,9 @@ def generate_korean_set_reconstruction(
     results: list[tuple[QuestionRecord, RewrittenQuestion]] = []
     for idx, gq in enumerate(sanitized_qs):
         base_rec = ordered_recs[idx] if idx < len(ordered_recs) else ordered_recs[-1]
-        clean_choices = list(gq.choices[:5])
-        while len(clean_choices) < 5:
-            clean_choices.append("(선지 보완 필요)")
+        clean_choices = [c.strip() for c in (gq.choices or [])[:5] if str(c or "").strip()]
+        if len(clean_choices) != 5:
+            raise RewriteValidationError(f"국어 {idx + 1}번 문항 선지가 5개 미만입니다.")
 
         rw = RewrittenQuestion(
             original_question_id=base_rec.id,
@@ -471,6 +509,7 @@ def regenerate_single_korean_question(
         fast_mode=True,
         schema_cls=KoreanSetRepairOutput,
         max_parse_retries=2,
+        allow_custom_thinking=True,
     )
     if not rep_out.questions:
         raise ValueError("국어 문항 재출제에 실패했습니다.")
@@ -479,6 +518,19 @@ def regenerate_single_korean_question(
         clean_p,
         allowed_markers,
     )
+    try:
+        blind1 = _verify_korean_set_with_blind_solver(
+            client=client,
+            model_name=model_name,
+            clean_passage=clean_p,
+            questions=[cand_q],
+        )
+        errs.extend(_collect_korean_blind_defects([cand_q], blind1).get(1, []))
+    except Exception as exc:
+        if _is_fatal_config_or_auth_error(str(exc).lower()):
+            raise
+        raise RewriteValidationError(f"국어 단일 문항 2-Gate 검증 오류: {exc}") from exc
+
     if errs:
         repaired = _repair_defective_korean_questions(
             client=client,
@@ -490,12 +542,27 @@ def regenerate_single_korean_question(
             all_questions=[cand_q],
             defect_reasons={1: errs},
         )
-        if repaired:
-            cand_q, _ = _validate_and_sanitize_korean_question(
-                repaired[0].model_copy(update={"slot_index": 1}),
-                clean_p,
-                allowed_markers,
+        if not repaired:
+            raise RewriteValidationError(f"국어 문항 재출제 보완 실패: {'; '.join(errs[:2])}")
+        cand_q, rep_errs = _validate_and_sanitize_korean_question(
+            repaired[0].model_copy(update={"slot_index": 1}),
+            clean_p,
+            allowed_markers,
+        )
+        try:
+            blind2 = _verify_korean_set_with_blind_solver(
+                client=client,
+                model_name=model_name,
+                clean_passage=clean_p,
+                questions=[cand_q],
             )
+            rep_errs.extend(_collect_korean_blind_defects([cand_q], blind2).get(1, []))
+        except Exception as exc:
+            if _is_fatal_config_or_auth_error(str(exc).lower()):
+                raise
+            raise RewriteValidationError(f"국어 단일 문항 재검증 오류: {exc}") from exc
+        if rep_errs:
+            raise RewriteValidationError(f"국어 문항 2-Gate 검증 미통과: {'; '.join(rep_errs[:2])}")
 
     gid = normalize_korean_group_id(getattr(question, "passage_group_id", ""), question.q_num)
     group_key = (
@@ -504,9 +571,9 @@ def regenerate_single_korean_question(
     )
     set_inst = getattr(previous_attempt, "set_instruction", "") or "다음 글을 읽고 물음에 답하시오."
 
-    clean_choices = list(cand_q.choices[:5])
-    while len(clean_choices) < 5:
-        clean_choices.append("(선지 보완 필요)")
+    clean_choices = [c.strip() for c in (cand_q.choices or [])[:5] if str(c or "").strip()]
+    if len(clean_choices) != 5:
+        raise RewriteValidationError("재출제된 국어 문항의 선지가 5개 미만입니다.")
 
     return RewrittenQuestion(
         original_question_id=question.id,
