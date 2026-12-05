@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import io
+import re
 from typing import Any
 
 import pymupdf
@@ -38,6 +39,33 @@ from src.text_formatter import (
     split_korean_passage_units,
     split_stem_blocks,
 )
+
+
+def _insert_htmlbox_safe(
+    page: pymupdf.Page,
+    rect: pymupdf.Rect,
+    html_str: str,
+    *,
+    css: str,
+    archive: Any,
+    fallback_scale_low: float = 0.82,
+) -> None:
+    """scale_low=1 배치 실패(scale<0) 시 fallback_scale_low로 자동 축소해 텍스트 누락을 방지한다."""
+    _spare, scale = page.insert_htmlbox(
+        rect,
+        html_str,
+        css=css,
+        archive=archive,
+        scale_low=1,
+    )
+    if scale < 0:
+        page.insert_htmlbox(
+            rect,
+            html_str,
+            css=css,
+            archive=archive,
+            scale_low=fallback_scale_low,
+        )
 
 
 def _should_embed_original_image_for_rewritten(
@@ -160,12 +188,9 @@ def _render_answer_and_explanation_pages(
             summary_rows.append(
                 f"<tr><td><b>{r_i + 1}번</b></td><td style='color:#DC2626; font-weight:bold;'>{html.escape(l_ans)}</td><td>{html.escape(l_pg)}</td>{right_cells}</tr>"
             )
-        ans_table_html = (
-            "<table class='ans-table'>"
+        header_row_html = (
             f"<tr><th>문항 번호</th><th>정답</th><th>{ref_col_header}</th>"
             f"<th>문항 번호</th><th>정답</th><th>{ref_col_header}</th></tr>"
-            + "".join(summary_rows)
-            + "</table>"
         )
     else:
         for r_i, it in enumerate(items, start=1):
@@ -174,21 +199,53 @@ def _render_answer_and_explanation_pages(
             summary_rows.append(
                 f"<tr><td><b>{r_i}번</b></td><td style='color:#DC2626; font-weight:bold;'>{html.escape(a_disp)}</td><td>{html.escape(pg_disp)}</td></tr>"
             )
-        ans_table_html = (
-            "<table class='ans-table'>"
-            f"<tr><th>문항 번호</th><th>정답</th><th>{ref_col_header}</th></tr>"
-            + "".join(summary_rows)
-            + "</table>"
-        )
+        header_row_html = f"<tr><th>문항 번호</th><th>정답</th><th>{ref_col_header}</th></tr>"
 
-    th = _measure_html_height(ans_table_html, page_w - 2 * margin_x, max_h=480.0, css=eff_css, archive=arch)
-    ans_page.insert_htmlbox(
-        pymupdf.Rect(margin_x, ay, page_w - margin_x, ay + th + 4.0),
-        ans_table_html,
-        css=eff_css,
-        archive=arch,
-    )
-    ay += th + 8.0
+    table_w = page_w - 2 * margin_x
+    row_idx = 0
+    while row_idx < len(summary_rows):
+        avail_tbl_h = (page_h - margin_bottom) - ay
+        if avail_tbl_h < 64.0:
+            _draw_page_footer(ans_page, doc.page_count, False)
+            ans_page = doc.new_page(width=page_w, height=page_h)
+            ay = 34.0
+            avail_tbl_h = (page_h - margin_bottom) - ay
+
+        chunk_end = row_idx
+        last_fit_h = 0.0
+        while chunk_end < len(summary_rows):
+            cand_html = f"<table class='ans-table'>{header_row_html}{''.join(summary_rows[row_idx : chunk_end + 1])}</table>"
+            cand_h = _measure_html_height(
+                cand_html, table_w, max_h=max(120.0, avail_tbl_h + 60.0), css=eff_css, archive=arch
+            )
+            if cand_h <= avail_tbl_h or chunk_end == row_idx:
+                last_fit_h = cand_h
+                chunk_end += 1
+                if cand_h > avail_tbl_h:
+                    break
+            else:
+                break
+
+        chunk_html = f"<table class='ans-table'>{header_row_html}{''.join(summary_rows[row_idx:chunk_end])}</table>"
+        _insert_htmlbox_safe(
+            ans_page,
+            pymupdf.Rect(margin_x, ay, page_w - margin_x, min(page_h - margin_bottom, ay + last_fit_h + 4.0)),
+            chunk_html,
+            css=eff_css,
+            archive=arch,
+        )
+        ay += last_fit_h + 8.0
+        row_idx = chunk_end
+        if row_idx < len(summary_rows):
+            _draw_page_footer(ans_page, doc.page_count, False)
+            ans_page = doc.new_page(width=page_w, height=page_h)
+            ay = 34.0
+
+    # 빠른 정답표 아래 남은 공간이 좁으면 새 페이지에서 2단 해설 시작 (Q1 압착 방지)
+    if (page_h - margin_bottom) - (ay + 4.0) < 120.0:
+        _draw_page_footer(ans_page, doc.page_count, False)
+        ans_page = doc.new_page(width=page_w, height=page_h)
+        ay = 34.0
 
     # 아래부터 2단 구성으로 맞춤 해설 배치
     ans_div_top = ay
@@ -515,8 +572,13 @@ def generate_custom_exam_pdf(
         *,
         is_eng_item: bool,
         is_kor_item: bool,
+        crop_bytes: bytes | None = None,
+        img_draw_w: float = 0.0,
+        img_draw_h: float = 0.0,
+        vis_note_html: str = "",
+        vis_note_h: float = 0.0,
     ) -> None:
-        """한 칼럼 높이를 초과하는 초대형 문항도 블록 단위로 칼럼을 넘기며 무손실 조판한다."""
+        """한 칼럼 높이를 초과하는 초대형 문항도 블록 단위로 칼럼을 넘기며 그림·주석까지 무손실 조판한다."""
         nonlocal cur_y
         chunks: list[str] = []
         hdr_html = (
@@ -525,7 +587,17 @@ def generate_custom_exam_pdf(
             f"<span class='meta'>{meta_lbl}</span>{ref_html}</div>"
         )
         if is_eng_item:
-            chunks.append(hdr_html + _build_stem_blocks_html(stem_txt, is_english=True))
+            eng_paras = [p.strip() for p in re.split(r"\n{2,}", stem_txt or "") if p.strip()] or [stem_txt or ""]
+            first_eng_done = False
+            for ep in eng_paras:
+                ep_html = _build_stem_blocks_html(ep, is_english=True)
+                if not first_eng_done:
+                    chunks.append(hdr_html + ep_html)
+                    first_eng_done = True
+                else:
+                    chunks.append(ep_html)
+            if not first_eng_done:
+                chunks.append(hdr_html)
         else:
             blocks = split_stem_blocks(stem_txt)
             first_chunk_done = False
@@ -582,14 +654,44 @@ def generate_custom_exam_pdf(
             if cur_y + ch_h > page_h - margin_bottom and cur_y > col_rects[col_idx][2] + 5.0:
                 advance_column()
                 cx0, cx1, _ = col_rects[col_idx]
-            page.insert_htmlbox(
+            _insert_htmlbox_safe(
+                page,
                 pymupdf.Rect(cx0, cur_y, cx1, min(page_h - margin_bottom, cur_y + ch_h + 3.0)),
                 ch_html,
                 css=eff_css,
                 archive=arch,
-                scale_low=1,
             )
             cur_y += ch_h + 1.5
+
+        if img_draw_h > 0 and crop_bytes:
+            note_h = 15.0
+            if cur_y + note_h + img_draw_h + vis_note_h > page_h - margin_bottom and cur_y > col_rects[col_idx][2] + 5.0:
+                advance_column()
+            cx0, cx1, _ = col_rects[col_idx]
+            _insert_htmlbox_safe(
+                page,
+                pymupdf.Rect(cx0, cur_y, cx1, min(page_h - margin_bottom, cur_y + 15.0)),
+                "<div class='meta'>[참고용 원본 문항 도표/이미지]</div>",
+                css=eff_css,
+                archive=arch,
+            )
+            cur_y += 13.0
+            page.insert_image(
+                pymupdf.Rect(cx0, cur_y, cx0 + img_draw_w, min(page_h - margin_bottom, cur_y + img_draw_h)),
+                stream=crop_bytes,
+                keep_proportion=True,
+            )
+            cur_y += img_draw_h + 3.0
+            if vis_note_html:
+                _insert_htmlbox_safe(
+                    page,
+                    pymupdf.Rect(cx0, cur_y, cx1, min(page_h - margin_bottom, cur_y + vis_note_h + 3.0)),
+                    vis_note_html,
+                    css=eff_css,
+                    archive=arch,
+                )
+                cur_y += vis_note_h + 4.0
+
         cur_y += 10.0
 
     korean_set_starts = _compute_korean_set_ranges(items)
@@ -684,8 +786,11 @@ def generate_custom_exam_pdf(
             note_h = 15.0 if img_draw_h > 0 else 0.0
 
             total_needed = text_h + note_h + img_draw_h + vis_note_h + 12.0
-            # 한 칼럼 전체보다도 큰 초대형 문항은 블록 단위 분할 조판으로 무손실 출력
-            if text_h > (page_h - margin_bottom - 36.0):
+            full_col_h = page_h - margin_bottom - 36.0
+            cur_col_avail_h = (page_h - margin_bottom) - col_rects[col_idx][2]
+            # 1) 2페이지 이상 칼럼 높이 초과 또는 현재 페이지(1페이지 배너 아래 등) 칼럼 높이보다 큰 문항은
+            #    다음 칼럼으로 넘기거나 블록 단위 분할 조판으로 선지·그림 잘림을 방지한다.
+            if text_h > full_col_h or text_h > cur_col_avail_h:
                 if cur_y > col_rects[col_idx][2] + 5.0:
                     advance_column()
                 _render_oversized_question_modular(
@@ -697,6 +802,11 @@ def generate_custom_exam_pdf(
                     ref_html,
                     is_eng_item=is_eng_item,
                     is_kor_item=is_kor_item,
+                    crop_bytes=crop_bytes if img_draw_h > 0 else None,
+                    img_draw_w=img_draw_w,
+                    img_draw_h=img_draw_h,
+                    vis_note_html=vis_note_html,
+                    vis_note_h=vis_note_h,
                 )
                 continue
 
@@ -705,12 +815,12 @@ def generate_custom_exam_pdf(
                 col_x0, col_x1, _ = col_rects[col_idx]
                 col_w = col_x1 - col_x0
 
-            page.insert_htmlbox(
+            _insert_htmlbox_safe(
+                page,
                 pymupdf.Rect(col_x0, cur_y, col_x1, min(page_h - margin_bottom, cur_y + text_h + 4.0)),
                 card_html,
                 css=eff_css,
                 archive=arch,
-                scale_low=1,
             )
             cur_y += text_h + 2.0
 

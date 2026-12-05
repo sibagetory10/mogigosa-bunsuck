@@ -237,6 +237,104 @@ class UINavigationTests(unittest.TestCase):
         self.assertIn(".glass-membership-card", CSS_BASE)
         self.assertIn("var(--glass-surface-reading)", CSS_COMPONENTS)
 
+    def test_saved_exam_restores_image_whitelist_and_unified_pdf_sig(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import streamlit as st
+
+        from src.models import ConceptWhitelist, QuestionRecord, RewrittenQuestion, UserRecord
+        from src.storage import StorageManager
+        from src.ui.common import (
+            _auto_save_current_exam,
+            _deserialize_matched_items,
+            compute_exam_pdf_sig,
+            load_saved_exam_into_session,
+        )
+
+        # 1) PDF 레이아웃 시그니처 통일 ('2단 모의고사 스타일' == '2단')
+        q = QuestionRecord(
+            id="2025년_6월_고1_통합과학__Q01",
+            exam_name="2025년 6월 고1 통합과학",
+            q_num=1,
+            subject_category="과학",
+            curriculum_subject="통합과학1",
+            unit_name="산과 염기",
+            min_grade=1,
+            core_principles=["중화 반응"],
+            answer="3",
+            official_explanation="해설",
+            image_filename="2025년_6월_고1_통합과학__Q01.png",
+        )
+        rw = RewrittenQuestion(
+            original_question_id=q.id,
+            rewritten_stem="그림과 같은 실험 결과로 옳은 것은?",
+            rewritten_choices=["1", "2", "3", "4", "5"],
+            pdf_grounded_explanation="해설",
+            preserved_answer="3",
+            self_verification_note="ok",
+        )
+        items = [{"question": q, "judgment": None, "crop_png_bytes": None, "rewritten": rw}]
+        self.assertEqual(
+            compute_exam_pdf_sig(items, "제목", "2단 모의고사 스타일", False),
+            compute_exam_pdf_sig(items, "제목", "2단", False),
+        )
+
+        # 2) image_filename 복원 + concept_whitelist/sliced_text 저장·복원 + stale widget key 초기화
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            storage = StorageManager(local_root=root / "exam_db", concept_root=root / "concept_db")
+            png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+            storage.save_crop_png(
+                q.image_filename,
+                png_bytes,
+                subject_category=q.subject_category,
+                exam_name=q.exam_name,
+            )
+
+            restored = _deserialize_matched_items(
+                [{"question": q.model_dump(), "rewritten": rw.model_dump()}],
+                storage=storage,
+            )
+            self.assertIsNotNone(restored[0]["crop_png_bytes"])
+
+            wl = ConceptWhitelist(
+                subject_guess="통합과학",
+                pdf_summary="산과 염기 중화 반응 요약",
+                pdf_concepts=["중화 반응"],
+                pdf_vocabulary=["수소 이온"],
+                book_title="완자 통합과학",
+                grade="고1",
+            )
+            fake_state: dict[str, object] = {
+                "concept_whitelist": wl,
+                "concept_source_label": "완자 통합과학 3단원",
+                "concept_sliced_text": "개념 본문 " * 50,
+                "studio_pdf_title_in": "이전 과목 제목",
+                "studio_pdf_layout_in": "1단",
+                "studio_pdf_fig_in": False,
+            }
+            ctx = SimpleNamespace(
+                storage=storage,
+                current_user=UserRecord(username="u1", nickname="u1", password_hash="x", tier="PRO"),
+                pages={"solve": object()},
+            )
+            with patch.object(st, "session_state", fake_state):
+                _auto_save_current_exam(ctx, restored, title="과학 시험지", sig="sig1234567890abcd")  # type: ignore[arg-type]
+                saved_list = storage.list_user_exams("u1")
+                self.assertEqual(len(saved_list), 1)
+                fake_state["concept_whitelist"] = None
+                fake_state["concept_source_label"] = ""
+                fake_state["concept_sliced_text"] = ""
+                ok = load_saved_exam_into_session(ctx, "u1", saved_list[0])  # type: ignore[arg-type]
+                self.assertTrue(ok)
+                self.assertIsInstance(fake_state["concept_whitelist"], ConceptWhitelist)
+                self.assertEqual(fake_state["concept_source_label"], "완자 통합과학 3단원")
+                self.assertIn("개념 본문", str(fake_state["concept_sliced_text"]))
+                self.assertNotIn("studio_pdf_title_in", fake_state)
+                self.assertNotIn("studio_pdf_layout_in", fake_state)
+                self.assertNotIn("studio_pdf_fig_in", fake_state)
+
 
 if __name__ == "__main__":
     unittest.main()

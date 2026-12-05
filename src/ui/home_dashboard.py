@@ -17,7 +17,12 @@ from src.auth import (
     get_total_available_credits,
     get_used_monthly_credits,
 )
-from src.ui.common import deserialize_matched_items, infer_exam_subject, sanitize_id_part
+from src.ui.common import (
+    deserialize_matched_items,
+    infer_exam_subject,
+    load_saved_exam_into_session,
+    sanitize_id_part,
+)
 from src.ui.context import AppContext
 from src.ui.navigation import navigate_to
 
@@ -35,21 +40,10 @@ _QUICK_SEARCH_ROUTES: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
 
 def _open_saved_exam(ctx: AppContext, username: str, ex: dict[str, Any]) -> None:
     """저장된 시험지를 복원하여 실전 풀이 스튜디오로 이동한다."""
-    ex_id = str(ex.get("exam_id") or "")
     ex_title = str(ex.get("title") or "맞춤형 시험지")
-    restored = deserialize_matched_items(ex.get("items") or [], storage=ctx.storage)
-    if not restored:
+    if not load_saved_exam_into_session(ctx, username, ex):
         st.warning("시험지를 불러오지 못했습니다.")
         return
-    has_pdf_flag = bool(ex.get("has_pdf") or ex.get("pdf_filename"))
-    pdf_b = ctx.storage.get_user_exam_pdf_bytes(username, ex_id) if has_pdf_flag else None
-    st.session_state["matched_items"] = restored
-    st.session_state["user_answers"] = {}
-    st.session_state["graded"] = False
-    st.session_state["ai_explanations"] = {}
-    st.session_state["ai_chats"] = {}
-    st.session_state["generated_exam_pdf"] = pdf_b
-    st.session_state["generated_exam_pdf_sig"] = ""
     st.session_state["solve_flash_banner"] = f"'{ex_title}' 시험지를 불러왔습니다."
     navigate_to(ctx, "solve")
 

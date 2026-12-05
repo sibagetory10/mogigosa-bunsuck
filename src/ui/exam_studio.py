@@ -16,6 +16,7 @@ from src.ui.common import (
     _record_english_seen_for_user,
     _record_korean_seen_for_user,
     _render_upgrade_cta_button,
+    compute_exam_pdf_sig,
     infer_exam_subject,
     sanitize_id_part,
 )
@@ -55,22 +56,7 @@ def _compute_pdf_sig(
     layout_choice: str,
     include_orig_fig: bool,
 ) -> str:
-    return hashlib.sha256(
-        json.dumps(
-            [
-                (
-                    it["question"].id,
-                    getattr(it.get("rewritten"), "rewritten_stem", ""),
-                    getattr(it.get("rewritten"), "rewritten_choices", []),
-                    pdf_title.strip(),
-                    layout_choice,
-                    include_orig_fig,
-                )
-                for it in matched_items
-            ],
-            ensure_ascii=False,
-        ).encode("utf-8")
-    ).hexdigest()[:16]
+    return compute_exam_pdf_sig(matched_items, pdf_title, layout_choice, include_orig_fig)
 
 
 def _build_and_store_exam_pdf(

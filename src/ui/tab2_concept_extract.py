@@ -32,6 +32,7 @@ from src.ui.common import (
     _usage_scope,
     ensure_credit_quota,
     format_credit_balance_inline,
+    reset_exam_studio_pdf_widgets,
     settle_credits,
     try_reserve_credits,
 )
@@ -385,10 +386,12 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                                         )
                                         st.session_state["matched_items"] = assembled
                                         st.session_state["generated_exam_pdf"] = None
+                                        st.session_state["generated_exam_pdf_sig"] = ""
                                         st.session_state["user_answers"] = {}
                                         st.session_state["graded"] = False
                                         st.session_state["ai_explanations"] = {}
                                         st.session_state["ai_chats"] = {}
+                                        reset_exam_studio_pdf_widgets()
                                         st.session_state["_tab2_last_extract_summary"] = (
                                             len(assembled),
                                             orig_cnt,

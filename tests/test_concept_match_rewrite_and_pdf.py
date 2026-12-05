@@ -359,6 +359,120 @@ class ConceptMatchRewriteAndPdfTests(unittest.TestCase):
         self.assertFalse(opt_eff.thinking_config.include_thoughts)
         self.assertEqual(opt_eff.media_resolution, types.MediaResolution.MEDIA_RESOLUTION_MEDIUM)
 
+    def test_exam_pdf_45q_answer_pagination_oversized_figure_and_page1_no_clip(self) -> None:
+        import io
+        import pymupdf
+        from PIL import Image
+
+        from src.models import QuestionRecord, RewrittenQuestion
+        from src.pdf.exam_pdf import generate_custom_exam_pdf
+
+        img_buf = io.BytesIO()
+        Image.new("RGB", (240, 120), color=(230, 240, 255)).save(img_buf, format="PNG")
+        tiny_png = img_buf.getvalue()
+
+        # 1) 45문항 빠른 정답표 페이지네이션 + 1번 해설 유실 없음
+        items_45: list[dict] = []
+        for qn in range(1, 46):
+            q = QuestionRecord(
+                id=f"2026_고3_영어__Q{qn:02d}",
+                exam_name="2026년 6월 고3 영어",
+                q_num=qn,
+                subject_category="영어",
+                curriculum_subject="영어",
+                unit_name="빈칸 추론",
+                answer=str(((qn - 1) % 5) + 1),
+                official_explanation="해설",
+            )
+            rw = RewrittenQuestion(
+                original_question_id=q.id,
+                rewritten_stem=f"Question {qn} stem.\n\nThis is a short sample passage sentence for item {qn}.",
+                rewritten_choices=["choice A", "choice B", "choice C", "choice D", "choice E"],
+                pdf_grounded_explanation=f"문항 {qn}번 상세 해설 본문입니다.",
+                preserved_answer=q.answer,
+                self_verification_note="ok",
+                target_question_type="빈칸 추론",
+                subject_domain="영어",
+            )
+            items_45.append(
+                {
+                    "question": q,
+                    "judgment": None,
+                    "crop_png_bytes": None,
+                    "rewritten": rw,
+                    "concept_reference": f"2026년 6월 고3 영어 {qn}번 · 긴 출처 설명 텍스트 확인용",
+                    "english_meta": {"target_type": "빈칸 추론"},
+                }
+            )
+        pdf_45 = generate_custom_exam_pdf(
+            items=items_45,
+            exam_title="45문항 모의고사",
+            source_label="2026년 6월 고3 영어",
+            two_column=True,
+            include_original_for_rewritten=False,
+        )
+        with pymupdf.open(stream=pdf_45, filetype="pdf") as doc45:
+            txt45 = "\n".join(doc45[i].get_text("text") for i in range(doc45.page_count))
+        self.assertIn("45번", txt45)
+        self.assertIn("문항 1번 상세 해설 본문입니다.", txt45)
+        self.assertIn("문항 45번 상세 해설 본문입니다.", txt45)
+
+        # 2) 초대형(>770pt) 개조 문항에 그림 + visual_term_note가 함께 포함될 때 누락되지 않아야 함
+        q_big = QuestionRecord(
+            id="2025_고2_화학__Q10",
+            exam_name="2025년 9월 고2 화학",
+            q_num=10,
+            subject_category="과학",
+            curriculum_subject="화학",
+            unit_name="화학 반응",
+            answer="2",
+            official_explanation="해설",
+        )
+        long_lines = "\n".join(f"조건 {i}: 수용액의 입자 수 비율과 반응 전후 질량 보존 관계가 성립한다." for i in range(1, 34))
+        rw_big = RewrittenQuestion(
+            original_question_id=q_big.id,
+            rewritten_stem=f"다음은 그림과 함께 주어진 실험 자료이다.\n\n<자료>\n{long_lines}\n\n이에 대한 옳은 설명은?",
+            rewritten_choices=["선지1이다.", "선지2이다.", "선지3이다.", "선지4이다.", "마지막 5번 선지 확인용이다."],
+            pdf_grounded_explanation="정답 2번 해설.",
+            preserved_answer="2",
+            self_verification_note="ok",
+            visual_term_note="그림 속 'mol'은 본문의 '입자 수'와 같습니다.",
+        )
+        pdf_big = generate_custom_exam_pdf(
+            items=[{"question": q_big, "judgment": None, "crop_png_bytes": tiny_png, "rewritten": rw_big}],
+            exam_title="초대형 문항 그림 보존 테스트",
+            source_label="화학",
+            two_column=True,
+            include_original_for_rewritten=True,
+        )
+        with pymupdf.open(stream=pdf_big, filetype="pdf") as doc_big:
+            page_imgs = sum(len(doc_big[i].get_images(full=True)) for i in range(doc_big.page_count))
+            txt_big = "\n".join(doc_big[i].get_text("text") for i in range(doc_big.page_count))
+        self.assertGreaterEqual(page_imgs, 1)
+        self.assertIn("그림 속 'mol'은 본문의 '입자 수'와 같습니다.", txt_big)
+        self.assertIn("마지막 5번 선지 확인용이다.", txt_big)
+
+        # 3) 1페이지 배너 아래 높이(~650pt)를 넘지만 2페이지 높이(~760pt)보다 작은 680pt 문항도 선지가 잘리지 않아야 함
+        med_lines = "\n".join(f"조건 {i}: 중등도 길이의 자료 문장이며 반응 전후 입자 수가 일정하다." for i in range(1, 25))
+        rw_p1 = RewrittenQuestion(
+            original_question_id="p1_tall_q",
+            rewritten_stem=f"다음 자료에 대한 설명으로 옳은 것은?\n\n<자료>\n{med_lines}",
+            rewritten_choices=["가", "나", "다", "라", "1페이지하단잘림방지확인선지"],
+            pdf_grounded_explanation="해설",
+            preserved_answer="5",
+            self_verification_note="ok",
+        )
+        pdf_p1 = generate_custom_exam_pdf(
+            items=[{"question": q_big, "judgment": None, "crop_png_bytes": None, "rewritten": rw_p1}],
+            exam_title="1페이지 배너 높이 테스트",
+            source_label="통합과학",
+            two_column=True,
+            include_original_for_rewritten=False,
+        )
+        with pymupdf.open(stream=pdf_p1, filetype="pdf") as doc_p1:
+            txt_p1 = "\n".join(doc_p1[i].get_text("text") for i in range(doc_p1.page_count))
+        self.assertIn("1페이지하단잘림방지확인선지", txt_p1)
+
 
 if __name__ == "__main__":
     unittest.main()

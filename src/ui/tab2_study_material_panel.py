@@ -25,9 +25,11 @@ from src.ui.common import (
     _auto_save_current_exam,
     _build_exam_sig,
     _usage_scope,
+    compute_exam_pdf_sig,
     create_lazy_expander,
     format_credit_balance_inline,
     is_container_open,
+    reset_exam_studio_pdf_widgets,
     settle_credits,
     try_reserve_credits,
 )
@@ -426,10 +428,12 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                                         st.session_state["graded"] = False
                                         st.session_state["ai_explanations"] = {}
                                         st.session_state["ai_chats"] = {}
+                                        reset_exam_studio_pdf_widgets()
                                         try:
                                             from src.pdf.exam_pdf import generate_custom_exam_pdf
 
                                             def_title = f"{wl_sm.book_title} 맞춤형 변형 모의고사"
+                                            def_sig = compute_exam_pdf_sig(assembled_sm, def_title, "2단", True)
                                             pre_pdf = generate_custom_exam_pdf(
                                                 items=assembled_sm,
                                                 exam_title=def_title,
@@ -439,6 +443,8 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                                                 include_original_for_rewritten=True,
                                             )
                                             st.session_state["generated_exam_pdf"] = pre_pdf
+                                            st.session_state["generated_exam_pdf_sig"] = def_sig
+                                            st.session_state["studio_pdf_title_in"] = def_title
                                             _auto_save_current_exam(
                                                 ctx,
                                                 assembled_sm,

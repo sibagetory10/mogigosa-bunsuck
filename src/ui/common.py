@@ -676,7 +676,16 @@ def _deserialize_matched_items(raw_items: list[dict[str, Any]], storage: Storage
             except Exception:
                 rw_obj = None
         sm_meta = raw.get("study_material_meta")
-        crop_b = storage.get_crop_bytes(q_obj.crop_path) if getattr(q_obj, "crop_path", "") else None
+        img_fn = str(getattr(q_obj, "image_filename", "") or "").strip()
+        crop_b = (
+            storage.get_crop_bytes(
+                img_fn,
+                subject_category=q_obj.subject_category,
+                exam_name=q_obj.exam_name,
+            )
+            if img_fn
+            else None
+        )
         if crop_b is None and isinstance(sm_meta, dict) and sm_meta.get("crop_filename"):
             if hasattr(storage, "get_study_material_crop_bytes"):
                 crop_b = storage.get_study_material_crop_bytes(str(sm_meta["crop_filename"]))
@@ -702,6 +711,38 @@ infer_exam_subject = _infer_exam_subject
 serialize_matched_items = _serialize_matched_items
 
 
+def compute_exam_pdf_sig(
+    matched_items: list[dict[str, Any]],
+    pdf_title: str,
+    layout_choice: str,
+    include_orig_fig: bool,
+) -> str:
+    """시험지 PDF 캐시 유효성 판별용 통합 시그니처(레이아웃 명칭 정규화 포함)를 계산한다."""
+    norm_layout = "1단" if "1단" in str(layout_choice or "") else "2단"
+    return hashlib.sha256(
+        json.dumps(
+            [
+                (
+                    it["question"].id,
+                    getattr(it.get("rewritten"), "rewritten_stem", ""),
+                    getattr(it.get("rewritten"), "rewritten_choices", []),
+                    str(pdf_title or "").strip(),
+                    norm_layout,
+                    bool(include_orig_fig),
+                )
+                for it in matched_items
+            ],
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()[:16]
+
+
+def reset_exam_studio_pdf_widgets() -> None:
+    """새 시험지 전환 시 이전 시험지의 PDF 제목·레이아웃 위젯 잔여 상태를 초기화한다."""
+    for wk in ("studio_pdf_title_in", "studio_pdf_layout_in", "studio_pdf_fig_in"):
+        st.session_state.pop(wk, None)
+
+
 def _auto_save_current_exam(
     ctx: AppContext,
     items: list[dict[str, Any]],
@@ -712,6 +753,8 @@ def _auto_save_current_exam(
 ) -> None:
     if ctx.current_user is None or not items:
         return
+    from src.models import ConceptWhitelist
+
     exam_id = (sig or _build_exam_sig(items))[:16]
     subject = _infer_exam_subject(items)
     record: dict[str, Any] = {
@@ -723,7 +766,60 @@ def _auto_save_current_exam(
     }
     if score_info is not None:
         record["last_score"] = score_info
+    wl_obj = st.session_state.get("concept_whitelist")
+    if isinstance(wl_obj, ConceptWhitelist):
+        record["concept_whitelist"] = wl_obj.model_dump()
+    src_lbl = str(st.session_state.get("concept_source_label") or "").strip()
+    if src_lbl:
+        record["concept_source_label"] = src_lbl
+    sliced_txt = str(st.session_state.get("concept_sliced_text") or "").strip()
+    if sliced_txt:
+        record["concept_sliced_text"] = sliced_txt[:12000]
     ctx.storage.save_user_exam(ctx.current_user.username, record, pdf_bytes=pdf_bytes)
+
+
+def load_saved_exam_into_session(
+    ctx: AppContext,
+    username: str,
+    ex: dict[str, Any],
+    *,
+    pdf_bytes: bytes | None = None,
+) -> bool:
+    """보관함에 저장된 시험지와 개념서 화이트리스트 스냅샷을 세션으로 안전하게 복원한다."""
+    from src.models import ConceptWhitelist
+
+    restored = _deserialize_matched_items(ex.get("items") or [], storage=ctx.storage)
+    if not restored:
+        return False
+
+    ex_id = str(ex.get("exam_id") or "")
+    if pdf_bytes is None:
+        has_pdf_flag = bool(ex.get("has_pdf") or ex.get("pdf_filename"))
+        if has_pdf_flag and ex_id:
+            pdf_bytes = ctx.storage.get_user_exam_pdf_bytes(username, ex_id)
+
+    wl_restored: ConceptWhitelist | None = None
+    raw_wl = ex.get("concept_whitelist")
+    if isinstance(raw_wl, dict):
+        try:
+            wl_restored = ConceptWhitelist.model_validate(raw_wl)
+        except Exception:
+            wl_restored = None
+
+    st.session_state["matched_items"] = restored
+    st.session_state["user_answers"] = {}
+    st.session_state["graded"] = False
+    st.session_state["ai_explanations"] = {}
+    st.session_state["ai_chats"] = {}
+    st.session_state["generated_exam_pdf"] = pdf_bytes
+    st.session_state["generated_exam_pdf_sig"] = ""
+    st.session_state["concept_whitelist"] = wl_restored
+    st.session_state["concept_source_label"] = str(
+        ex.get("concept_source_label") or ex.get("title") or ""
+    ).strip()
+    st.session_state["concept_sliced_text"] = str(ex.get("concept_sliced_text") or "").strip()
+    reset_exam_studio_pdf_widgets()
+    return True
 
 
 def create_lazy_tabs(labels: Sequence[str], *, key: str) -> Any:

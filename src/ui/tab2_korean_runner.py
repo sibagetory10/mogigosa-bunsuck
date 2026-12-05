@@ -24,7 +24,9 @@ from src.ui.common import (
     _build_exam_sig,
     _record_korean_seen_for_user,
     _usage_scope,
+    compute_exam_pdf_sig,
     format_credit_balance_inline,
+    reset_exam_studio_pdf_widgets,
     settle_credits,
     try_reserve_credits,
 )
@@ -283,6 +285,7 @@ def _execute_korean_transform_jobs(
     st.session_state["graded"] = False
     st.session_state["ai_explanations"] = {}
     st.session_state["ai_chats"] = {}
+    reset_exam_studio_pdf_widgets()
 
     default_title = "수능·모의고사 국어 지문 세트 맞춤형 변형 모의고사"
     pre_pdf_bytes: bytes | None = None
@@ -290,23 +293,8 @@ def _execute_korean_transform_jobs(
         try:
             from src.pdf.exam_pdf import generate_custom_exam_pdf
 
-            default_layout = "2단 모의고사 스타일"
-            items_sig = hashlib.sha256(
-                json.dumps(
-                    [
-                        (
-                            it["question"].id,
-                            getattr(it.get("rewritten"), "rewritten_stem", ""),
-                            getattr(it.get("rewritten"), "rewritten_choices", []),
-                            default_title,
-                            default_layout,
-                            False,
-                        )
-                        for it in assembled
-                    ],
-                    ensure_ascii=False,
-                ).encode("utf-8")
-            ).hexdigest()[:16]
+            default_layout = "2단"
+            items_sig = compute_exam_pdf_sig(assembled, default_title, default_layout, False)
             pre_pdf_bytes = generate_custom_exam_pdf(
                 items=assembled,
                 exam_title=default_title,

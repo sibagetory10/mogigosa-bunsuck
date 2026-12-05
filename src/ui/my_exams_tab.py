@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from src.ui.common import deserialize_matched_items, sanitize_id_part
+from src.ui.common import deserialize_matched_items, load_saved_exam_into_session, sanitize_id_part
 from src.ui.context import AppContext
 from src.ui.navigation import navigate_to
 from src.ui_styles import render_page_header
@@ -107,15 +107,12 @@ def _render_my_exams_tab(ctx: AppContext) -> None:
                     key=f"my_exam_load_{ex_id}",
                     width="stretch",
                 ):
-                    restored = deserialize_matched_items(ex.get("items") or [], storage=ctx.storage)
-                    if restored:
-                        st.session_state["matched_items"] = restored
-                        st.session_state["user_answers"] = {}
-                        st.session_state["graded"] = False
-                        st.session_state["ai_explanations"] = {}
-                        st.session_state["ai_chats"] = {}
-                        st.session_state["generated_exam_pdf"] = pdf_data
-                        st.session_state["generated_exam_pdf_sig"] = ""
+                    if load_saved_exam_into_session(
+                        ctx,
+                        ctx.current_user.username,
+                        ex,
+                        pdf_bytes=pdf_data,
+                    ):
                         if ctx.pages and "solve" in ctx.pages:
                             st.session_state["solve_flash_banner"] = f"보관함에서 '{ex_title}' 시험지를 불러왔습니다."
                             navigate_to(ctx, "solve")
