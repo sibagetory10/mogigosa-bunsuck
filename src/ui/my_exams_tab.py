@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from src.ui.common import deserialize_matched_items, load_saved_exam_into_session, sanitize_id_part
+from src.ui.common import load_saved_exam_into_session, sanitize_id_part
 from src.ui.context import AppContext
 from src.ui.navigation import navigate_to
 from src.ui_styles import render_page_header

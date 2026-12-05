@@ -24,6 +24,7 @@ from src.ui.common import (
     _build_exam_sig,
     _record_korean_seen_for_user,
     _usage_scope,
+    clear_concept_session_context,
     compute_exam_pdf_sig,
     format_credit_balance_inline,
     reset_exam_studio_pdf_widgets,
@@ -285,6 +286,7 @@ def _execute_korean_transform_jobs(
     st.session_state["graded"] = False
     st.session_state["ai_explanations"] = {}
     st.session_state["ai_chats"] = {}
+    clear_concept_session_context()
     reset_exam_studio_pdf_widgets()
 
     default_title = "수능·모의고사 국어 지문 세트 맞춤형 변형 모의고사"

@@ -128,21 +128,42 @@ def normalize_exam_identity(name: str) -> str:
     return re.sub(r"[^가-힣a-zA-Z0-9]+", "", s_norm).lower()
 
 
+def _expected_integrated_inquiry_count(exam_name: str) -> int:
+    """통합사회·통합과학 실제 시행 연월 기준 표준 문항 수(2024 이하 및 2025년 3월=20, 2025년 6월 이후/예시문항=25, 미상=20)."""
+    raw = (exam_name or "").strip()
+    if not raw:
+        return 20
+    exam_norm = re.sub(r"\s+", "", raw)
+    if "예시문항" in exam_norm:
+        return 25
+    norm_t = normalize_exam_title_year(raw) if "학년도" in raw else raw
+    ym = re.search(r"(20\d{2})", norm_t)
+    if not ym:
+        return 20
+    year = int(ym.group(1))
+    if year <= 2024:
+        return 20
+    if year >= 2026:
+        return 25
+    # year == 2025: 3월은 20문항, 6월 이후(수능 포함)는 25문항, 월 미상은 안전하게 20문항 유지
+    mm = re.search(r"(?<!\d)(0?[1-9]|1[0-2])\s*월", norm_t)
+    if mm:
+        return 25 if int(mm.group(1)) >= 6 else 20
+    if "수능" in norm_t or "대학수학능력시험" in norm_t:
+        return 25
+    return 20
+
+
 def expected_question_count_for_subject(subject_category: str, exam_name: str = "") -> int:
     """과목 대분류·회차명 기준 표준 수능/모의고사 문항 수를 반환한다 (판별 불가 시 0)."""
     hint_raw = f"{subject_category or ''} {exam_name or ''}".strip()
     hint = re.sub(r"대학\s*수학\s*능력\s*시험", " ", hint_raw)
-    exam_norm = re.sub(r"\s+", "", exam_name or "")
     if any(k in hint for k in ("국어", "영어", "화법과 작문", "언어와 매체", "화법과 언어", "독서와 작문")):
         return 45
     if any(k in hint for k in ("수학", "미적분", "기하", "확률과 통계", "확률", "대수")):
         return 30
     if any(k in hint for k in ("통합사회", "통합과학")):
-        is_2028_csat = (
-            any(k in exam_norm for k in ("예시문항", "수능", "고3", "모의평가", "모평"))
-            or bool(re.search(r"(?:202[89]|20[3-9]\d)", exam_norm))
-        )
-        return 25 if is_2028_csat else 20
+        return _expected_integrated_inquiry_count(exam_name)
     if any(
         k in hint
         for k in (

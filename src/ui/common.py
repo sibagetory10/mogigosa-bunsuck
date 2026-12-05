@@ -743,6 +743,12 @@ def reset_exam_studio_pdf_widgets() -> None:
         st.session_state.pop(wk, None)
 
 
+def clear_concept_session_context() -> None:
+    """비개념서 과목(영어·국어) 시험지 생성 시 이전 수·사·과·한 화이트리스트/본문 세션 잔여 상태를 초기화한다."""
+    st.session_state["concept_whitelist"] = None
+    st.session_state["concept_sliced_text"] = ""
+
+
 def _auto_save_current_exam(
     ctx: AppContext,
     items: list[dict[str, Any]],

@@ -473,6 +473,115 @@ class ConceptMatchRewriteAndPdfTests(unittest.TestCase):
             txt_p1 = "\n".join(doc_p1[i].get_text("text") for i in range(doc_p1.page_count))
         self.assertIn("1페이지하단잘림방지확인선지", txt_p1)
 
+    def test_phase1d_pdf_narrow_htmlbox_no_drop_eng_given_box_and_400_recovery_guard(self) -> None:
+        import pymupdf
+        from google.genai import types
+
+        from src.config import FLASH_LITE_MODEL
+        from src.gemini.core import _build_400_recovery_configs
+        from src.models import QuestionRecord, RewrittenQuestion
+        from src.pdf.exam_pdf import _insert_htmlbox_safe, generate_custom_exam_pdf
+        from src.pdf.exam_pdf_blocks import (
+            _build_english_stem_block_chunks,
+            _get_exam_pdf_css_and_archive,
+        )
+
+        # 1) 실제 PyMuPDF 좁은 박스에서 scale_low=1 및 0.82 모두 넘치는 HTML도 텍스트 길이 > 0으로 렌더링되어야 함
+        arch, eff_css = _get_exam_pdf_css_and_archive()
+        tall_html = "".join(
+            f"<div class='stem-line'>문장 {i}: 좁은 박스에서도 텍스트가 무음 증발하면 안 됩니다.</div>"
+            for i in range(1, 18)
+        )
+        with pymupdf.open() as tmp_doc:
+            page = tmp_doc.new_page(width=595.0, height=842.0)
+            _insert_htmlbox_safe(
+                page,
+                pymupdf.Rect(10, 10, 290, 95),
+                tall_html,
+                css=eff_css,
+                archive=arch,
+                fallback_scale_low=0.82,
+            )
+            rendered_txt = (page.get_text("text") or "").strip()
+        self.assertGreater(len(rendered_txt), 0)
+        self.assertIn("좁은 박스에서도", rendered_txt)
+
+        # 2) 초대형 영어 삽입 문항 분할 시 [주어진 문장] 박스가 eng-given-box로 유지되어야 함
+        eng_stem = (
+            "글의 흐름으로 보아, 주어진 문장이 들어가기에 가장 적절한 곳을 고르시오.\n\n"
+            "[주어진 문장]\n\n"
+            "However, this critical shift transforms the entire system in unexpected ways.\n\n"
+            + "\n\n".join(
+                f"Paragraph {i}: Scientists examined how atmospheric currents interact with oceanic layers across decades. "
+                "Long-term observations revealed nonlinear feedback mechanisms that alter regional precipitation patterns significantly."
+                for i in range(1, 12)
+            )
+        )
+        chunks = _build_english_stem_block_chunks(eng_stem)
+        self.assertTrue(any("eng-given-box" in ch for ch in chunks))
+
+        q_eng = QuestionRecord(
+            id="2025_고3_영어__Q38",
+            exam_name="2025년 9월 고3 영어",
+            q_num=38,
+            subject_category="영어",
+            curriculum_subject="영어",
+            unit_name="주어진 문장 삽입",
+            answer="3",
+            official_explanation="해설",
+        )
+        rw_eng = RewrittenQuestion(
+            original_question_id=q_eng.id,
+            rewritten_stem=eng_stem,
+            rewritten_choices=["①", "②", "③", "④", "⑤"],
+            pdf_grounded_explanation="정답 3번 해설.",
+            preserved_answer="3",
+            self_verification_note="ok",
+            target_question_type="주어진 문장 삽입",
+            subject_domain="영어",
+        )
+        eng_pdf = generate_custom_exam_pdf(
+            items=[{"question": q_eng, "judgment": None, "crop_png_bytes": None, "rewritten": rw_eng, "english_meta": {"target_type": "주어진 문장 삽입"}}],
+            exam_title="초대형 영어 삽입 박스 테스트",
+            source_label="영어",
+            two_column=True,
+            include_original_for_rewritten=False,
+        )
+        with pymupdf.open(stream=eng_pdf, filetype="pdf") as eng_doc:
+            eng_txt = "\n".join(eng_doc[i].get_text("text") for i in range(eng_doc.page_count))
+            # eng-given-box는 배경/테두리 drawing rect를 생성함
+            has_drawings = any(len(eng_doc[i].get_drawings()) >= 2 for i in range(eng_doc.page_count))
+        self.assertIn("[주어진 문장]", eng_txt)
+        self.assertIn("However, this critical shift transforms", eng_txt)
+        self.assertTrue(has_drawings)
+
+        # 3) _build_400_recovery_configs가 raw config(HIGH)로 우회하지 않고 eff_cfg(FLEX+MINIMAL) 기반 안전 폴백 유지
+        raw_cfg = types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.HIGH, include_thoughts=True),
+            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_HIGH,
+        )
+        eff_cfg = types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL, include_thoughts=False),
+            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW,
+            service_tier=types.ServiceTier.FLEX,
+        )
+        rec_cfgs = _build_400_recovery_configs(
+            raw_cfg,
+            eff_cfg,
+            FLASH_LITE_MODEL,
+            "400 invalid_argument thinking media_resolution",
+        )
+        self.assertTrue(rec_cfgs)
+        for rc in rec_cfgs:
+            self.assertIsNot(rc, raw_cfg)
+            if rc is not None:
+                self.assertEqual(rc.service_tier, types.ServiceTier.FLEX)
+                self.assertNotEqual(rc.media_resolution, types.MediaResolution.MEDIA_RESOLUTION_HIGH)
+                if rc.thinking_config is not None:
+                    self.assertNotEqual(rc.thinking_config.thinking_level, types.ThinkingLevel.HIGH)
+        self.assertIsNone(rec_cfgs[-1].media_resolution)
+        self.assertIsNone(rec_cfgs[-1].thinking_config)
+
 
 if __name__ == "__main__":
     unittest.main()

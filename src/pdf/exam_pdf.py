@@ -14,6 +14,7 @@ from src.models import ConceptWhitelist
 from src.pdf.exam_pdf_blocks import (
     CIRCLED_NUMS,
     _build_choices_html,
+    _build_english_stem_block_chunks,
     _build_stem_blocks_html,
     _compute_korean_set_ranges,
     _draw_first_page_banner,
@@ -50,22 +51,30 @@ def _insert_htmlbox_safe(
     archive: Any,
     fallback_scale_low: float = 0.82,
 ) -> None:
-    """scale_low=1 배치 실패(scale<0) 시 fallback_scale_low로 자동 축소해 텍스트 누락을 방지한다."""
-    _spare, scale = page.insert_htmlbox(
+    """scale_low=1 배치 실패(spare<0) 시 fallback_scale_low -> 최종 scale_low=0 순으로 축소해 텍스트 무음 증발을 차단한다."""
+    spare, _scale = page.insert_htmlbox(
         rect,
         html_str,
         css=css,
         archive=archive,
         scale_low=1,
     )
-    if scale < 0:
-        page.insert_htmlbox(
+    if spare < 0:
+        spare2, _scale2 = page.insert_htmlbox(
             rect,
             html_str,
             css=css,
             archive=archive,
             scale_low=fallback_scale_low,
         )
+        if spare2 < 0:
+            page.insert_htmlbox(
+                rect,
+                html_str,
+                css=css,
+                archive=archive,
+                scale_low=0,
+            )
 
 
 def _should_embed_original_image_for_rewritten(
@@ -345,21 +354,13 @@ def _render_answer_and_explanation_pages(
             ac_w = ac_x1 - ac_x0
 
         box_rect = pymupdf.Rect(ac_x0, ans_y, ac_x1, min(page_h - margin_bottom, ans_y + eh_box))
-        _spare, scale = ans_page.insert_htmlbox(
+        _insert_htmlbox_safe(
+            ans_page,
             box_rect,
             exp_html,
             css=eff_css,
             archive=arch,
-            scale_low=1,
         )
-        if scale < 0:
-            ans_page.insert_htmlbox(
-                box_rect,
-                exp_html,
-                css=eff_css,
-                archive=arch,
-                scale_low=0.82,
-            )
         ans_y += eh + 8.0
 
     _draw_page_footer(ans_page, doc.page_count, True, top_line_y=ans_div_top)
@@ -587,16 +588,11 @@ def generate_custom_exam_pdf(
             f"<span class='meta'>{meta_lbl}</span>{ref_html}</div>"
         )
         if is_eng_item:
-            eng_paras = [p.strip() for p in re.split(r"\n{2,}", stem_txt or "") if p.strip()] or [stem_txt or ""]
-            first_eng_done = False
-            for ep in eng_paras:
-                ep_html = _build_stem_blocks_html(ep, is_english=True)
-                if not first_eng_done:
-                    chunks.append(hdr_html + ep_html)
-                    first_eng_done = True
-                else:
-                    chunks.append(ep_html)
-            if not first_eng_done:
+            eng_chunks = _build_english_stem_block_chunks(stem_txt)
+            if eng_chunks:
+                chunks.append(hdr_html + eng_chunks[0])
+                chunks.extend(eng_chunks[1:])
+            else:
                 chunks.append(hdr_html)
         else:
             blocks = split_stem_blocks(stem_txt)

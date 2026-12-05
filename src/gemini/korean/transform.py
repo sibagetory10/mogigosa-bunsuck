@@ -223,6 +223,10 @@ def generate_korean_set_reconstruction(
     raw_qs = sorted(parsed.questions or [], key=lambda x: x.slot_index)[:n_questions]
     if not raw_qs:
         raise ValueError("AI가 국어 세트 문항을 생성하지 못했습니다. 다시 시도해 주세요.")
+    if len(raw_qs) < n_questions:
+        raise RewriteValidationError(
+            f"AI가 요청한 {n_questions}문항 중 {len(raw_qs)}문항만 생성하여 세트 출제를 중단합니다."
+        )
 
     # Gate 1: 파이썬 마크업 정화 & 하드 규칙 검증
     sanitized_qs: list[KoreanSetQuestionOutput] = []

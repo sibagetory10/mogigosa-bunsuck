@@ -18,7 +18,6 @@ from src.auth import (
     get_used_monthly_credits,
 )
 from src.ui.common import (
-    deserialize_matched_items,
     infer_exam_subject,
     load_saved_exam_into_session,
     sanitize_id_part,

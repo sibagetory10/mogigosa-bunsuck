@@ -448,6 +448,25 @@ class KoreanTransformAndPdfTests(unittest.TestCase):
         self.assertIn("5번 선지가 옳다.", swapped2.pdf_grounded_explanation)
         self.assertIn("⑤ 정답 D다.", swapped2.pdf_grounded_explanation)
 
+        # 줄바꿈('2번\n'), 괄호('2번 (근거)'), 보조사('2번도/만/에') 치환 검증 (단, '13번', '3.1번', '3번 문항'은 보존)
+        rw_extra = RewrittenQuestion(
+            original_question_id="q2",
+            rewritten_stem="발문",
+            rewritten_choices=["A", "정답B", "C", "D", "E"],
+            pdf_grounded_explanation=(
+                "[정답 해설]\n2번\n이유는 2번 (근거) 때문이며 2번도 맞고 2번만 옳으며 2번에 해당한다. "
+                "참고로 13번·3.1번·3번 문항은 그대로여야 한다.\n\n"
+                "[선지별 분석]\n① 1\n② 2\n③ 3\n④ 4\n⑤ 5"
+            ),
+            preserved_answer="2",
+            self_verification_note="ok",
+            target_question_type="내용 일치",
+            subject_domain="국어",
+        )
+        swapped_extra = _permute_rewritten_question_choices(rw_extra, "4")
+        self.assertIn("4번\n이유는 4번 (근거) 때문이며 4번도 맞고 4번만 옳으며 4번에 해당한다.", swapped_extra.pdf_grounded_explanation)
+        self.assertIn("13번·3.1번·3번 문항은 그대로여야 한다.", swapped_extra.pdf_grounded_explanation)
+
         # 2) 재출제 후에도 Gate 2 실패 시 풀에 저장하지 않고 RewriteValidationError 발생
         passage = "이것은 충분히 긴 한국어 비문학 지문 원문입니다. 핵심 원리와 근거가 문단마다 명확하게 제시되어 있습니다. 결론은 타당합니다."
         rec = _make_korean_record(1, "1~1", "인문", passage)
@@ -538,6 +557,27 @@ class KoreanTransformAndPdfTests(unittest.TestCase):
                         korean_section="독서",
                     )
                 self.assertGreaterEqual(mock_blind.call_count, 2)
+
+            # 4) 요청 문항 수(2개)보다 적은 문항(1개)만 생성되면 RewriteValidationError + 풀 미저장
+            rec2 = _make_korean_record(2, "1~2", "인문", passage)
+            with (
+                patch("src.gemini.korean.transform._build_client", return_value=object()),
+                patch(
+                    "src.gemini.korean.transform._generate_structured_with_fallback",
+                    return_value=KoreanSetReconstructionOutput(set_intro="다음 글을 읽고 물음에 답하시오.", questions=[q_out]),
+                ),
+            ):
+                with self.assertRaises(RewriteValidationError):
+                    generate_korean_set_reconstruction(
+                        api_key="dummy",
+                        model_name="gemini-3.5-flash-lite",
+                        source_records=[rec, rec2],
+                        passage_text=passage,
+                        korean_section="독서",
+                        storage=storage,
+                        use_cache=False,
+                    )
+            self.assertEqual(storage.load_korean_pool(), {})
 
 
 if __name__ == "__main__":

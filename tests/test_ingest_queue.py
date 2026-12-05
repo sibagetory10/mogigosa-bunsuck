@@ -95,30 +95,41 @@ class IngestQueueTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_completeness_detects_partial_and_complete_exams(self) -> None:
-        # 과학은 기대 20문항 -> 10문항만 있으면 부분 누락
-        partial_recs = [_make_qrec("2026년 9월 고1 통합과학", q, "과학", "통합과학") for q in range(1, 12) if q != 5]
+        # 2024년 통합과학은 기대 20문항 -> 10문항만 있으면 부분 누락, 2026년 통합과학은 기대 25문항
+        partial_recs_20 = [_make_qrec("2024년 9월 고1 통합과학", q, "과학", "통합과학") for q in range(1, 12) if q != 5]
+        partial_recs_25 = [_make_qrec("2026년 9월 고1 통합과학", q, "과학", "통합과학") for q in range(1, 21)]
         # 수학은 기대 30문항 -> 1~30 모두 있으면 완전 등록
         complete_recs = [_make_qrec("2026년 9월 고2 수학", q, "수학", "수학") for q in range(1, 31)]
-        all_recs = partial_recs + complete_recs
+        all_recs = partial_recs_20 + partial_recs_25 + complete_recs
 
         by_name, by_id = inspect_exam_completeness(all_recs)
-        info_p = lookup_exam_completeness("2026년 9월 고1 통합과학", by_name, by_id)
+        info_p20 = lookup_exam_completeness("2024년 9월 고1 통합과학", by_name, by_id)
+        info_p25 = lookup_exam_completeness("2026년 9월 고1 통합과학", by_name, by_id)
         info_c = lookup_exam_completeness("2026년 9월 고2 수학", by_name, by_id)
-        self.assertIsNotNone(info_p)
+        self.assertIsNotNone(info_p20)
+        self.assertIsNotNone(info_p25)
         self.assertIsNotNone(info_c)
-        assert info_p is not None and info_c is not None
-        self.assertTrue(info_p.is_partial)
-        self.assertEqual(info_p.saved_count, 10)
-        self.assertEqual(info_p.expected_count, 20)
-        self.assertIn(5, info_p.missing_q_nums)
-        self.assertIn(20, info_p.missing_q_nums)
+        assert info_p20 is not None and info_p25 is not None and info_c is not None
+        self.assertTrue(info_p20.is_partial)
+        self.assertEqual(info_p20.saved_count, 10)
+        self.assertEqual(info_p20.expected_count, 20)
+        self.assertIn(5, info_p20.missing_q_nums)
+        self.assertIn(20, info_p20.missing_q_nums)
+
+        self.assertTrue(info_p25.is_partial)
+        self.assertEqual(info_p25.saved_count, 20)
+        self.assertEqual(info_p25.expected_count, 25)
+        self.assertIn(25, info_p25.missing_q_nums)
 
         self.assertFalse(info_c.is_partial)
         self.assertEqual(info_c.saved_count, 30)
         self.assertEqual(info_c.missing_q_nums, ())
 
         partials = find_partial_exams(all_recs)
-        self.assertEqual([p.exam_name for p in partials], ["2026년 9월 고1 통합과학"])
+        self.assertEqual(
+            [p.exam_name for p in partials],
+            ["2024년 9월 고1 통합과학", "2026년 9월 고1 통합과학"],
+        )
 
     def test_two_worker_parallel_atomic_merge_and_no_data_loss(self) -> None:
         # 2개 시험지가 동시에 태깅을 끝내고 저장할 때 db.json 덮어쓰기 유실이 없는지 검증
@@ -614,7 +625,15 @@ class IngestQueueTests(unittest.TestCase):
             max_allowed_question_count_for_subject("과학", "2025년 11월 대학수학능력시험 물리학1"),
             20,
         )
-        self.assertEqual(expected_question_count_for_subject("과학", "2026년 9월 고1 통합과학"), 20)
+        self.assertEqual(expected_question_count_for_subject("과학", "2024년 9월 고1 통합과학"), 20)
+        self.assertEqual(expected_question_count_for_subject("과학", "2025년 3월 고1 통합과학"), 20)
+        self.assertEqual(expected_question_count_for_subject("과학", "2025년 6월 고1 통합과학"), 25)
+        self.assertEqual(expected_question_count_for_subject("과학", "2026년 9월 고1 통합과학"), 25)
+        self.assertEqual(expected_question_count_for_subject("사회", "2026년 3월 고2 통합사회"), 25)
+        self.assertEqual(expected_question_count_for_subject("사회", "통합사회"), 20)
+        self.assertEqual(max_allowed_question_count_for_subject("사회", "통합사회"), 25)
+        self.assertEqual(expected_question_count_for_subject("과학", "2025년 통합과학"), 20)
+        self.assertEqual(max_allowed_question_count_for_subject("과학", "2025년 통합과학"), 25)
         self.assertEqual(
             expected_question_count_for_subject("사회", "2028학년도 대학수학능력시험 예시문항 통합사회"),
             25,

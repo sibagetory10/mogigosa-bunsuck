@@ -313,7 +313,9 @@ def _build_400_recovery_configs(
                 )
             )
             recovery_configs.append(eff_cfg.model_copy(update={"thinking_config": None}))
-        recovery_configs.append(config)
+        recovery_configs.append(
+            eff_cfg.model_copy(update={"media_resolution": None, "thinking_config": None})
+        )
         return recovery_configs
 
     if config is not None or eff_cfg is not None:

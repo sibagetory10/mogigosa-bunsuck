@@ -58,7 +58,8 @@ def _extract_short_page_ref(concept_ref: str) -> str:
     return cleaned[:26] if cleaned else "-"
 
 
-def _build_english_stem_blocks_html(stem_text: str) -> str:
+def _build_english_stem_block_chunks(stem_text: str) -> list[str]:
+    """영어 문항 발문을 의미 블록 단위 HTML 청크 리스트로 변환한다 (주어진 글/순서/요약문 박스 보존)."""
     blocks = split_english_stem_blocks(strip_english_embedded_choices(stem_text))
     parts: list[str] = []
     for kind, content in blocks:
@@ -91,8 +92,14 @@ def _build_english_stem_blocks_html(stem_text: str) -> str:
         elif kind == "footnote":
             parts.append(f"<div class='eng-footnote'>{render_english_inline_html(str(content))}</div>")
         else:
-            parts.append(f"<div class='eng-passage'>{render_english_inline_html(str(content))}</div>")
-    return "".join(parts)
+            paras = [p.strip() for p in re.split(r"\n{2,}", str(content)) if p.strip()] or [str(content)]
+            for para in paras:
+                parts.append(f"<div class='eng-passage'>{render_english_inline_html(para)}</div>")
+    return parts
+
+
+def _build_english_stem_blocks_html(stem_text: str) -> str:
+    return "".join(_build_english_stem_block_chunks(stem_text))
 
 
 def _build_stem_blocks_html(
