@@ -130,19 +130,25 @@ def normalize_exam_identity(name: str) -> str:
 
 def expected_question_count_for_subject(subject_category: str, exam_name: str = "") -> int:
     """과목 대분류·회차명 기준 표준 수능/모의고사 문항 수를 반환한다 (판별 불가 시 0)."""
-    hint = f"{subject_category or ''} {exam_name or ''}".strip()
-    if any(k in hint for k in ("국어", "영어", "화법과 작문", "언어와 매체")):
+    hint_raw = f"{subject_category or ''} {exam_name or ''}".strip()
+    hint = re.sub(r"대학\s*수학\s*능력\s*시험", " ", hint_raw)
+    exam_norm = re.sub(r"\s+", "", exam_name or "")
+    if any(k in hint for k in ("국어", "영어", "화법과 작문", "언어와 매체", "화법과 언어", "독서와 작문")):
         return 45
     if any(k in hint for k in ("수학", "미적분", "기하", "확률과 통계", "확률", "대수")):
         return 30
+    if any(k in hint for k in ("통합사회", "통합과학")):
+        is_2028_csat = (
+            any(k in exam_norm for k in ("예시문항", "수능", "고3", "모의평가", "모평"))
+            or bool(re.search(r"(?:202[89]|20[3-9]\d)", exam_norm))
+        )
+        return 25 if is_2028_csat else 20
     if any(
         k in hint
         for k in (
             "사회",
             "과학",
             "한국사",
-            "통합사회",
-            "통합과학",
             "물리",
             "화학",
             "생명",
@@ -164,8 +170,9 @@ def expected_question_count_for_subject(subject_category: str, exam_name: str = 
 
 def max_allowed_question_count_for_subject(subject_category: str, exam_name: str = "") -> int:
     """과목 대분류·회차명 기준 표준 최대 허용 문항 수를 반환한다 (통합사회·통합과학은 25, 그 외 탐구/한국사는 20)."""
-    hint = f"{subject_category or ''} {exam_name or ''}".strip()
-    if any(k in hint for k in ("국어", "영어", "화법과 작문", "언어와 매체")):
+    hint_raw = f"{subject_category or ''} {exam_name or ''}".strip()
+    hint = re.sub(r"대학\s*수학\s*능력\s*시험", " ", hint_raw)
+    if any(k in hint for k in ("국어", "영어", "화법과 작문", "언어와 매체", "화법과 언어", "독서와 작문")):
         return 45
     if any(k in hint for k in ("수학", "미적분", "기하", "확률과 통계", "확률", "대수")):
         return 30

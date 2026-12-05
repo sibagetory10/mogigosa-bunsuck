@@ -143,17 +143,19 @@ class IngestQueueStore:
 
         hb_str = str(data.get("heartbeat_at") or data.get("created_at") or "").strip()
         is_stale = False
+        parsed_hb = False
         if hb_str:
             try:
                 hb_dt = datetime.fromisoformat(hb_str)
                 if hb_dt.tzinfo is None:
                     hb_dt = hb_dt.replace(tzinfo=KST)
                 age_sec = (datetime.now(KST) - hb_dt).total_seconds()
+                parsed_hb = True
                 if age_sec > stale_ttl_sec:
                     is_stale = True
             except Exception:
-                is_stale = False
-        else:
+                parsed_hb = False
+        if not parsed_hb:
             try:
                 mtime = self.update_pending_path.stat().st_mtime
                 if (time.time() - mtime) > stale_ttl_sec:
@@ -177,7 +179,7 @@ class IngestQueueStore:
         try:
             base = self.spool_dir.resolve()
             cand = (base / rel).resolve()
-            if not str(cand).startswith(str(base)):
+            if not cand.is_relative_to(base):
                 return None
             return cand
         except OSError:

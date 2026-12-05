@@ -100,7 +100,12 @@ def parse_kice_board_rows(
         if not area_cat or area_cat not in eff_areas:
             continue
 
-        exam_year = _school_year_to_exam_year(school_year)
+        is_sample_item = "예시문항" in f"{school_year} {post_title}"
+        exam_year = (
+            re.sub(r"[^0-9]", "", school_year or "")
+            if is_sample_item
+            else _school_year_to_exam_year(school_year)
+        )
         if not exam_year:
             continue
         if allowed_years and exam_year not in allowed_years:
@@ -140,17 +145,20 @@ def parse_kice_board_rows(
         normalized_exam_name = f"{exam_year}년 {month} 고3 {raw_area}".strip()
 
         if zip_files:
-            prob_zip_url, prob_zip_name = "", ""
-            ans_zip_url, ans_zip_name = "", ""
-            for zu, zn in zip_files:
+            prob_z_idx: int | None = None
+            ans_z_idx: int | None = None
+            for z_idx, (_, zn) in enumerate(zip_files):
                 if any(k in zn for k in ("정답", "해답")):
-                    ans_zip_url, ans_zip_name = zu, zn
-                else:
-                    prob_zip_url, prob_zip_name = zu, zn
-            if not prob_zip_url and len(zip_files) >= 1:
-                prob_zip_url, prob_zip_name = zip_files[0]
-            if not ans_zip_url and len(zip_files) >= 2:
-                ans_zip_url, ans_zip_name = zip_files[1]
+                    if ans_z_idx is None:
+                        ans_z_idx = z_idx
+                elif prob_z_idx is None:
+                    prob_z_idx = z_idx
+            if prob_z_idx is None:
+                prob_z_idx = next((i for i in range(len(zip_files)) if i != ans_z_idx), None)
+            if ans_z_idx is None:
+                ans_z_idx = next((i for i in range(len(zip_files)) if i != prob_z_idx), None)
+            prob_zip_url, prob_zip_name = zip_files[prob_z_idx] if prob_z_idx is not None else ("", "")
+            ans_zip_url, ans_zip_name = zip_files[ans_z_idx] if ans_z_idx is not None else ("", "")
             if not prob_zip_url:
                 continue
 
@@ -398,10 +406,7 @@ def download_kice_item(
         (item.problem_url, item.problem_filename),
         (item.answer_url, item.answer_filename),
     ]
-    prob_tuple: tuple[bytes, str] | None = None
-    ans_tuple: tuple[bytes, str, str] | None = None
     downloaded_list: list[tuple[bytes, str, str]] = []
-
     for cand_url, cand_hint in candidates[:4]:
         raw_bytes, dl_name, _ = download_bytes_safely(
             session, cand_url, referer=referer, max_bytes=max_bytes, timeout=timeout_sec
@@ -412,21 +417,38 @@ def download_kice_item(
         kind = classify_pdf_content_kind(raw_bytes, eff_name)
         downloaded_list.append((raw_bytes, eff_name, kind))
 
-    for raw_b, fname, kind in downloaded_list:
-        if kind == "problem" and prob_tuple is None:
-            prob_tuple = (raw_b, fname)
-        elif kind in ("explanation", "answer_key") and ans_tuple is None:
-            ans_tuple = (raw_b, fname, kind)
+    prob_idx: int | None = None
+    ans_idx: int | None = None
+    for idx_d, (_, _, kind) in enumerate(downloaded_list):
+        if kind == "problem" and prob_idx is None:
+            prob_idx = idx_d
+        elif kind in ("explanation", "answer_key") and ans_idx is None and idx_d != prob_idx:
+            ans_idx = idx_d
 
-    if prob_tuple is None and downloaded_list:
-        # 페이지 수가 가장 큰 PDF를 문제지로 폴백 선택
-        by_size = sorted(downloaded_list, key=lambda t: len(t[0]), reverse=True)
-        prob_tuple = (by_size[0][0], by_size[0][1])
-        if ans_tuple is None and len(by_size) >= 2:
-            ans_tuple = (by_size[1][0], by_size[1][1], "answer_key")
+    if len(downloaded_list) >= 2:
+        if prob_idx is None:
+            prob_idx = max(
+                (i for i in range(len(downloaded_list)) if i != ans_idx),
+                key=lambda i: len(downloaded_list[i][0]),
+                default=None,
+            )
+        if ans_idx is None:
+            ans_idx = min(
+                (i for i in range(len(downloaded_list)) if i != prob_idx),
+                key=lambda i: len(downloaded_list[i][0]),
+                default=None,
+            )
 
-    if prob_tuple is None or ans_tuple is None:
+    if prob_idx is None or ans_idx is None or prob_idx == ans_idx:
         raise ValueError("KICE 파일에서 문제지·정답표 PDF 쌍을 정확히 분리하지 못했습니다.")
+
+    prob_tuple = (downloaded_list[prob_idx][0], downloaded_list[prob_idx][1])
+    raw_ans_b, raw_ans_name, raw_ans_kind = downloaded_list[ans_idx]
+    ans_tuple = (
+        raw_ans_b,
+        raw_ans_name,
+        raw_ans_kind if raw_ans_kind in ("explanation", "answer_key") else "answer_key",
+    )
 
     p_bytes = slice_odd_type_pdf_if_bundled(prob_tuple[0])
     a_bytes = slice_odd_type_pdf_if_bundled(ans_tuple[0])

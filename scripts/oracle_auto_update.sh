@@ -48,7 +48,9 @@ payload = {
     'pid': os.getpid(),
     'target_hash': '${REMOTE_HASH:0:7}',
 }
-p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+tmp_p = p.with_name(p.name + '.tmp')
+tmp_p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+os.replace(tmp_p, p)
 " 2>/dev/null || true
 }
 

@@ -529,6 +529,115 @@ class IngestQueueTests(unittest.TestCase):
         self.assertEqual(statuses[-1], "failed")
         self.assertIn("한도", job_res.items[-1].result_message)
 
+    def test_phase1a_year_normalization_subject_counts_and_drain_safety(self) -> None:
+        from src.ingest_queue.completeness import (
+            expected_question_count_for_subject,
+            max_allowed_question_count_for_subject,
+        )
+        from src.ingest_queue.processor import _resolve_cover_for_exam_pair
+        from src.ingest_queue.store import IngestQueueStore
+        from src.models.question import (
+            infer_subject_category,
+            normalize_exam_title_year,
+            normalize_exam_year,
+        )
+
+        # 1) 연도 정규화: 일반 'YYYY년' 고3 6/9/수능 비이중감산 + 예시문항 보존
+        self.assertEqual(
+            normalize_exam_year("2025", text="2025년 6월 고3 수학", month="6월", grade="고3", current_year=2026),
+            "2025",
+        )
+        self.assertEqual(
+            normalize_exam_year("2026", text="2026학년도 6월 고3 모의평가", month="6월", grade="고3", current_year=2026),
+            "2025",
+        )
+        self.assertEqual(
+            normalize_exam_year(
+                "2028",
+                text="2028학년도 대학수학능력시험 예시문항 통합사회",
+                month="11월",
+                grade="고3",
+                current_year=2026,
+            ),
+            "2028",
+        )
+        self.assertEqual(
+            normalize_exam_title_year("2028학년도 대학수학능력시험 예시문항 통합사회", current_year=2026),
+            "2028학년도 대학수학능력시험 예시문항 통합사회",
+        )
+
+        # 크롤러 힌트(이미 2025년으로 정규화된 6월 고3 수학)가 스캔 PDF에서 2024년으로 이중 감산되지 않아야 함
+        pair = DownloadedExamPair(
+            exam_name_hint="2025년 6월 고3 수학",
+            subject_category_hint="수학",
+            subject_name_hint="수학",
+            prob_bytes=b"%PDF-scan",
+            prob_filename="2025_6_math.pdf",
+            ans_bytes=b"%PDF-ans",
+            ans_filename="ans.pdf",
+            answer_kind="explanation",
+        )
+        with patch(
+            "src.ingest_queue.processor._detect_single_exam_cover",
+            side_effect=lambda *a, **kw: (
+                {
+                    "year": kw["hint_meta"]["year"],
+                    "month": kw["hint_meta"]["month"],
+                    "grade": kw["hint_meta"]["grade"],
+                    "subject": kw["hint_meta"]["subject"],
+                    "exam_title": f"{kw['hint_meta']['year']}년 {kw['hint_meta']['month']} {kw['hint_meta']['grade']} {kw['hint_meta']['subject']}",
+                },
+                False,
+                False,
+            ),
+        ):
+            resolved_name, resolved_cat = _resolve_cover_for_exam_pair(pair, "fake-key")
+        self.assertEqual(resolved_name, "2025년 6월 고3 수학")
+        self.assertEqual(resolved_cat, "수학")
+
+        # 2) 2022 개정 과목 대분류 오분류 및 대학수학능력시험 문자열 충돌 방지
+        self.assertEqual(infer_subject_category("화법과 언어"), "국어")
+        self.assertEqual(infer_subject_category("인문학과 윤리"), "사회")
+        self.assertEqual(infer_subject_category("과학의 역사와 문화"), "과학")
+        self.assertEqual(infer_subject_category("경제 수학"), "수학")
+        self.assertEqual(infer_subject_category("영미 문학 읽기"), "영어")
+        self.assertEqual(infer_subject_category("역학과 에너지"), "과학")
+        self.assertEqual(infer_subject_category("기후변화와 지속가능한 세계"), "사회")
+        self.assertEqual(infer_subject_category("", exam_title="2025학년도 대학수학능력시험 영어"), "영어")
+
+        # 3) 문항 수 판별: '대학수학능력시험 물리학1' -> 20, 고1 통합과학 -> 20, 예시문항 통합사회 -> 25
+        self.assertEqual(
+            expected_question_count_for_subject("과학", "2025년 11월 대학수학능력시험 물리학1"),
+            20,
+        )
+        self.assertEqual(
+            max_allowed_question_count_for_subject("과학", "2025년 11월 대학수학능력시험 물리학1"),
+            20,
+        )
+        self.assertEqual(expected_question_count_for_subject("과학", "2026년 9월 고1 통합과학"), 20)
+        self.assertEqual(
+            expected_question_count_for_subject("사회", "2028학년도 대학수학능력시험 예시문항 통합사회"),
+            25,
+        )
+
+        # 4) 손상된 .update_pending heartbeat_at 시 mtime 폴백으로 영구 동결 해제 + _safe_spool_rel 접두사 우회 차단
+        import os
+
+        store = IngestQueueStore(self.storage)
+        store.update_pending_path.parent.mkdir(parents=True, exist_ok=True)
+        store.update_pending_path.write_text(
+            json.dumps({"heartbeat_at": "NOT-AN-ISO-DATE"}),
+            encoding="utf-8",
+        )
+        old_ts = time.time() - 600.0
+        os.utime(store.update_pending_path, (old_ts, old_ts))
+        active, _ = store.is_update_drain_active(stale_ttl_sec=180.0)
+        self.assertFalse(active)
+        self.assertFalse(store.update_pending_path.exists())
+
+        sibling_escape = f"../{store.spool_dir.name}_evil/secret.pdf"
+        self.assertIsNone(store._safe_spool_rel(sibling_escape))
+
 
 if __name__ == "__main__":
     unittest.main()

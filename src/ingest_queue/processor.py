@@ -61,7 +61,15 @@ def _resolve_cover_for_exam_pair(
     username: str | None = None,
 ) -> tuple[str, str]:
     """문제지 PDF 표지와 크롤링/파일명 힌트를 교차 판독해 (표준 회차명, 대분류 과목)을 확정한다."""
-    hint_meta = parse_exam_header_locally(pair.exam_name_hint or "", filename=pair.prob_filename) or {}
+    hint_raw = (pair.exam_name_hint or "").strip()
+    hint_meta = (
+        parse_exam_header_locally(
+            hint_raw,
+            filename=pair.prob_filename,
+            already_normalized_year=("학년도" not in hint_raw),
+        )
+        or {}
+    )
     hint_subj_raw = (pair.subject_name_hint or "").strip()
     if hint_subj_raw:
         cur_hint_subj = (hint_meta.get("subject") or "").strip()

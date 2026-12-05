@@ -61,8 +61,8 @@ def _has_nonempty_pdf_file(
     return False
 
 
-def _expected_max_q_for_category(subject_category: str) -> int:
-    return expected_question_count_for_subject(subject_category)
+def _expected_max_q_for_category(subject_category: str, exam_name: str = "") -> int:
+    return expected_question_count_for_subject(subject_category, exam_name)
 
 
 def _is_valid_answer(answer: str, subject_category: str) -> bool:
@@ -171,7 +171,7 @@ def _audit_exam_group_l1(
         )
 
     present_qs = set(counts_by_q.keys())
-    expected_max = max(_expected_max_q_for_category(subj), max(present_qs) if present_qs else 0)
+    expected_max = max(_expected_max_q_for_category(subj, exam_name), max(present_qs) if present_qs else 0)
     if expected_max > 0:
         missing_qs = [n for n in range(1, expected_max + 1) if n not in present_qs]
         if missing_qs:

@@ -306,54 +306,156 @@ class MixedPdfClassificationOutput(BaseModel):
     items: list[MixedPdfRoleItem] = Field(default_factory=list)
 
 
+_EXACT_SUBJECT_CATEGORY_PAIRS: tuple[tuple[str, SubjectCategory], ...] = tuple(
+    sorted(
+        (
+            # 한국사
+            ("한국근현대사", "한국사"),
+            ("한국사1", "한국사"),
+            ("한국사2", "한국사"),
+            ("한국사", "한국사"),
+            # 국어 (2022 + 2015)
+            ("독서토론과글쓰기", "국어"),
+            ("직무의사소통", "국어"),
+            ("매체의사소통", "국어"),
+            ("언어생활탐구", "국어"),
+            ("주제탐구독서", "국어"),
+            ("화법과언어", "국어"),
+            ("독서와작문", "국어"),
+            ("화법과작문", "국어"),
+            ("언어와매체", "국어"),
+            ("문학과영상", "국어"),
+            ("공통국어1", "국어"),
+            ("공통국어2", "국어"),
+            ("국어", "국어"),
+            ("화작", "국어"),
+            ("언매", "국어"),
+            # 영어 (2022 + 2015) - '영미문학읽기', '세계문화와영어' 등이 '문학'/'문화'보다 우선
+            ("심화영어독해와작문", "영어"),
+            ("영어독해와작문", "영어"),
+            ("영어발표와토론", "영어"),
+            ("실생활영어회화", "영어"),
+            ("세계문화와영어", "영어"),
+            ("영미문학읽기", "영어"),
+            ("공통영어1", "영어"),
+            ("공통영어2", "영어"),
+            ("기본영어1", "영어"),
+            ("기본영어2", "영어"),
+            ("심화영어", "영어"),
+            ("직무영어", "영어"),
+            ("미디어영어", "영어"),
+            ("영어Ⅰ", "영어"),
+            ("영어Ⅱ", "영어"),
+            ("영어1", "영어"),
+            ("영어2", "영어"),
+            # 수학 (2022 + 2015) - '경제수학', '수학과문화' 등이 '경제'/'문화'보다 우선
+            ("인공지능수학", "수학"),
+            ("수학과제탐구", "수학"),
+            ("수학과문화", "수학"),
+            ("공통수학1", "수학"),
+            ("공통수학2", "수학"),
+            ("기본수학1", "수학"),
+            ("기본수학2", "수학"),
+            ("확률과통계", "수학"),
+            ("경제수학", "수학"),
+            ("직무수학", "수학"),
+            ("실용통계", "수학"),
+            ("미적분Ⅰ", "수학"),
+            ("미적분Ⅱ", "수학"),
+            ("미적분1", "수학"),
+            ("미적분2", "수학"),
+            ("미적분", "수학"),
+            ("대수", "수학"),
+            ("기하", "수학"),
+            # 과학 (2022 + 2015) - '과학의역사와문화' 등이 '역사'/'문화'보다 우선
+            ("기후변화와환경생태", "과학"),
+            ("과학의역사와문화", "과학"),
+            ("과학탐구실험1", "과학"),
+            ("과학탐구실험2", "과학"),
+            ("화학반응의세계", "과학"),
+            ("세포와물질대사", "과학"),
+            ("지구시스템과학", "과학"),
+            ("융합과학탐구", "과학"),
+            ("전자기와양자", "과학"),
+            ("행성우주과학", "과학"),
+            ("역학과에너지", "과학"),
+            ("물질과에너지", "과학"),
+            ("생물의유전", "과학"),
+            ("통합과학1", "과학"),
+            ("통합과학2", "과학"),
+            ("통합과학", "과학"),
+            ("생명과학", "과학"),
+            ("지구과학", "과학"),
+            ("물리학", "과학"),
+            ("물리", "과학"),
+            ("화학", "과학"),
+            # 사회 (2022 + 2015) - '인문학과윤리' 등이 '문학'보다 우선
+            ("기후변화와지속가능한세계", "사회"),
+            ("역사로탐구하는현대세계", "사회"),
+            ("동아시아역사기행", "사회"),
+            ("국제관계의이해", "사회"),
+            ("금융과경제생활", "사회"),
+            ("세계시민과지리", "사회"),
+            ("현대사회와윤리", "사회"),
+            ("도시의미래탐구", "사회"),
+            ("한국지리탐구", "사회"),
+            ("인문학과윤리", "사회"),
+            ("사회문제탐구", "사회"),
+            ("윤리문제탐구", "사회"),
+            ("생활과윤리", "사회"),
+            ("윤리와사상", "사회"),
+            ("사회와문화", "사회"),
+            ("사회·문화", "사회"),
+            ("사회문화", "사회"),
+            ("통합사회1", "사회"),
+            ("통합사회2", "사회"),
+            ("통합사회", "사회"),
+            ("동아시아사", "사회"),
+            ("한국지리", "사회"),
+            ("세계지리", "사회"),
+            ("정치와법", "사회"),
+            ("법과사회", "사회"),
+            ("세계사", "사회"),
+            ("여행지리", "사회"),
+            ("정치", "사회"),
+            ("경제", "사회"),
+        ),
+        key=lambda item: len(item[0]),
+        reverse=True,
+    )
+)
+
+
 def infer_subject_category(
     subject: str,
     exam_title: str = "",
     default: SubjectCategory = "과학",
 ) -> SubjectCategory:
-    """세부 과목명 또는 시험지 제목을 대분류('수학' | '사회' | '과학' | '한국사' | '영어')로 매핑한다."""
+    """세부 과목명 또는 시험지 제목을 대분류('수학' | '사회' | '과학' | '한국사' | '국어' | '영어')로 매핑한다."""
     combined = " ".join(f"{subject or ''} {exam_title or ''}".split()).strip()
     if not combined:
         return default
-    c_low = combined.lower()
-    c_nospace = combined.replace(" ", "")
+    # '대학수학능력시험' 내 '수학' 부분문자열 오탐 차단
+    combined_clean = re.sub(r"대학\s*수학\s*능력\s*시험", " ", combined)
+    c_low = combined_clean.lower()
+    c_nospace = combined_clean.replace(" ", "")
 
     # 1) 한국사 최우선 매칭 (독립 대분류)
     if any(k in c_nospace for k in ("한국사", "한국근현대사")):
         return "한국사"
 
-    # 2) 국어 매칭 (독서·문학·화법과작문·언어와매체)
-    if any(k in c_nospace for k in ("국어", "독서", "문학", "화법과작문", "언어와매체", "화작", "언매")):
+    # 2) 최장 일치 2022/2015 공식 과목명 우선 매칭
+    for tok, cat in _EXACT_SUBJECT_CATEGORY_PAIRS:
+        if tok in c_nospace:
+            return cat
+
+    # 3) 포괄 키워드 폴백 매칭
+    if any(k in c_nospace for k in ("독서", "문학")):
         return "국어"
-
-    # 2) 구체적인 과목명 매칭 (사회탐구 / 과학탐구 / 수학 / 영어)
-    social_exact = (
-        "세계사",
-        "동아시아사",
-        "한국지리",
-        "세계지리",
-        "생활과윤리",
-        "윤리와사상",
-        "경제",
-        "정치와법",
-        "사회·문화",
-        "사회문화",
-        "통합사회",
-    )
-    if any(k in c_nospace for k in social_exact):
-        return "사회"
-
-    science_exact = ("물리학", "물리", "화학", "생명과학", "지구과학", "통합과학")
-    if any(k in c_nospace for k in science_exact):
-        return "과학"
-
-    if any(k in c_nospace for k in ("수학", "미적분", "기하", "확률과통계", "확률", "통계", "대수")):
+    if any(k in c_nospace for k in ("수학", "확률", "통계")):
         return "수학"
-
     if "영어" in c_nospace or "english" in c_low:
         return "영어"
-
-    # 3) 포괄 키워드 매칭
     if any(k in c_nospace for k in ("사회", "사탐", "역사", "지리", "윤리", "사상", "정치", "법", "문화")):
         return "사회"
     if any(k in c_nospace for k in ("과학", "과탐", "생명", "지구")):
@@ -370,13 +472,14 @@ def normalize_exam_year(
     exam_title: str = "",
     month: str = "",
     grade: str = "",
+    current_year: int | None = None,
 ) -> str:
     """PDF 첫 페이지 텍스트·파일명·AI 추출 회차명에서 실제 시행 연도를 표준화한다.
 
     규칙:
-    1. 고3 모의고사 중 '대학수학능력시험' 글자가 검출되면 연도에 -1
-    2. 혹은 고3이면서 6월 / 9월 / 수능일 경우 연도에 -1
-    3. 나머지는 연도 그대로 유지
+    1. '예시문항'은 인쇄된 연도를 감산 없이 보존한다.
+    2. 고3 모의고사 중 6월/9월/수능이면서 명시적 '학년도' 표기가 있거나(또는 시행연도가 현재 연도보다 미래인 경우)에만 연도에 -1 한다.
+    3. 이미 'YYYY년'으로 정규화된 과거·현재 연도는 재감산하지 않는다.
     """
     combined = " ".join(str(x).strip() for x in (text, exam_title, filename) if str(x or "").strip())
     c_nospace = combined.replace(" ", "")
@@ -402,6 +505,9 @@ def normalize_exam_year(
     if base_year is None:
         return ""
 
+    if "예시문항" in c_nospace:
+        return str(base_year)
+
     # 월·학년 추출 (인자 우선, 없으면 combined에서 추출)
     eff_month = (month or "").strip()
     if not eff_month:
@@ -424,7 +530,10 @@ def normalize_exam_year(
     )
 
     if is_g3_target:
-        return str(base_year - 1)
+        eff_cur_yr = int(current_year) if current_year is not None else datetime.now().year
+        has_school_year = bool(re.search(rf"{base_year}\s*학년도", combined))
+        if has_school_year or base_year > eff_cur_yr:
+            return str(base_year - 1)
     return str(base_year)
 
 
@@ -440,6 +549,8 @@ def normalize_exam_title_year(
     if not title:
         return ""
     title = re.sub(r"고\s+([123])", r"고\1", title)
+    if "예시문항" in title:
+        return title
     ym = re.search(r"(20\d{2})\s*(학년도|년)", title)
     if not ym:
         return title
@@ -453,6 +564,7 @@ def normalize_exam_title_year(
         text=text,
         filename=filename,
         exam_title=title,
+        current_year=cur_yr,
     )
     if not norm_yr:
         return title

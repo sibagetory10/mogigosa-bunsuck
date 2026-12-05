@@ -109,7 +109,12 @@ def build_standardized_exam_title(
     return " ".join(t for t in tokens if t).strip()
 
 
-def parse_exam_header_locally(first_page_text: str, filename: str = "") -> dict[str, str] | None:
+def parse_exam_header_locally(
+    first_page_text: str,
+    filename: str = "",
+    *,
+    already_normalized_year: bool = False,
+) -> dict[str, str] | None:
     """
     1페이지 상단 텍스트(및 보조 파일명)에서 시행 년도·월·학년·과목·표준 회차명을
     정규표현식으로 0.05초 내에 즉시 추출하는 로컬 파서.
@@ -171,13 +176,14 @@ def parse_exam_header_locally(first_page_text: str, filename: str = "") -> dict[
                     subject = s_cand
                 break
 
-    year = normalize_exam_year(
-        year,
-        text=header_text,
-        filename=fname_clean,
-        month=month,
-        grade=grade,
-    )
+    if not already_normalized_year:
+        year = normalize_exam_year(
+            year,
+            text=header_text,
+            filename=fname_clean,
+            month=month,
+            grade=grade,
+        )
 
     found_count = sum(bool(v) for v in (year, month, grade, subject))
     if found_count == 0:

@@ -666,6 +666,30 @@ class TaggingAuditTests(unittest.TestCase):
         self.assertIn("2026년 10월 고2 수학", updated_names)
         self.assertNotIn("2026년 10월 고 2 수학", updated_names)
 
+    def test_l1_audit_passes_exam_name_for_25q_csat_integrated_social(self) -> None:
+        recs_25 = [
+            QuestionRecord(
+                id=f"2028학년도_예시문항_통합사회__Q{q:02d}",
+                exam_name="2028학년도 대학수학능력시험 예시문항 통합사회",
+                q_num=q,
+                subject_category="사회",
+                curriculum_subject="통합사회1",
+                unit_name="인권",
+                min_grade=1,
+                core_principles=["인권"],
+                standard_code="10통사1-01-01",
+                standard_codes=["10통사1-01-01"],
+                grade_evidence="고1 공통",
+                answer="1",
+                official_explanation="해설 본문입니다.",
+            )
+            for q in range(1, 21)
+        ]
+        self.storage.save_db(recs_25, sync_local_organized=False)
+        rep = run_l1_audit(self.storage, check_files=False)
+        codes = {iss.rule_code for iss in rep.issues}
+        self.assertIn("EXAM_MISSING_QNUM", codes)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -197,8 +197,8 @@ def _detect_single_exam_cover(
                 merged_grade,
                 merged_subject,
             )
-            merged_title = normalize_exam_title_year(
-                rebuilt_ai_title or (ai_meta.exam_title or parsed_local.get("exam_title") or "").strip(),
+            merged_title = rebuilt_ai_title or normalize_exam_title_year(
+                (ai_meta.exam_title or parsed_local.get("exam_title") or "").strip(),
                 text=p1_text,
                 filename=prob_name,
             )

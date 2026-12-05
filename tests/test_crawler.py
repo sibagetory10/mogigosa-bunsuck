@@ -463,6 +463,67 @@ class CrawlerTests(unittest.TestCase):
         self.assertEqual(summary[0]["status"], "skipped")
         self.assertIn("다운로드 전", summary[0]["message"])
 
+    def test_download_kice_item_never_assigns_same_pdf_to_both_prob_and_ans(self) -> None:
+        from src.crawler.kice import download_kice_item
+        from src.crawler.models import CrawledExamItem
+
+        pdf_small = _make_pdf_with_pages(["1번 정답 3 배점 2점"])
+        pdf_large = _make_pdf_with_pages(["1. 다음 글의 내용으로 가장 적절한 것은?"] * 3)
+        item = CrawledExamItem(
+            item_id="kice_dup_guard",
+            source="kice",
+            year="2025",
+            month="11월",
+            grade="고3",
+            subject_category="국어",
+            subject_name="국어",
+            title="2026학년도 수능 국어",
+            normalized_exam_name="2025년 11월 고3 국어",
+            is_even_type=False,
+            problem_url="https://www.suneung.re.kr/a.pdf",
+            problem_filename="a.pdf",
+            answer_url="https://www.suneung.re.kr/b.pdf",
+            answer_filename="b.pdf",
+            answer_kind="answer_key",
+            is_zip_bundle=False,
+            extra_meta={
+                "pdf_candidates": [
+                    ("https://www.suneung.re.kr/a.pdf", "a.pdf"),
+                    ("https://www.suneung.re.kr/b.pdf", "b.pdf"),
+                ]
+            },
+        )
+
+        # 시나리오 1: 둘 다 answer_key로 분류된 경우에도 동일 PDF 중복 할당 금지
+        with (
+            patch(
+                "src.crawler.kice.download_bytes_safely",
+                side_effect=[
+                    (pdf_small, "a.pdf", "application/pdf"),
+                    (pdf_large, "b.pdf", "application/pdf"),
+                ],
+            ),
+            patch("src.crawler.kice.classify_pdf_content_kind", side_effect=["answer_key", "answer_key"]),
+        ):
+            pairs = download_kice_item(item)
+            self.assertEqual(len(pairs), 1)
+            self.assertNotEqual(pairs[0].prob_bytes, pairs[0].ans_bytes)
+
+        # 시나리오 2: 둘 다 problem으로 분류된 경우에도 정상 분리
+        with (
+            patch(
+                "src.crawler.kice.download_bytes_safely",
+                side_effect=[
+                    (pdf_large, "a.pdf", "application/pdf"),
+                    (pdf_small, "b.pdf", "application/pdf"),
+                ],
+            ),
+            patch("src.crawler.kice.classify_pdf_content_kind", side_effect=["problem", "problem"]),
+        ):
+            pairs2 = download_kice_item(item)
+            self.assertEqual(len(pairs2), 1)
+            self.assertNotEqual(pairs2[0].prob_bytes, pairs2[0].ans_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()
