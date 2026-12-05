@@ -439,6 +439,7 @@ def normalize_exam_title_year(
     title = re.sub(r"\s+", " ", (exam_title or "").strip())
     if not title:
         return ""
+    title = re.sub(r"고\s+([123])", r"고\1", title)
     ym = re.search(r"(20\d{2})\s*(학년도|년)", title)
     if not ym:
         return title

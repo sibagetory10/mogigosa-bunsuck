@@ -604,6 +604,68 @@ class TaggingAuditTests(unittest.TestCase):
         fake_issues = [i for i in rep.issues if i.rule_code in ("CURR_FAKE_STANDARD_CODE", "LANG_FAKE_STANDARD_CODE")]
         self.assertEqual({i.question_id for i in fake_issues}, {"soc_fake_econ", "soc_fake_eth"})
 
+    def test_l1_detects_incomplete_title_spacing_and_subject_qcount_mismatch(self) -> None:
+        # 1) 통합사회 25문항 + 연도/월/학년 누락 회차명 -> EXAM_TITLE_INCOMPLETE만 탐지(문항수 초과는 아님)
+        soc_recs = [
+            QuestionRecord(
+                id=f"soc25__Q{q:02d}",
+                exam_name="통합사회",
+                q_num=q,
+                subject_category="사회",
+                curriculum_subject="통합사회1",
+                unit_name="문화",
+                min_grade=1,
+                core_principles=["문화"],
+                standard_code="10통사1-01-01",
+                standard_codes=["10통사1-01-01"],
+                grade_evidence="고1 공통",
+                answer="1",
+                official_explanation="해설 본문입니다.",
+            )
+            for q in range(1, 26)
+        ]
+        # 2) '2026년 10월 고 2 수학' (공백 + 45문항 오분류) -> EXAM_TITLE_YEAR_DRIFT(자동보정) + EXAM_SUBJECT_QCOUNT_MISMATCH
+        math_45_recs = [
+            QuestionRecord(
+                id=f"badmath__Q{q:02d}",
+                exam_name="2026년 10월 고 2 수학",
+                q_num=q,
+                subject_category="수학",
+                curriculum_subject="공통수학1",
+                unit_name="다항식",
+                min_grade=1,
+                core_principles=["다항식"],
+                standard_code="10공수1-01-01",
+                standard_codes=["10공수1-01-01"],
+                grade_evidence="고1 공통",
+                answer="1",
+                official_explanation="해설 본문입니다.",
+            )
+            for q in range(1, 46)
+        ]
+        self.storage.save_db(soc_recs + math_45_recs, sync_local_organized=False)
+
+        rep = run_l1_audit(self.storage, check_files=False)
+        by_exam_codes: dict[str, set[str]] = {}
+        for iss in rep.issues:
+            by_exam_codes.setdefault(iss.exam_name, set()).add(iss.rule_code)
+
+        self.assertIn("EXAM_TITLE_INCOMPLETE", by_exam_codes["통합사회"])
+        self.assertNotIn("EXAM_SUBJECT_QCOUNT_MISMATCH", by_exam_codes["통합사회"])
+        self.assertIn("EXAM_SUBJECT_QCOUNT_MISMATCH", by_exam_codes["2026년 10월 고 2 수학"])
+        self.assertIn("EXAM_TITLE_YEAR_DRIFT", by_exam_codes["2026년 10월 고 2 수학"])
+
+        # '고 2' 공백 자동 보정 검증
+        fix_res = apply_safe_auto_fixes(
+            self.storage,
+            actor_user=self.admin_user,
+            exam_names=["2026년 10월 고 2 수학"],
+        )
+        self.assertEqual(fix_res.renamed_exams, [("2026년 10월 고 2 수학", "2026년 10월 고2 수학")])
+        updated_names = {r.exam_name for r in self.storage.load_db_readonly()}
+        self.assertIn("2026년 10월 고2 수학", updated_names)
+        self.assertNotIn("2026년 10월 고 2 수학", updated_names)
+
 
 if __name__ == "__main__":
     unittest.main()

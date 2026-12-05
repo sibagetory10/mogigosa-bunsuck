@@ -6,7 +6,10 @@ import re
 from typing import TYPE_CHECKING
 
 from src.gemini.usage import _normalize_extracted_answer
-from src.ingest_queue.completeness import expected_question_count_for_subject
+from src.ingest_queue.completeness import (
+    expected_question_count_for_subject,
+    max_allowed_question_count_for_subject,
+)
 from src.models import (
     normalize_english_group_id,
     normalize_exam_title_year,
@@ -191,6 +194,26 @@ def _audit_exam_group_l1(
                 )
             )
 
+    max_allowed = max_allowed_question_count_for_subject(subj, exam_name)
+    max_present = max(present_qs) if present_qs else 0
+    if present_qs and (len(present_qs) > max_allowed or max_present > max_allowed):
+        issues.append(
+            _make_issue(
+                scope="exam",
+                rule_code="EXAM_SUBJECT_QCOUNT_MISMATCH",
+                category="구조/번호",
+                severity="critical",
+                subject_category=subj,
+                exam_name=exam_name,
+                title="과목 대비 문항 수 초과(오분류 의심)",
+                detail=(
+                    f"'{subj}' 표준 최대 {max_allowed}문항이나 현재 {len(present_qs)}문항"
+                    f"(최대 {max_present}번)이 저장되어 있습니다. 과목 오분류 가능성이 높으니 원본 PDF 확인 후 회차 삭제·재수집을 권장합니다."
+                ),
+                data_fingerprint=exam_fp,
+            )
+        )
+
     corrected_title = normalize_exam_title_year(exam_name)
     if corrected_title and corrected_title != exam_name:
         issues.append(
@@ -201,10 +224,38 @@ def _audit_exam_group_l1(
                 severity="warning",
                 subject_category=subj,
                 exam_name=exam_name,
-                title="회차명 시행 연도 표기 보정 필요",
+                title="회차명 표기(연도·학년 공백) 보정 필요",
                 detail=f"`{exam_name}` → `{corrected_title}`로 교정이 필요합니다.",
                 auto_fixable=True,
-                auto_fix_label="회차명 연도 보정",
+                auto_fix_label="회차명 표기 보정",
+                data_fingerprint=exam_fp,
+            )
+        )
+
+    has_year_tok = bool(re.search(r"20\d{2}\s*(?:년|학년도)", exam_name))
+    has_month_tok = bool(re.search(r"(?<!\d)(?:1[0-2]|0?[1-9])\s*월|수능", exam_name))
+    has_grade_tok = bool(re.search(r"고\s*[123]|수능|모의평가|모평", exam_name))
+    missing_title_parts: list[str] = []
+    if not has_year_tok:
+        missing_title_parts.append("시행 연도")
+    if not has_month_tok:
+        missing_title_parts.append("시행 월")
+    if not has_grade_tok:
+        missing_title_parts.append("학년")
+    if missing_title_parts:
+        issues.append(
+            _make_issue(
+                scope="exam",
+                rule_code="EXAM_TITLE_INCOMPLETE",
+                category="구조/번호",
+                severity="warning",
+                subject_category=subj,
+                exam_name=exam_name,
+                title="회차명 필수 표기 누락",
+                detail=(
+                    f"`{exam_name}`에 {', '.join(missing_title_parts)} 정보가 빠져 있습니다. "
+                    "원본 PDF 확인 후 회차명을 수정해 주세요."
+                ),
                 data_fingerprint=exam_fp,
             )
         )

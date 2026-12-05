@@ -13,8 +13,10 @@ from src.gemini import (
     extract_exam_header_metadata,
     match_problem_and_answer_pdfs_with_ai,
 )
-from src.models import normalize_exam_title_year, normalize_exam_year
+from src.models import infer_subject_category, normalize_exam_title_year, normalize_exam_year
 from src.pdf_parser import (
+    _is_valid_subject_token,
+    build_standardized_exam_title,
     extract_exam_metadata_fast,
     extract_first_page_for_metadata,
     extract_pdf_preview_for_pairing,
@@ -34,7 +36,7 @@ _KNOWN_SUBJECT_KEYS: frozenset[str] = frozenset(
 
 
 def _is_complete_local_cover_meta(meta: dict[str, str]) -> bool:
-    """로컬 표지 파싱 결과에 연도·월·학년·구체 과목 4요소가 모두 확정되었는지 판별한다."""
+    """로컬 표지 파싱 결과에 연도·월·학년·구체 과목 4요소와 조합된 exam_title이 모두 확정되었는지 판별한다."""
     year = (meta.get("year") or "").strip().rstrip("년")
     month = (meta.get("month") or "").strip()
     grade = re.sub(r"\s+", "", (meta.get("grade") or "").strip())
@@ -47,7 +49,16 @@ def _is_complete_local_cover_meta(meta: dict[str, str]) -> bool:
         return False
     if not subj or subj in ("탐구", "영역", "과학탐구", "사회탐구", "과학", "사회"):
         return False
-    return subj in _KNOWN_SUBJECT_KEYS
+    if subj not in _KNOWN_SUBJECT_KEYS:
+        return False
+    title_compact = re.sub(r"[\s·]+", "", (meta.get("exam_title") or "").strip())
+    return bool(
+        title_compact
+        and year in title_compact
+        and month in title_compact
+        and grade in title_compact
+        and subj in title_compact
+    )
 
 
 def _pdf_display_basename(raw_name: str) -> str:
@@ -63,6 +74,7 @@ def _detect_single_exam_cover(
     storage_obj: Any = None,
     username: str | None = None,
     hint_meta: dict[str, str] | None = None,
+    trusted_hint: bool = False,
 ) -> tuple[dict[str, str], bool, bool]:
     """단일 문제지 PDF의 1페이지 표지 메타데이터를 1차 PyMuPDF로 판독하고, 누락/스캔 시에만 AI Vision으로 보완한다."""
     parsed_local: dict[str, str] = {
@@ -79,20 +91,55 @@ def _detect_single_exam_cover(
     except Exception:
         has_p1_text = False
 
+    clean_hint: dict[str, str] = {}
     if hint_meta:
-        for k in ("year", "month", "grade", "subject"):
-            if not (parsed_local.get(k) or "").strip() and (hint_meta.get(k) or "").strip():
-                parsed_local[k] = str(hint_meta[k]).strip()
-        if not (parsed_local.get("exam_title") or "").strip():
-            tokens = [
-                f"{parsed_local['year']}년" if parsed_local.get("year") else "",
-                parsed_local.get("month", ""),
-                parsed_local.get("grade", ""),
-                parsed_local.get("subject", ""),
-            ]
-            parsed_local["exam_title"] = " ".join(t for t in tokens if t).strip()
+        clean_hint = {
+            "year": (hint_meta.get("year") or "").strip().rstrip("년"),
+            "month": (hint_meta.get("month") or "").strip(),
+            "grade": re.sub(r"\s+", "", (hint_meta.get("grade") or "").strip()),
+            "subject": re.sub(r"\s+", " ", (hint_meta.get("subject") or "").strip()),
+        }
+        if clean_hint["month"] and clean_hint["month"].isdigit():
+            clean_hint["month"] = f"{int(clean_hint['month'])}월"
+        clean_hint["exam_title"] = build_standardized_exam_title(
+            clean_hint["year"],
+            clean_hint["month"],
+            clean_hint["grade"],
+            clean_hint["subject"],
+        )
 
-    if _is_complete_local_cover_meta(parsed_local) and (has_p1_text or bool(hint_meta)):
+        # 공식 크롤링(EBSi/KICE) 신뢰 힌트가 완전하고 로컬 오탐과 과목 대분류가 충돌하면 공식 힌트 우선 보호
+        if trusted_hint and _is_complete_local_cover_meta(clean_hint):
+            local_subj = (parsed_local.get("subject") or "").strip()
+            hint_subj = clean_hint["subject"]
+            if (
+                not local_subj
+                or not _is_valid_subject_token(local_subj)
+                or infer_subject_category(local_subj) != infer_subject_category(hint_subj)
+            ):
+                parsed_local["subject"] = hint_subj
+            if not (parsed_local.get("year") or "").strip():
+                parsed_local["year"] = clean_hint["year"]
+            if not (parsed_local.get("month") or "").strip():
+                parsed_local["month"] = clean_hint["month"]
+            if not (parsed_local.get("grade") or "").strip():
+                parsed_local["grade"] = clean_hint["grade"]
+        else:
+            for k in ("year", "month", "grade", "subject"):
+                if not (parsed_local.get(k) or "").strip() and clean_hint.get(k):
+                    parsed_local[k] = clean_hint[k]
+
+        parsed_local["grade"] = re.sub(r"\s+", "", (parsed_local.get("grade") or "").strip())
+        rebuilt_title = build_standardized_exam_title(
+            parsed_local.get("year", ""),
+            parsed_local.get("month", ""),
+            parsed_local.get("grade", ""),
+            parsed_local.get("subject", ""),
+        )
+        if rebuilt_title:
+            parsed_local["exam_title"] = rebuilt_title
+
+    if _is_complete_local_cover_meta(parsed_local) and (has_p1_text or bool(clean_hint)):
         norm_title = normalize_exam_title_year(
             (parsed_local.get("exam_title") or "").strip(),
             filename=prob_name,
@@ -113,30 +160,48 @@ def _detect_single_exam_cover(
                     first_page_text=p1_text,
                     first_page_png_bytes=p1_png,
                     filename=prob_name,
-                    service_tier="flex",
+                    service_tier="standard",
                 )
             raw_ai_year = (ai_meta.year or "").strip().rstrip("년")
-            merged_month = (ai_meta.month or parsed_local.get("month") or "").strip()
+            merged_month = (ai_meta.month or parsed_local.get("month") or clean_hint.get("month") or "").strip()
             if merged_month and not merged_month.endswith("월"):
                 merged_month = f"{merged_month}월"
-            merged_grade = (ai_meta.grade or parsed_local.get("grade") or "").strip()
-            merged_subject = (ai_meta.subject or parsed_local.get("subject") or "").strip()
-            merged_year = normalize_exam_year(
-                raw_ai_year,
-                text=p1_text,
-                filename=prob_name,
-                exam_title=ai_meta.exam_title or "",
-                month=merged_month,
-                grade=merged_grade,
-            ) or parsed_local.get("year", "")
-            if merged_year and merged_month and merged_grade and merged_subject:
-                merged_title = f"{merged_year}년 {merged_month} {merged_grade} {merged_subject}"
-            else:
-                merged_title = normalize_exam_title_year(
-                    (ai_meta.exam_title or parsed_local.get("exam_title") or "").strip(),
+            merged_grade = re.sub(
+                r"\s+",
+                "",
+                (ai_meta.grade or parsed_local.get("grade") or clean_hint.get("grade") or "").strip(),
+            )
+            merged_subject = re.sub(
+                r"\s+",
+                " ",
+                (ai_meta.subject or parsed_local.get("subject") or clean_hint.get("subject") or "").strip(),
+            )
+            if trusted_hint and clean_hint.get("subject") and merged_subject:
+                if infer_subject_category(merged_subject) != infer_subject_category(clean_hint["subject"]):
+                    merged_subject = clean_hint["subject"]
+            merged_year = (
+                normalize_exam_year(
+                    raw_ai_year,
                     text=p1_text,
                     filename=prob_name,
+                    exam_title=ai_meta.exam_title or "",
+                    month=merged_month,
+                    grade=merged_grade,
                 )
+                or parsed_local.get("year", "")
+                or clean_hint.get("year", "")
+            )
+            rebuilt_ai_title = build_standardized_exam_title(
+                merged_year,
+                merged_month,
+                merged_grade,
+                merged_subject,
+            )
+            merged_title = normalize_exam_title_year(
+                rebuilt_ai_title or (ai_meta.exam_title or parsed_local.get("exam_title") or "").strip(),
+                text=p1_text,
+                filename=prob_name,
+            )
             parsed_local = {
                 "year": merged_year,
                 "month": merged_month,

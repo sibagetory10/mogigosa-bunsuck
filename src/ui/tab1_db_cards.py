@@ -421,7 +421,7 @@ def _render_exam_coverage_board(ctx: AppContext, db_records: Sequence[QuestionRe
             row
             for row in sorted(registered_map.values(), key=lambda x: x["회차명"], reverse=True)
             if (f_subj == "전체" or row["과목"] == f_subj)
-            and (f_grade == "전체" or f_grade in row["회차명"])
+            and (f_grade == "전체" or f_grade in re.sub(r"\s+", "", row["회차명"]))
             and (f_year == "전체" or f_year in row["회차명"])
         ]
         miss_rows = [

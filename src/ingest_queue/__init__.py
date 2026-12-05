@@ -16,6 +16,10 @@ _EXPORT_MAP: dict[str, tuple[str, str]] = {
     "dict_to_crawled_item": ("src.ingest_queue.models", "dict_to_crawled_item"),
     "recompute_job_status": ("src.ingest_queue.models", "recompute_job_status"),
     "ExamCompletenessInfo": ("src.ingest_queue.completeness", "ExamCompletenessInfo"),
+    "diagnose_subject_vs_crops_mismatch": (
+        "src.ingest_queue.completeness",
+        "diagnose_subject_vs_crops_mismatch",
+    ),
     "expected_question_count_for_subject": (
         "src.ingest_queue.completeness",
         "expected_question_count_for_subject",
@@ -23,6 +27,10 @@ _EXPORT_MAP: dict[str, tuple[str, str]] = {
     "find_partial_exams": ("src.ingest_queue.completeness", "find_partial_exams"),
     "inspect_exam_completeness": ("src.ingest_queue.completeness", "inspect_exam_completeness"),
     "lookup_exam_completeness": ("src.ingest_queue.completeness", "lookup_exam_completeness"),
+    "max_allowed_question_count_for_subject": (
+        "src.ingest_queue.completeness",
+        "max_allowed_question_count_for_subject",
+    ),
     "normalize_exam_identity": ("src.ingest_queue.completeness", "normalize_exam_identity"),
     "IngestQueueStore": ("src.ingest_queue.store", "IngestQueueStore"),
     "IngestQueueManager": ("src.ingest_queue.manager", "IngestQueueManager"),

@@ -9,7 +9,10 @@ from typing import Any, Callable
 
 from src.config import EXAM_NO_ANSWER_SOLVER_MODEL, EXAM_TAGGING_MODEL, MODEL_LABELS
 from src.curriculum_2022 import build_tagging_grounding_context
-from src.ingest_queue.completeness import expected_question_count_for_subject
+from src.ingest_queue.completeness import (
+    expected_question_count_for_subject,
+    max_allowed_question_count_for_subject,
+)
 from src.gemini import (
     analyze_english_exam_pdf_batch_with_gemini,
     analyze_english_question_with_gemini,
@@ -150,12 +153,18 @@ def _crop_single_exam_pdf(
                         f"{model_disp} Vision으로 1페이지씩 순차 탐지합니다..."
                     )
             existing_by_q: dict[int, CroppedQuestion] = {c.q_num: c for c in crops}
+            vision_max_q = max_allowed_question_count_for_subject("", subject_hint)
             with _usage_scope(storage_obj=storage_obj, username=username):
                 for step_i, p_num in enumerate(target_vision_pages, start=1):
                     if cancel_check and cancel_check():
                         break
                     page_png = render_pdf_page_png(prob_bytes, p_num, dpi=180)
-                    boxes = detect_scanned_question_boxes(api_key, EXAM_TAGGING_MODEL, page_png)
+                    boxes = detect_scanned_question_boxes(
+                        api_key,
+                        EXAM_TAGGING_MODEL,
+                        page_png,
+                        max_q_num=vision_max_q,
+                    )
                     boxes.sort(key=lambda b: (0 if b.xmin < 500 else 1, b.ymin, b.xmin))
                     for b in boxes:
                         if b.q_num in existing_by_q:

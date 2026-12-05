@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Any, Sequence
 
 from src.models.question import QuestionRecord, normalize_exam_title_year
 
@@ -160,6 +160,85 @@ def expected_question_count_for_subject(subject_category: str, exam_name: str = 
     ):
         return 20
     return 0
+
+
+def max_allowed_question_count_for_subject(subject_category: str, exam_name: str = "") -> int:
+    """과목 대분류·회차명 기준 표준 최대 허용 문항 수를 반환한다 (통합사회·통합과학은 25, 그 외 탐구/한국사는 20)."""
+    hint = f"{subject_category or ''} {exam_name or ''}".strip()
+    if any(k in hint for k in ("국어", "영어", "화법과 작문", "언어와 매체")):
+        return 45
+    if any(k in hint for k in ("수학", "미적분", "기하", "확률과 통계", "확률", "대수")):
+        return 30
+    if any(k in hint for k in ("통합사회", "통합과학")):
+        return 25
+    if any(
+        k in hint
+        for k in (
+            "사회",
+            "과학",
+            "한국사",
+            "물리",
+            "화학",
+            "생명",
+            "지구",
+            "윤리",
+            "지리",
+            "경제",
+            "정치",
+            "사회·문화",
+            "사회문화",
+            "역사",
+            "세계사",
+            "동아시아사",
+        )
+    ):
+        return 20
+    return 45
+
+
+def diagnose_subject_vs_crops_mismatch(
+    subject_category: str,
+    exam_name: str,
+    crops: Sequence[Any],
+) -> tuple[bool, str, str]:
+    """
+    크롭된 문항 수·최대 번호가 판정된 과목의 표준 상한을 초과하는지 교차 검증한다.
+    반환: (불일치_여부, 추정_실제_대분류, 사유)
+    """
+    if not crops:
+        return False, "", ""
+    max_allowed = max_allowed_question_count_for_subject(subject_category, exam_name)
+    q_nums = [int(getattr(c, "q_num", 0) or 0) for c in crops]
+    max_q = max(q_nums, default=0)
+    total_crops = len(crops)
+    if total_crops <= max_allowed and max_q <= max_allowed:
+        return False, "", ""
+
+    reason = (
+        f"'{subject_category}' 표준 최대 {max_allowed}문항이나 "
+        f"{total_crops}문항(최대 {max_q}번)이 크롭됨"
+    )
+    inferred = ""
+    blob = "\n".join(str(getattr(c, "extracted_text", "") or "") for c in crops)
+    if max_q >= 31 or total_crops >= 31:
+        ascii_cnt = sum(1 for ch in blob if ("a" <= ch <= "z") or ("A" <= ch <= "Z"))
+        hangul_cnt = sum(1 for ch in blob if "가" <= ch <= "힣")
+        alpha_ratio = ascii_cnt / max(1, ascii_cnt + hangul_cnt)
+        eng_cues = sum(
+            1
+            for kw in ("대화를 듣고", "다음을 듣고", "밑줄 친 부분 중, 어법상", "다음 글의 주제로", "다음 글의 제목으로", "글의 흐름으로 보아")
+            if kw in blob
+        )
+        kor_cues = sum(
+            1
+            for kw in ("다음 글을 읽고 물음에 답하시오", "윗글의", "윗글에 대한", "[A]", "<보기>", "화법", "작문")
+            if kw in blob
+        )
+        if alpha_ratio >= 0.35 or eng_cues >= 2:
+            inferred = "영어"
+        elif hangul_cnt >= 300 and (kor_cues >= 1 or alpha_ratio < 0.20):
+            inferred = "국어"
+    return True, inferred, reason
 
 
 @dataclass(frozen=True)

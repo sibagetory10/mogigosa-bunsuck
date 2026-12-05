@@ -79,11 +79,14 @@ def _extract_subject_name_from_ebsi_title(title: str, area_cat: str) -> str:
     cleaned = re.sub(r"\s+", " ", (title or "").replace("\xa0", " ")).strip()
     cleaned = _AGENCY_PAREN_RE.sub(" ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    # 괄호 안 과목이 명시된 경우 보존 (예: "과학탐구(물리학Ⅰ)")
+    # 괄호 안 과목이 명시된 경우 보존 (예: "과학탐구(물리학Ⅰ)"), 단 "(고 2)"/"(홀수형)" 등 비과목 제외
     paren_m = re.search(r"(?:탐구|영역)\s*\(\s*([^)]+)\s*\)", cleaned)
     if paren_m:
-        cand = paren_m.group(1).strip()
-        if cand:
+        cand = re.sub(r"\s+", " ", paren_m.group(1).strip())
+        if cand and not re.fullmatch(
+            r"(?:고\s*[123]|제?\s*[123]\s*학년|홀수형?|짝수형?|가형|나형|공통|선택)",
+            cand,
+        ):
             return cand
     stripped = _TITLE_NOISE_RE.sub(" ", cleaned)
     stripped = re.sub(r"[\[\]()]+", " ", stripped)

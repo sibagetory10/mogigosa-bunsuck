@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -18,8 +19,10 @@ from src.auth import (
 from src.crawler import DownloadedExamPair, download_crawled_item
 from src.ingest_queue.completeness import (
     ExamCompletenessInfo,
+    diagnose_subject_vs_crops_mismatch,
     inspect_exam_completeness,
     lookup_exam_completeness,
+    max_allowed_question_count_for_subject,
     normalize_exam_identity,
 )
 from src.ingest_queue.models import IngestItemRecord, IngestJobRecord, dict_to_crawled_item
@@ -30,7 +33,10 @@ from src.models import (
     normalize_korean_group_id,
 )
 from src.pdf_parser import extract_exam_metadata_fast
-from src.pdf_parser.metadata_and_pairing import parse_exam_header_locally
+from src.pdf_parser.metadata_and_pairing import (
+    build_standardized_exam_title,
+    parse_exam_header_locally,
+)
 from src.ui.common import _ensure_token_quota
 from src.ui.tab1_pairing import _detect_single_exam_cover
 from src.ui.tab1_tagging import _crop_single_exam_pdf, _tag_and_save_single_exam
@@ -45,6 +51,144 @@ _INFLIGHT_EXAMS: set[str] = set()
 ProgressCallback = Callable[[float, str], None]
 LogCallback = Callable[[str], None]
 CancelCheck = Callable[[], bool]
+
+
+def _resolve_cover_for_exam_pair(
+    pair: DownloadedExamPair,
+    verified_key: str,
+    *,
+    storage: StorageManager | None = None,
+    username: str | None = None,
+) -> tuple[str, str]:
+    """문제지 PDF 표지와 크롤링/파일명 힌트를 교차 판독해 (표준 회차명, 대분류 과목)을 확정한다."""
+    hint_meta = parse_exam_header_locally(pair.exam_name_hint or "", filename=pair.prob_filename) or {}
+    hint_subj_raw = (pair.subject_name_hint or "").strip()
+    if hint_subj_raw:
+        cur_hint_subj = (hint_meta.get("subject") or "").strip()
+        if not cur_hint_subj or (
+            pair.subject_category_hint
+            and infer_subject_category(cur_hint_subj, default=pair.subject_category_hint)
+            != pair.subject_category_hint
+        ):
+            hint_meta["subject"] = hint_subj_raw
+
+    is_trusted_hint = bool(
+        pair.subject_category_hint
+        and hint_meta.get("year")
+        and hint_meta.get("month")
+        and hint_meta.get("grade")
+        and hint_meta.get("subject")
+    )
+    parsed_local, _, _ = _detect_single_exam_cover(
+        pair.prob_bytes,
+        pair.prob_filename,
+        verified_key,
+        storage_obj=storage,
+        username=username,
+        hint_meta=hint_meta or None,
+        trusted_hint=is_trusted_hint,
+    )
+    raw_title = (parsed_local.get("exam_title") or "").strip()
+    has_year = bool(re.search(r"20\d{2}", raw_title))
+    has_grade = bool(re.search(r"고\s*[123]", raw_title))
+    if (not raw_title or not has_year or not has_grade) and is_trusted_hint:
+        rebuilt_hint = build_standardized_exam_title(
+            hint_meta.get("year", ""),
+            hint_meta.get("month", ""),
+            hint_meta.get("grade", ""),
+            hint_meta.get("subject", ""),
+        )
+        if rebuilt_hint:
+            raw_title = rebuilt_hint
+    if not raw_title:
+        raw_title = (
+            (pair.exam_name_hint or "").strip()
+            or os.path.splitext(pair.prob_filename)[0].replace("_", " ").strip()
+        )
+    norm_exam_name = normalize_exam_title_year(raw_title, filename=pair.prob_filename)
+    subj_cat = infer_subject_category(
+        parsed_local.get("subject", "") or pair.subject_name_hint or pair.subject_category_hint,
+        exam_title=norm_exam_name,
+        default=pair.subject_category_hint or "수학",
+    )
+    return norm_exam_name, subj_cat
+
+
+def _reconcile_subject_and_crops(
+    *,
+    pair: DownloadedExamPair,
+    subj_cat: str,
+    norm_exam_name: str,
+    crops: list[Any],
+    use_vision_fallback: bool,
+    verified_key: str,
+    storage: StorageManager | None,
+    username: str | None,
+    on_progress: ProgressCallback,
+    on_log: LogCallback,
+    cancel_check: CancelCheck,
+) -> tuple[bool, str, str, list[Any], str]:
+    """
+    크롭된 문항 수와 판정된 과목의 표준 상한이 충돌할 때 신뢰 힌트/본문 특징으로 자동 교정하거나 안전 차단한다.
+    반환: (통과_여부, 최종_대분류, 최종_회차명, 최종_crops, 오류_메시지)
+    """
+    is_mismatch, inferred_cat, mm_reason = diagnose_subject_vs_crops_mismatch(
+        subj_cat, norm_exam_name, crops
+    )
+    if not is_mismatch:
+        return True, subj_cat, norm_exam_name, crops, ""
+
+    max_q = max((int(getattr(c, "q_num", 0) or 0) for c in crops), default=0)
+    need_cap = max(len(crops), max_q)
+
+    fixed_cat = ""
+    hint_cat = (pair.subject_category_hint or "").strip()
+    if hint_cat and max_allowed_question_count_for_subject(hint_cat, pair.exam_name_hint or "") >= need_cap:
+        fixed_cat = hint_cat
+    elif inferred_cat and max_allowed_question_count_for_subject(inferred_cat, norm_exam_name) >= need_cap:
+        fixed_cat = inferred_cat
+
+    if not fixed_cat or fixed_cat == subj_cat:
+        on_log(f"❌ {mm_reason} → 잘못된 과목 태깅 방지를 위해 수집을 중단합니다.")
+        return False, subj_cat, norm_exam_name, crops, f"과목-문항수 불일치로 수집 중단: {mm_reason}"
+
+    on_log(f"⚠️ 과목-문항수 불일치 감지 ({mm_reason}) → 실제 과목 '{fixed_cat}'(으)로 자동 교정합니다.")
+    new_subj_token = (
+        pair.subject_name_hint.strip()
+        if (pair.subject_name_hint and infer_subject_category(pair.subject_name_hint) == fixed_cat)
+        else fixed_cat
+    )
+    hint_title = normalize_exam_title_year(
+        (pair.exam_name_hint or "").strip(),
+        filename=pair.prob_filename,
+    )
+    if hint_title and infer_subject_category(hint_title, exam_title=hint_title) == fixed_cat:
+        fixed_exam_name = hint_title
+    else:
+        replaced = re.sub(
+            r"(?:기하|미적분|확률과\s*통계|수학|국어|영어|통합사회|통합과학|한국사)$",
+            new_subj_token,
+            norm_exam_name,
+        ).strip()
+        fixed_exam_name = replaced if replaced != norm_exam_name else f"{norm_exam_name} {new_subj_token}".strip()
+
+    if fixed_cat == "국어" and subj_cat != "국어":
+        on_log("✂️ 교정된 과목(국어) 지문/문항 분리를 위해 재크롭합니다...")
+        recrops, _, _ = _crop_single_exam_pdf(
+            pair.prob_bytes,
+            use_vision_fallback=use_vision_fallback,
+            api_key=verified_key,
+            subject_hint=f"{fixed_cat} {fixed_exam_name}",
+            status_cb=lambda m: on_progress(0.38, m),
+            progress_cb=lambda v: on_progress(0.35 + 0.10 * v, f"✂️ `{fixed_exam_name}` 국어 지문 분리 재크롭 중..."),
+            storage_obj=storage,
+            username=username,
+            cancel_check=cancel_check,
+        )
+        if recrops:
+            crops = recrops
+
+    return True, fixed_cat, fixed_exam_name, crops, ""
 
 
 def _acquire_inflight_exam(key: str) -> bool:
@@ -202,25 +346,11 @@ def process_exam_pair(
         return {"file": pair.prob_filename, "exam_name": pair.exam_name_hint, "status": "cancelled", "saved_count": 0, "message": "취소됨"}
 
     on_progress(0.15, f"🔍 `{pair.prob_filename}` 표지 메타데이터 판독 중...")
-    hint_meta = parse_exam_header_locally(pair.exam_name_hint or "", filename=pair.prob_filename) or {}
-    if pair.subject_name_hint and not (hint_meta.get("subject") or "").strip():
-        hint_meta["subject"] = pair.subject_name_hint.strip()
-    parsed_local, _, _ = _detect_single_exam_cover(
-        pair.prob_bytes,
-        pair.prob_filename,
+    norm_exam_name, subj_cat = _resolve_cover_for_exam_pair(
+        pair,
         verified_key,
-        storage_obj=storage,
+        storage=storage,
         username=owner_username,
-        hint_meta=hint_meta or None,
-    )
-    raw_title = (parsed_local.get("exam_title") or "").strip()
-    if not raw_title:
-        raw_title = (pair.exam_name_hint or "").strip() or os.path.splitext(pair.prob_filename)[0].replace("_", " ").strip()
-    norm_exam_name = normalize_exam_title_year(raw_title, filename=pair.prob_filename)
-    subj_cat = infer_subject_category(
-        parsed_local.get("subject", "") or pair.subject_name_hint or pair.subject_category_hint,
-        exam_title=norm_exam_name,
-        default=pair.subject_category_hint or "수학",
     )
     on_log(f"🏷️ 회차명: {norm_exam_name} ({subj_cat})")
 
@@ -273,6 +403,28 @@ def process_exam_pair(
                 "status": "failed",
                 "saved_count": 0,
                 "message": "문항 번호를 탐지하지 못했습니다.",
+            }
+
+        ok_gate, subj_cat, norm_exam_name, crops, gate_err = _reconcile_subject_and_crops(
+            pair=pair,
+            subj_cat=subj_cat,
+            norm_exam_name=norm_exam_name,
+            crops=crops,
+            use_vision_fallback=use_vision_fallback,
+            verified_key=verified_key,
+            storage=storage,
+            username=owner_username,
+            on_progress=on_progress,
+            on_log=on_log,
+            cancel_check=cancel_check,
+        )
+        if not ok_gate:
+            return {
+                "file": pair.prob_filename,
+                "exam_name": norm_exam_name,
+                "status": "failed",
+                "saved_count": 0,
+                "message": gate_err,
             }
 
         # 실제 PDF에서 크롭된 문항 번호 기준으로 부분 태깅 여부 최종 검증

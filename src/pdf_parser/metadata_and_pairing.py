@@ -54,12 +54,67 @@ _LOCAL_SUBJECT_CANDIDATES: tuple[str, ...] = (
 )
 
 
+_KNOWN_LOCAL_SUBJECT_KEYS: frozenset[str] = frozenset(
+    re.sub(r"[\s·]+", "", s) for s in _LOCAL_SUBJECT_CANDIDATES
+)
+_NON_SUBJECT_PAREN_RE = re.compile(
+    r"^(?:고\s*[123]|제?\s*[123]\s*학년|홀수형?|짝수형?|가형|나형|공통|선택|"
+    r"서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충북|충남|전북|전남|경북|경남|제주|"
+    r"평가원|교육청|시도교육청)$"
+)
+
+
+def _is_valid_subject_token(cand: str) -> bool:
+    cleaned = re.sub(r"\s+", " ", (cand or "").strip())
+    if not cleaned:
+        return False
+    if _NON_SUBJECT_PAREN_RE.match(cleaned):
+        return False
+    return re.sub(r"[\s·]+", "", cleaned) in _KNOWN_LOCAL_SUBJECT_KEYS
+
+
+def _extract_cover_header_slice(first_page_text: str) -> str:
+    """1페이지 텍스트에서 첫 문항 시작(1. / [1~3]) 이전의 상단 헤더 구간만 분리한다."""
+    raw = (first_page_text or "").strip()
+    if not raw:
+        return ""
+    m_q1 = re.search(r"(?:^|\n)\s*(?:1\s*\.(?!\d)|[\[\【]\s*1\s*[~\-～–—])", raw)
+    if m_q1:
+        return raw[: min(500, m_q1.start())].strip()
+    return raw[:500].strip()
+
+
+def build_standardized_exam_title(
+    year: str = "",
+    month: str = "",
+    grade: str = "",
+    subject: str = "",
+) -> str:
+    """연도·월·학년·과목 4필드로 공백·형식이 통일된 표준 회차명을 조립한다."""
+    y = (year or "").strip().rstrip("년")
+    m = (month or "").strip()
+    if m:
+        if m.isdigit():
+            m = f"{int(m)}월"
+        elif not m.endswith("월"):
+            m = f"{m}월"
+    g = re.sub(r"\s+", "", (grade or "").strip())
+    s = re.sub(r"\s+", " ", (subject or "").strip())
+    tokens = [
+        f"{y}년" if y else "",
+        m,
+        g,
+        s,
+    ]
+    return " ".join(t for t in tokens if t).strip()
+
+
 def parse_exam_header_locally(first_page_text: str, filename: str = "") -> dict[str, str] | None:
     """
     1페이지 상단 텍스트(및 보조 파일명)에서 시행 년도·월·학년·과목·표준 회차명을
     정규표현식으로 0.05초 내에 즉시 추출하는 로컬 파서.
     """
-    header_text = (first_page_text or "").strip()[:2000]
+    header_text = _extract_cover_header_slice(first_page_text)
     fname_clean = re.sub(r"\.pdf$", "", filename or "", flags=re.IGNORECASE)
     combined = f"{header_text}\n{fname_clean}".strip()
     if not combined:
@@ -82,7 +137,7 @@ def parse_exam_header_locally(first_page_text: str, filename: str = "") -> dict[
     grade = ""
     gm = re.search(r"(고\s*[123])", combined)
     if gm:
-        grade = gm.group(1).replace(" ", "")
+        grade = re.sub(r"\s+", "", gm.group(1))
     else:
         gm2 = re.search(r"제?\s*([123])\s*학년", combined)
         if gm2:
@@ -91,16 +146,29 @@ def parse_exam_header_locally(first_page_text: str, filename: str = "") -> dict[
             grade = "고3"
 
     subject = ""
-    # 시험지 괄호 표기 예: 과학탐구 영역(화학Ⅰ) 우선 매칭
-    paren_m = re.search(r"(?:영역|탐구)\s*\(\s*([^)]+)\s*\)", header_text)
-    if paren_m:
-        cand = paren_m.group(1).strip()
-        if cand:
+    # 1) 검증된 괄호 표기 예: 과학탐구 영역(화학Ⅰ) 우선 매칭 (영어 영역 (고 2) 등 비과목 제외)
+    for paren_m in re.finditer(r"(?:사회탐구|과학탐구|탐구|영역)\s*\(\s*([^)]+)\s*\)", header_text):
+        cand = re.sub(r"\s+", " ", paren_m.group(1).strip())
+        if _is_valid_subject_token(cand):
             subject = cand
+            break
+
+    # 2) 명시적 영역 헤더 최우선 (예: '국어 영역', '수학 영역' — '대학수학능력시험' 오탐 및 선택과목 안내문 오탐 차단)
     if not subject:
+        area_m = re.search(r"(국어|수학|영어|한국사)\s*영역", header_text)
+        if area_m:
+            subject = area_m.group(1)
+
+    # 3) '대학수학능력시험' 내 '수학' 부분문자열을 제거한 상단 헤더+파일명에서 과목 후보 매칭
+    if not subject:
+        combined_for_subj = re.sub(r"대학\s*수학\s*능력\s*시험", " ", combined)
+        math_electives = ("확률과 통계", "미적분", "기하")
         for s_cand in _LOCAL_SUBJECT_CANDIDATES:
-            if s_cand in combined:
-                subject = s_cand
+            if s_cand in combined_for_subj:
+                if s_cand in math_electives and sum(1 for me in math_electives if me in combined_for_subj) >= 2:
+                    subject = "수학"
+                else:
+                    subject = s_cand
                 break
 
     year = normalize_exam_year(
@@ -115,13 +183,7 @@ def parse_exam_header_locally(first_page_text: str, filename: str = "") -> dict[
     if found_count == 0:
         return None
 
-    tokens = [
-        f"{year}년" if year else "",
-        month,
-        grade,
-        subject,
-    ]
-    exam_title = " ".join(t for t in tokens if t).strip()
+    exam_title = build_standardized_exam_title(year, month, grade, subject)
     return {
         "year": year,
         "month": month,
@@ -137,7 +199,8 @@ def extract_exam_metadata_fast(
     min_text_chars: int = 15,
 ) -> tuple[dict[str, str], bool]:
     """
-    fitz(PyMuPDF)로 1페이지 텍스트만 추출해 정규표현식(re)으로 즉시 메타데이터를 파싱한다.
+    fitz(PyMuPDF)로 1페이지 상단 헤더 블록 텍스트(폴백 시 1페이지 앞 텍스트)를 추출해
+    정규표현식(re)으로 즉시 메타데이터를 파싱한다.
     텍스트가 거의 없는 스캔 PDF인 경우 API 호출 없이 빈칸 dict와 False를 반환한다.
     """
     empty_meta = {
@@ -150,13 +213,28 @@ def extract_exam_metadata_fast(
     with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
         if doc.page_count == 0:
             return empty_meta, False
-        raw_text = (doc[0].get_text("text") or "").strip()
+        page = doc[0]
+        raw_text = (page.get_text("text") or "").strip()
+        page_h = float(page.rect.height or 842.0)
+        top_blocks: list[tuple[float, float, str]] = []
+        for blk in page.get_text("blocks") or ():
+            if len(blk) >= 7 and blk[6] == 0 and float(blk[1]) < 0.32 * page_h:
+                btxt = str(blk[4] or "").strip()
+                if btxt:
+                    top_blocks.append((float(blk[1]), float(blk[0]), btxt))
+        top_blocks.sort(key=lambda t: (round(t[0], 1), t[1]))
+        top_header_text = "\n".join(t[2] for t in top_blocks).strip()
 
     compact_len = len(re.sub(r"\s+", "", raw_text))
     if compact_len < min_text_chars:
         return empty_meta, False
 
-    parsed = parse_exam_header_locally(raw_text, filename=filename)
+    parse_target = (
+        top_header_text
+        if len(re.sub(r"\s+", "", top_header_text)) >= 10
+        else raw_text
+    )
+    parsed = parse_exam_header_locally(parse_target, filename=filename)
     if parsed is None:
         return empty_meta, True
     return parsed, True

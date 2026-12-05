@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Sequence
 import streamlit as st
 
 from src.auth import can_admin_shared_db, resolve_active_gemini_api_key
+from src.ingest_queue import max_allowed_question_count_for_subject
 from src.models import (
     QuestionRecord,
     infer_subject_category,
@@ -227,6 +228,16 @@ def render_tab1_db_explorer(
                                 f"과목: **{subj_cat}** · 저장 문항: **{len(exam_recs)}문항** · 단원: {', '.join(units_preview[:4])}"
                                 + (" 등" if len(units_preview) > 4 else "")
                             )
+
+                        max_allowed_q = max_allowed_question_count_for_subject(subj_cat, exam_name)
+                        max_saved_q = max((r.q_num for r in exam_recs), default=0)
+                        if len(exam_recs) > max_allowed_q or max_saved_q > max_allowed_q:
+                            st.warning(
+                                f"⚠️ 과목(`{subj_cat}` 최대 {max_allowed_q}문항) 대비 문항 수 초과"
+                                f"({len(exam_recs)}문항) — 과목 오분류 의심(회차 삭제 후 재수집 권장)"
+                            )
+                        elif not re.search(r"20\d{2}", exam_name) or not re.search(r"고\s*[123]", exam_name):
+                            st.caption("⚠️ 회차명에 시행 연도 또는 학년 표기가 누락되었습니다. '회차명 수정'으로 교정할 수 있습니다.")
 
                         if can_retag_exam:
                             with st.expander("✏️ 회차명 수정 (잘못 저장된 연도/과목명 교정)", expanded=False):

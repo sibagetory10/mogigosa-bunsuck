@@ -462,7 +462,7 @@ class IngestOptimizationTests(unittest.TestCase):
                 self.assertTrue(ai_v2)
                 self.assertEqual(meta2["exam_title"], "2026년 9월 고1 통합과학")
                 mock_ai.assert_called_once()
-                self.assertEqual(mock_ai.call_args.kwargs.get("service_tier"), "flex")
+                self.assertEqual(mock_ai.call_args.kwargs.get("service_tier"), "standard")
 
     def test_minor_partial_missing_triggers_targeted_supplement_without_full_replace(self) -> None:
         # 20문항 중 18문항 저장 (10% 누락 < 30%) -> 19, 20번만 타겟 보완 태깅 검증
@@ -537,6 +537,190 @@ class IngestOptimizationTests(unittest.TestCase):
         self.assertEqual(res["status"], "success")
         self.assertFalse(captured["replace_exam_records"])
         self.assertEqual(captured["target_q_nums"], [19, 20])
+
+    def test_cover_parser_prevents_body_and_paren_misdetection_and_rebuilds_title(self) -> None:
+        from src.pdf_parser.metadata_and_pairing import parse_exam_header_locally
+
+        # 1) 대학수학능력시험 내 '수학' 부분문자열 및 본문 '기하학적'/'경제' 단어 오탐 차단
+        csat_kor = (
+            "2026학년도 대학수학능력시험 문제지\n"
+            "국어 영역\n"
+            "1. 다음 글을 읽고 물음에 답하시오.\n"
+            "유클리드 기하학적 공간과 현대 경제학의 수학적 모형은..."
+        )
+        p_kor = parse_exam_header_locally(csat_kor, filename="kor_mun.pdf")
+        assert p_kor is not None
+        self.assertEqual(p_kor["subject"], "국어")
+        self.assertEqual(p_kor["exam_title"], "2025년 11월 고3 국어")
+
+        # 2) 본문에만 '기하'가 있고 상단 헤더가 벡터여서 비어 있는 경우 본문 오탐 차단
+        vec_hdr_kor = (
+            "제 1 교시\n"
+            "1. 다음 글을 읽고 물음에 답하시오.\n"
+            "이 글은 기하학적 비례와 화학적 변화를 설명한다."
+        )
+        p_vec = parse_exam_header_locally(vec_hdr_kor, filename="paper.pdf")
+        self.assertTrue(p_vec is None or p_vec.get("subject") == "")
+
+        # 3) 영어 영역 (고 2) 괄호 오탐 차단 + 학년 공백 정규화
+        eng_g2 = "제 3 교시 영어 영역 (고 2)\n1. 대화를 듣고 여자의 마지막 말에 대한..."
+        p_eng = parse_exam_header_locally(eng_g2, filename="eng.pdf")
+        assert p_eng is not None
+        self.assertEqual(p_eng["grade"], "고2")
+        self.assertEqual(p_eng["subject"], "영어")
+        self.assertEqual(p_eng["exam_title"], "고2 영어")
+
+        # 4) 상단 배너가 벡터여서 '통합사회'만 파싱돼도 hint_meta 결합 시 반드시 전체 회차명 재조립
+        vec_soc_pdf = _make_pdf_with_text(["통합사회\n1. 다음 자료에 대한 설명으로 옳은 것은?"])
+        with (
+            patch("src.ui.tab1_pairing._ensure_token_quota", return_value=True),
+            patch("src.ui.tab1_pairing.extract_exam_header_metadata") as mock_ai,
+        ):
+            meta_soc, _, ai_used = _detect_single_exam_cover(
+                vec_soc_pdf,
+                "soc.pdf",
+                "fake-key",
+                hint_meta={"year": "2026", "month": "6월", "grade": "고1", "subject": "통합사회"},
+                trusted_hint=True,
+            )
+            self.assertFalse(ai_used)
+            mock_ai.assert_not_called()
+            self.assertEqual(meta_soc["exam_title"], "2026년 6월 고1 통합사회")
+
+        # 5) trusted_hint=True일 때 로컬 과목 오탐('기하')이 EBSi 공식 과목('국어')을 덮어쓰지 않음
+        bad_local_pdf = _make_pdf_with_text(["2026년 6월 고3 기하"])
+        with (
+            patch("src.ui.tab1_pairing._ensure_token_quota", return_value=True),
+            patch("src.ui.tab1_pairing.extract_exam_header_metadata") as mock_ai2,
+        ):
+            meta_trusted, _, _ = _detect_single_exam_cover(
+                bad_local_pdf,
+                "kor_p.pdf",
+                "fake-key",
+                hint_meta={"year": "2026", "month": "6월", "grade": "고3", "subject": "국어"},
+                trusted_hint=True,
+            )
+            mock_ai2.assert_not_called()
+            self.assertEqual(meta_trusted["subject"], "국어")
+            self.assertEqual(meta_trusted["exam_title"], "2026년 6월 고3 국어")
+
+        # 6) AI Vision이 grade="고 2"로 공백 포함 반환해도 '고2'로 정규화
+        scan_pdf = _make_pdf_with_text([""])
+        with (
+            patch("src.ui.tab1_pairing._ensure_token_quota", return_value=True),
+            patch("src.ui.tab1_pairing.extract_first_page_for_metadata", return_value=("", b"png")),
+            patch(
+                "src.ui.tab1_pairing.extract_exam_header_metadata",
+                return_value=SimpleNamespace(
+                    year="2026", month="10월", grade="고 2", subject="수학", exam_title="2026년 10월 고 2 수학"
+                ),
+            ),
+        ):
+            meta_g2, _, ai_v = _detect_single_exam_cover(scan_pdf, "g2.pdf", "fake-key")
+            self.assertTrue(ai_v)
+            self.assertEqual(meta_g2["grade"], "고2")
+            self.assertEqual(meta_g2["exam_title"], "2026년 10월 고2 수학")
+
+    def test_sanity_gate_autocorrects_or_blocks_subject_qcount_mismatch(self) -> None:
+        pro_user = UserRecord(username="pro_gate", nickname="pro", password_hash="x", tier="PRO")
+        self.storage.save_users([pro_user])
+
+        # 시나리오 A: 45문항 국어 텍스트인데 표지가 '기하'(수학)로 오판 → 국어로 자동 교정 후 저장(수학 45문항 방지)
+        kor_45_crops = [
+            CroppedQuestion(
+                q_num=q,
+                page_num=(q - 1) // 4 + 1,
+                png_bytes=b"png",
+                width=10,
+                height=10,
+                extracted_text="다음 글을 읽고 물음에 답하시오. 윗글의 서술상 특징으로 가장 적절한 것은?",
+            )
+            for q in range(1, 46)
+        ]
+        pair_a = DownloadedExamPair(
+            exam_name_hint="기하",
+            subject_category_hint="",
+            subject_name_hint="",
+            prob_bytes=b"%PDF-kor",
+            prob_filename="exam_kor.pdf",
+            ans_bytes=b"%PDF-ans",
+            ans_filename="ans_kor.pdf",
+            answer_kind="explanation",
+        )
+        captured_meta: list[dict] = []
+
+        def _fake_tag_gate(*, meta, target_q_nums, **_kw):
+            captured_meta.append(dict(meta))
+            rec = QuestionRecord(
+                id="FIXED__Q01",
+                exam_name=meta["exam_name"],
+                q_num=1,
+                subject_category=meta["subject_category"],
+                curriculum_subject="독서",
+                unit_name="단원",
+                answer="1",
+                official_explanation="해설",
+            )
+            return {
+                "newly_saved": [rec],
+                "failed_q_nums": [],
+                "errors": [],
+                "sync_err": "",
+                "elapsed_s": 0.1,
+                "cancelled": False,
+            }
+
+        with (
+            patch(
+                "src.ingest_queue.processor._detect_single_exam_cover",
+                return_value=({"exam_title": "2026년 10월 고2 기하", "subject": "기하"}, True, False),
+            ),
+            patch("src.ingest_queue.processor._crop_single_exam_pdf", return_value=(kor_45_crops, 12, True)),
+            patch("src.ingest_queue.processor._tag_and_save_single_exam", side_effect=_fake_tag_gate),
+        ):
+            res_a = process_exam_pair(
+                storage=self.storage,
+                owner_username="pro_gate",
+                server_api_key="fake-key",
+                pair=pair_a,
+                use_vision_fallback=True,
+                allow_admin_overwrite=False,
+                on_progress=lambda *_a: None,
+                on_log=lambda *_a: None,
+                cancel_check=lambda: False,
+            )
+        self.assertEqual(res_a["status"], "success")
+        self.assertEqual(captured_meta[0]["subject_category"], "국어")
+        self.assertIn("국어", captured_meta[0]["exam_name"])
+        self.assertNotIn("기하", captured_meta[0]["exam_name"])
+
+        # 시나리오 B: 판별 불가한 45문항 스캔 텍스트가 수학으로 잡히면 안전 차단(failed)
+        blank_45_crops = [
+            CroppedQuestion(q_num=q, page_num=1, png_bytes=b"png", width=10, height=10, extracted_text="")
+            for q in range(1, 46)
+        ]
+        with (
+            patch(
+                "src.ingest_queue.processor._detect_single_exam_cover",
+                return_value=({"exam_title": "2026년 10월 고2 수학", "subject": "수학"}, False, True),
+            ),
+            patch("src.ingest_queue.processor._crop_single_exam_pdf", return_value=(blank_45_crops, 12, False)),
+            patch("src.ingest_queue.processor._tag_and_save_single_exam") as mock_tag_blocked,
+        ):
+            res_b = process_exam_pair(
+                storage=self.storage,
+                owner_username="pro_gate",
+                server_api_key="fake-key",
+                pair=pair_a,
+                use_vision_fallback=True,
+                allow_admin_overwrite=False,
+                on_progress=lambda *_a: None,
+                on_log=lambda *_a: None,
+                cancel_check=lambda: False,
+            )
+        self.assertEqual(res_b["status"], "failed")
+        self.assertIn("불일치", res_b["message"])
+        mock_tag_blocked.assert_not_called()
 
 
 if __name__ == "__main__":

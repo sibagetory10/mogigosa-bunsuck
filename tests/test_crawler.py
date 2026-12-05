@@ -329,6 +329,11 @@ class CrawlerTests(unittest.TestCase):
         self.assertEqual(items[3].normalized_exam_name, "2025년 11월 고3 정치와 법")
         self.assertEqual(items[4].normalized_exam_name, "2026년 6월 고3 물리학Ⅰ")
 
+        from src.crawler.ebsi import _extract_subject_name_from_ebsi_title
+
+        self.assertEqual(_extract_subject_name_from_ebsi_title("고2 6월 학평 영어 영역(고 2)", "영어"), "영어")
+        self.assertEqual(_extract_subject_name_from_ebsi_title("과학탐구(물리학Ⅰ)", "과학"), "물리학Ⅰ")
+
     def test_normalize_exam_identity_and_pre_download_db_match(self) -> None:
         self.assertEqual(_normalize_exam_identity("2026학년도 대학수학능력시험 정치와 법"), "2025|11|고3|정치와법")
         self.assertEqual(_normalize_exam_identity("2026년 6월 고3 물리학I"), "2026|6|고3|물리학1")

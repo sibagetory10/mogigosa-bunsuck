@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-import re
+import re as _re
 import time
 from typing import Any, Sequence
 
@@ -22,12 +22,15 @@ from src.ingest_queue import (
     ExamCompletenessInfo,
     lookup_exam_completeness,
 )
-from src.models import QuestionRecord, infer_subject_category, normalize_exam_title_year
+from src.ingest_queue.processor import (
+    _reconcile_subject_and_crops,
+    _resolve_cover_for_exam_pair,
+)
+from src.models import QuestionRecord, normalize_exam_title_year
 from src.pdf_parser import extract_exam_metadata_fast
 from src.ui.common import _ensure_token_quota
 from src.ui.context import AppContext
 from src.ui.tab1_db_cards import _normalize_exam_identity
-from src.ui.tab1_pairing import _detect_single_exam_cover
 from src.ui.tab1_tagging import _crop_single_exam_pdf, _tag_and_save_single_exam
 
 
@@ -73,7 +76,7 @@ def is_crawled_item_in_active_queue(
 
 def build_db_identity_sets(db_records: Sequence[QuestionRecord]) -> tuple[set[str], set[str]]:
     """DB 레코드 목록에서 공백 정규화 회차명 집합과 구조화 식별 키 집합을 생성한다."""
-    names = {re.sub(r"\s+", " ", r.exam_name.strip()) for r in db_records if r.exam_name}
+    names = {_re.sub(r"\s+", " ", r.exam_name.strip()) for r in db_records if r.exam_name}
     ids = {_normalize_exam_identity(r.exam_name) for r in db_records if r.exam_name}
     ids.discard("")
     return names, ids
@@ -84,7 +87,7 @@ def _is_candidate_registered(
     db_names: set[str],
     db_ids: set[str],
 ) -> bool:
-    norm_name = re.sub(r"\s+", " ", (candidate_name or "").strip())
+    norm_name = _re.sub(r"\s+", " ", (candidate_name or "").strip())
     if not norm_name:
         return False
     if norm_name in db_names:
@@ -182,15 +185,11 @@ def _process_downloaded_pair(
 
     item_status.info(f"🔍 `{pair.prob_filename}` 표지 메타데이터 판독 중...")
     item_prog.progress(0.15)
-    parsed_local, _, _ = _detect_single_exam_cover(pair.prob_bytes, pair.prob_filename, verified_key)
-    raw_title = (parsed_local.get("exam_title") or "").strip()
-    if not raw_title:
-        raw_title = (pair.exam_name_hint or "").strip() or os.path.splitext(pair.prob_filename)[0].replace("_", " ").strip()
-    norm_exam_name = normalize_exam_title_year(raw_title, filename=pair.prob_filename)
-    subj_cat = infer_subject_category(
-        parsed_local.get("subject", "") or pair.subject_name_hint or pair.subject_category_hint,
-        exam_title=norm_exam_name,
-        default=pair.subject_category_hint or "수학",
+    norm_exam_name, subj_cat = _resolve_cover_for_exam_pair(
+        pair,
+        verified_key,
+        storage=ctx.storage,
+        username=ctx.current_user.username,
     )
     append_log(f"🏷️ 회차명: {norm_exam_name} ({subj_cat})")
 
@@ -224,6 +223,28 @@ def _process_downloaded_pair(
             "status": "failed",
             "saved_count": 0,
             "message": "문항 번호를 탐지하지 못했습니다.",
+        }
+
+    ok_gate, subj_cat, norm_exam_name, crops, gate_err = _reconcile_subject_and_crops(
+        pair=pair,
+        subj_cat=subj_cat,
+        norm_exam_name=norm_exam_name,
+        crops=crops,
+        use_vision_fallback=use_vision_fallback,
+        verified_key=verified_key,
+        storage=ctx.storage,
+        username=ctx.current_user.username,
+        on_progress=lambda v, msg: (item_prog.progress(v), item_status.info(msg)),
+        on_log=append_log,
+        cancel_check=lambda: False,
+    )
+    if not ok_gate:
+        return {
+            "file": pair.prob_filename,
+            "exam_name": norm_exam_name,
+            "status": "failed",
+            "saved_count": 0,
+            "message": gate_err,
         }
 
     append_log(f"✂️ 크롭 완료: {len(crops)}문항 (해설/정답: {pair.ans_filename})")

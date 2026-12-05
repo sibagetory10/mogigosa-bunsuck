@@ -67,12 +67,14 @@ def detect_scanned_question_boxes(
     model_name: str,
     page_png_bytes: bytes,
     service_tier: str = "flex",
+    max_q_num: int = 45,
 ) -> list[ScannedBox]:
     """텍스트 레이어가 없는 스캔 PDF 페이지에서 문항 좌표를 Gemini Vision으로 탐지한다."""
+    eff_max = max(1, min(45, int(max_q_num or 45)))
     client = _build_client(api_key)
     prompt = (
         "이 한국어 시험지 단일 페이지 이미지를 **왼쪽 단(xmin < 500) 위→아래** 순서로 먼저 훑고, "
-        "이어서 **오른쪽 단(xmin >= 500) 위→아래** 순서로 탐색하여 이 페이지에 있는 모든 문항(1~45번 전체, 누락 없이)을 찾으세요.\n"
+        f"이어서 **오른쪽 단(xmin >= 500) 위→아래** 순서로 탐색하여 이 페이지에 있는 모든 문항(1~{eff_max}번 전체, 누락 없이)을 찾으세요.\n"
         "- 각 문항의 경계 상자 [ymin, xmin, ymax, xmax]를 0~1000 정규화 좌표로 반환하세요.\n"
         "- 문항 본문, 그림/표, <보기>, 선지 ①~⑤ 전체가 포함되도록 하세요.\n"
         "- 세트/공통 지문 헤더(`[1~3]`, `[16~17]` 등)가 바로 위 또는 같은 단 상단에 있으면 해당 첫 문항 상자에 포함하세요.\n"
@@ -94,7 +96,7 @@ def detect_scanned_question_boxes(
         max_parse_retries=2,
         service_tier=service_tier,
     )
-    return result.boxes
+    return [b for b in result.boxes if 1 <= int(b.q_num) <= eff_max]
 
 
 def analyze_question_with_gemini(
@@ -384,13 +386,13 @@ def extract_exam_header_metadata(
     first_page_text: str,
     first_page_png_bytes: bytes | None = None,
     filename: str = "",
-    service_tier: str = "flex",
+    service_tier: str = "standard",
 ) -> ExamHeaderMetadata:
     """
     모의고사 PDF 1페이지 이미지와 텍스트를 AI로 빠르게 교차 분석해
     시행 년도, 월, 학년, 과목, 표준 회차명을 정확히 추출한다.
     """
-    client = _build_client(api_key, timeout_seconds=20)
+    client = _build_client(api_key, timeout_seconds=40)
 
     system_inst = (
         "당신은 한국 전국연합학력평가·대학수학능력시험·평가원 모의평가·사설 모의고사 표지/1페이지 헤더 정밀 판독기입니다.\n"
@@ -435,14 +437,14 @@ def extract_exam_header_metadata(
 
     year = meta.year.strip()
     month = meta.month.strip()
-    grade = meta.grade.strip()
-    subject = meta.subject.strip()
+    grade = re.sub(r"\s+", "", (meta.grade or "").strip())
+    subject = re.sub(r"\s+", " ", (meta.subject or "").strip())
     if year and month and grade and subject:
         year_token = year if year.endswith("년") else f"{year}년"
         month_token = month if month.endswith("월") else f"{month}월"
         standardized_title = f"{year_token} {month_token} {grade} {subject}"
     else:
-        standardized_title = meta.exam_title.strip()
+        standardized_title = re.sub(r"고\s+([123])", r"고\1", (meta.exam_title or "").strip())
 
     return ExamHeaderMetadata(
         year=year.rstrip("년"),
