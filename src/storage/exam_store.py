@@ -122,11 +122,32 @@ class ExamStoreMixin:
         records: list[QuestionRecord],
         target_exams: set[str] | None = None,
         sync_local_organized: bool = False,
+        *,
+        _mark_l1_stale: bool = True,
     ) -> str | None:
         with self._lock:
             # 방어 로직: 기존 파일이 존재하고 유효한 데이터가 있는데 빈 레코드로 덮어쓰려는 경우 방어
             if not records and self.db_path.exists() and self.db_path.stat().st_size > 2:
                 raise ValueError("기존 db.json 데이터 증발 방지: 빈 레코드 목록으로 저장을 시도할 수 없습니다.")
+
+            if _mark_l1_stale:
+                from src.models.tagging_audit import make_exam_l1_summary_key
+
+                if target_exams is not None:
+                    prev_recs = self.load_db_readonly()
+                    affected_keys = sorted(
+                        {
+                            make_exam_l1_summary_key(r.subject_category, r.exam_name)
+                            for r in (*prev_recs, *records)
+                            if r.exam_name in target_exams
+                        }
+                    )
+                    self.invalidate_exam_l1_summary(
+                        exam_keys=affected_keys,
+                        full_refresh=(not affected_keys),
+                    )
+                else:
+                    self.invalidate_exam_l1_summary(full_refresh=True)
 
             payload = [rec.model_dump() for rec in records]
             raw_text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
@@ -405,73 +426,176 @@ class ExamStoreMixin:
             return None
 
     def delete_question(self, question_id: str) -> None:
+        from src.models.tagging_audit import make_exam_l1_summary_key
+
         with self._lock:
             records = self.load_db()
             target_rec = next((r for r in records if r.id == question_id), None)
+            if target_rec is None:
+                return
             remaining = [r for r in records if r.id != question_id]
+            target_key = make_exam_l1_summary_key(target_rec.subject_category, target_rec.exam_name)
+            self.invalidate_exam_l1_summary(exam_keys=[target_key])
 
-            if target_rec and target_rec.image_filename:
-                (self.crops_dir / target_rec.image_filename).unlink(missing_ok=True)
-                org_img = (
-                    self.organized_dir
-                    / _safe_segment(target_rec.subject_category)
-                    / _safe_segment(target_rec.exam_name)
-                    / target_rec.image_filename
-                )
-                org_img.unlink(missing_ok=True)
+            if target_rec.image_filename:
+                remaining_crops = {
+                    fn
+                    for r in remaining
+                    for fn in (r.image_filename, getattr(r, "passage_image_filename", ""))
+                    if fn
+                }
+                if target_rec.image_filename not in remaining_crops:
+                    (self.crops_dir / target_rec.image_filename).unlink(missing_ok=True)
+                if not any(
+                    r.subject_category == target_rec.subject_category
+                    and r.exam_name == target_rec.exam_name
+                    and r.image_filename == target_rec.image_filename
+                    for r in remaining
+                ):
+                    org_img = (
+                        self.organized_dir
+                        / _safe_segment(target_rec.subject_category)
+                        / _safe_segment(target_rec.exam_name)
+                        / target_rec.image_filename
+                    )
+                    org_img.unlink(missing_ok=True)
 
-            target_exams = {target_rec.exam_name} if target_rec else None
-            self.save_db(remaining, target_exams=target_exams)
+            self.save_db(
+                remaining,
+                target_exams={target_rec.exam_name},
+                _mark_l1_stale=False,
+            )
+            exam_removed = not any(
+                r.exam_name == target_rec.exam_name
+                and r.subject_category == target_rec.subject_category
+                for r in remaining
+            )
             self.prune_tagging_audit_for_question(
                 question_id,
-                exam_name=target_rec.exam_name if target_rec else "",
+                subject_category=target_rec.subject_category,
+                exam_name=target_rec.exam_name,
+                exam_removed=exam_removed,
             )
 
-    def delete_exam(self, exam_name: str) -> int:
+    def delete_exam(
+        self,
+        exam_name: str,
+        *,
+        subject_category: str | None = None,
+    ) -> int:
+        from src.models.tagging_audit import make_exam_l1_summary_key
+
+        subj_filter = (subject_category or "").strip()
         with self._lock:
             records = self.load_db()
-            to_delete = [r for r in records if r.exam_name == exam_name]
-            remaining = [r for r in records if r.exam_name != exam_name]
-            subj_cats = {r.subject_category for r in to_delete}
-            pdf_names = {n for r in to_delete for n in (r.source_pdf, r.answer_pdf) if n}
+            to_delete: list[QuestionRecord] = []
+            remaining: list[QuestionRecord] = []
+            for r in records:
+                is_match = r.exam_name == exam_name and (
+                    not subj_filter or r.subject_category == subj_filter
+                )
+                (to_delete if is_match else remaining).append(r)
+            if not to_delete:
+                return 0
+
+            deleted_subjs = sorted({r.subject_category for r in to_delete})
+            deleted_keys = [make_exam_l1_summary_key(s, exam_name) for s in deleted_subjs]
+            self.invalidate_exam_l1_summary(exam_keys=deleted_keys)
+
+            remaining_crops = {
+                fn
+                for r in remaining
+                for fn in (r.image_filename, getattr(r, "passage_image_filename", ""))
+                if fn
+            }
+            remaining_pdfs = {
+                fn for r in remaining for fn in (r.source_pdf, r.answer_pdf) if fn
+            }
 
             for rec in to_delete:
-                if rec.image_filename:
-                    (self.crops_dir / rec.image_filename).unlink(missing_ok=True)
+                for fn in (rec.image_filename, getattr(rec, "passage_image_filename", "")):
+                    if fn and fn not in remaining_crops:
+                        (self.crops_dir / fn).unlink(missing_ok=True)
 
+            pdf_names = {n for r in to_delete for n in (r.source_pdf, r.answer_pdf) if n}
             for pdf_fn in pdf_names:
-                (self.pdfs_dir / pdf_fn).unlink(missing_ok=True)
+                if pdf_fn not in remaining_pdfs:
+                    (self.pdfs_dir / pdf_fn).unlink(missing_ok=True)
 
-            for subj in subj_cats:
-                org_exam_dir = self.organized_dir / _safe_segment(subj) / _safe_segment(exam_name)
-                if org_exam_dir.exists():
-                    shutil.rmtree(org_exam_dir, ignore_errors=True)
+            for subj in deleted_subjs:
+                if not any(
+                    r.exam_name == exam_name and r.subject_category == subj
+                    for r in remaining
+                ):
+                    org_exam_dir = self.organized_dir / _safe_segment(subj) / _safe_segment(exam_name)
+                    if org_exam_dir.exists():
+                        shutil.rmtree(org_exam_dir, ignore_errors=True)
 
-            self.save_db(remaining)
-            self.delete_korean_analyses_by_exam(exam_name)
-            self.delete_english_analyses_by_exam(exam_name)
-            self.delete_korean_pool_by_exam(exam_name)
-            self.prune_tagging_audit_for_exam(exam_name, [r.id for r in to_delete])
+            self.save_db(remaining, target_exams={exam_name}, _mark_l1_stale=False)
+            if "국어" in deleted_subjs and not any(
+                r.exam_name == exam_name and r.subject_category == "국어" for r in remaining
+            ):
+                self.delete_korean_analyses_by_exam(exam_name)
+                self.delete_korean_pool_by_exam(exam_name)
+            if "영어" in deleted_subjs and not any(
+                r.exam_name == exam_name and r.subject_category == "영어" for r in remaining
+            ):
+                self.delete_english_analyses_by_exam(exam_name)
+
+            has_other_same_exam = any(r.exam_name == exam_name for r in remaining)
+            self.prune_tagging_audit_for_exam(
+                exam_name,
+                [r.id for r in to_delete],
+                subject_categories=deleted_subjs,
+                preserve_exam_dismissals=has_other_same_exam,
+                match_ai_by_qids_only=bool(subj_filter),
+            )
             return len(to_delete)
 
-    def rename_exam(self, old_exam_name: str, new_exam_name: str) -> int:
-        """기존 DB에 저장된 회차명을 일괄 변경하고 로컬 정리 폴더도 이동한다."""
+    def rename_exam(
+        self,
+        old_exam_name: str,
+        new_exam_name: str,
+        *,
+        subject_category: str | None = None,
+    ) -> int:
+        """기존 DB에 저장된 회차명(전체 또는 특정 과목)을 변경하고 연관 풀·요약을 동기화한다."""
+        from src.models.tagging_audit import make_exam_l1_summary_key
+
         old_n = (old_exam_name or "").strip()
         new_n = re.sub(r"\s+", " ", (new_exam_name or "").strip())
+        subj_filter = (subject_category or "").strip()
         if not old_n or not new_n or old_n == new_n:
             return 0
         with self._lock:
             records = self.load_db()
             changed = 0
-            subj_cats: set[str] = set()
+            renamed_subjs: set[str] = set()
+            renamed_qids: list[str] = []
             for idx, rec in enumerate(records):
-                if rec.exam_name == old_n:
-                    subj_cats.add(rec.subject_category)
+                if rec.exam_name == old_n and (
+                    not subj_filter or rec.subject_category == subj_filter
+                ):
+                    renamed_subjs.add(rec.subject_category)
+                    renamed_qids.append(rec.id)
                     records[idx] = rec.model_copy(update={"exam_name": new_n})
                     changed += 1
             if changed == 0:
                 return 0
-            for subj in subj_cats:
+
+            pre_keys = [
+                make_exam_l1_summary_key(s, ename)
+                for s in sorted(renamed_subjs)
+                for ename in (old_n, new_n)
+            ]
+            self.invalidate_exam_l1_summary(exam_keys=pre_keys)
+
+            for subj in renamed_subjs:
+                still_has_old = any(
+                    r.exam_name == old_n and r.subject_category == subj for r in records
+                )
+                if still_has_old:
+                    continue
                 old_dir = self.organized_dir / _safe_segment(subj) / _safe_segment(old_n)
                 new_dir = self.organized_dir / _safe_segment(subj) / _safe_segment(new_n)
                 if old_dir.exists() and not new_dir.exists():
@@ -480,16 +604,34 @@ class ExamStoreMixin:
                         shutil.move(str(old_dir), str(new_dir))
                     except Exception:
                         pass
-            self.save_db(records)
-            self.rename_korean_analyses_exam(old_n, new_n)
-            self.rename_english_analyses_exam(old_n, new_n)
-            self.rename_korean_pool_exam(old_n, new_n)
-            self.rename_tagging_audit_exam(old_n, new_n)
+
+            self.save_db(records, target_exams={old_n, new_n}, _mark_l1_stale=False)
+            if "국어" in renamed_subjs and not any(
+                r.exam_name == old_n and r.subject_category == "국어" for r in records
+            ):
+                self.rename_korean_analyses_exam(old_n, new_n)
+                self.rename_korean_pool_exam(old_n, new_n)
+            if "영어" in renamed_subjs and not any(
+                r.exam_name == old_n and r.subject_category == "영어" for r in records
+            ):
+                self.rename_english_analyses_exam(old_n, new_n)
+
+            has_remaining_old_exam = any(r.exam_name == old_n for r in records)
+            self.rename_tagging_audit_exam(
+                old_n,
+                new_n,
+                subject_categories=sorted(renamed_subjs),
+                question_ids=renamed_qids if subj_filter else (),
+                preserve_old_exam_dismissals=has_remaining_old_exam,
+            )
             return changed
 
     def reset_exam_database(self, delete_users: bool = False) -> dict[str, Any]:
         """로컬 영구 디스크에 누적된 기출 DB·이미지·PDF 파일을 모두 삭제(초기화)한다."""
         with self._lock:
+            prev_rev = 0
+            if self.tagging_audit_state_path.exists():
+                prev_rev = self.invalidate_exam_l1_summary(full_refresh=True)
             removed_local = 0
             for folder in (
                 self.crops_dir,
@@ -523,7 +665,7 @@ class ExamStoreMixin:
             if self.tagging_audit_state_path.exists():
                 from src.models.tagging_audit import TaggingAuditState
 
-                self.save_tagging_audit_state(TaggingAuditState())
+                self.save_tagging_audit_state(TaggingAuditState(summary_revision=prev_rev + 1))
             if delete_users and self.users_path.exists():
                 self.users_path.unlink(missing_ok=True)
 

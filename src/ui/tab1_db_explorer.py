@@ -14,6 +14,7 @@ from src.tagging_audit import refresh_l1_summary_cache
 from src.models import (
     QuestionRecord,
     infer_subject_category,
+    make_exam_l1_summary_key,
     normalize_exam_title_year,
 )
 from src.ui.common import (
@@ -219,7 +220,7 @@ def render_tab1_db_explorer(
                                     key=f"del_exam_search_{subj_cat}_{exam_uid}",
                                     width="stretch",
                                 ):
-                                    cnt = ctx.storage.delete_exam(exam_name)
+                                    cnt = ctx.storage.delete_exam(exam_name, subject_category=subj_cat)
                                     _build_cached_exam_exports.clear()
                                     st.success(f"'{exam_name}' ({cnt}문항) 삭제 완료")
                                     st.rerun()
@@ -254,8 +255,15 @@ def render_tab1_db_explorer(
                                     if st.button("💾 회차명 저장", key=f"rename_btn_{subj_cat}_{exam_uid}", width="stretch"):
                                         new_en = re.sub(r"\s+", " ", (edited_exam_name or "").strip())
                                         if new_en and new_en != exam_name:
-                                            rn_cnt = ctx.storage.rename_exam(exam_name, new_en)
-                                            refresh_l1_summary_cache(ctx.storage, exam_names=[new_en])
+                                            rn_cnt = ctx.storage.rename_exam(
+                                                exam_name,
+                                                new_en,
+                                                subject_category=subj_cat,
+                                            )
+                                            refresh_l1_summary_cache(
+                                                ctx.storage,
+                                                exam_keys=[make_exam_l1_summary_key(subj_cat, new_en)],
+                                            )
                                             _build_cached_exam_exports.clear()
                                             st.success(f"회차명을 '{new_en}'(으)로 변경했습니다 ({rn_cnt}문항 반영).")
                                             st.rerun()
@@ -265,7 +273,11 @@ def render_tab1_db_explorer(
                         if retag_clicked and can_retag_exam:
                             corrected_en = normalize_exam_title_year(exam_name)
                             if corrected_en and corrected_en != exam_name:
-                                ctx.storage.rename_exam(exam_name, corrected_en)
+                                ctx.storage.rename_exam(
+                                    exam_name,
+                                    corrected_en,
+                                    subject_category=subj_cat,
+                                )
                                 exam_name = corrected_en
                             subj_cat = infer_subject_category("", exam_title=exam_name, default=subj_cat)
                             verified_key, verified_key_label = resolve_active_gemini_api_key(

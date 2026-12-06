@@ -132,6 +132,9 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "L1ExamHealthRow",
         "PatchApplyResult",
         "TaggingAuditState",
+        "is_legacy_exam_l1_summary_key",
+        "make_exam_l1_summary_key",
+        "parse_exam_l1_summary_key",
     ),
 }
 

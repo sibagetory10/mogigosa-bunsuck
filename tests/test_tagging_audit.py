@@ -12,7 +12,7 @@ from unittest.mock import patch
 from PIL import Image
 
 from src.curriculum_2022.catalog import _load_curriculum_2022_catalog_readonly
-from src.models import QuestionRecord, UserRecord
+from src.models import QuestionRecord, UserRecord, make_exam_l1_summary_key
 from src.models.tagging_audit import AiBatchAuditOutput, AiSingleAuditOutput
 from src.storage import StorageManager
 from src.tagging_audit import (
@@ -760,7 +760,10 @@ class TaggingAuditTests(unittest.TestCase):
         self.assertEqual(full_summary["total_questions"], 3)
 
         state = self.storage.load_tagging_audit_state_readonly()
-        self.assertEqual(set(state.exam_l1_summaries.keys()), {exam_a, exam_b, exam_c})
+        key_a = make_exam_l1_summary_key("수학", exam_a)
+        key_b = make_exam_l1_summary_key("수학", exam_b)
+        key_c = make_exam_l1_summary_key("수학", exam_c)
+        self.assertEqual(set(state.exam_l1_summaries.keys()), {key_a, key_b, key_c})
 
         # 증분 갱신 시 변경되지 않은 exam_b, exam_c는 재감사(stat/run_l1_audit)하지 않는다
         with patch("src.tagging_audit.rules_l1.run_l1_audit", wraps=run_l1_audit) as spy_audit:
@@ -770,7 +773,7 @@ class TaggingAuditTests(unittest.TestCase):
         self.assertEqual(inc_summary["total_exams"], 3)
         self.assertEqual(inc_summary["total_questions"], 3)
 
-        # scope_label 없이 dismiss/undismiss해도 DB 조회로 진짜 exam_name에 반영되고 유령 키를 만들지 않는다
+        # scope_label 없이 dismiss/undismiss해도 DB 조회로 진짜 과목·회차 키에 반영되고 유령 키를 만들지 않는다
         before_warn = inc_summary["warning_count"]
         dismiss_audit_issue(
             self.storage,
@@ -787,7 +790,7 @@ class TaggingAuditTests(unittest.TestCase):
             scope_label="",
         )
         after_dismiss = self.storage.load_tagging_audit_state_readonly()
-        self.assertEqual(set(after_dismiss.exam_l1_summaries.keys()), {exam_a, exam_b, exam_c})
+        self.assertEqual(set(after_dismiss.exam_l1_summaries.keys()), {key_a, key_b, key_c})
         self.assertLessEqual(after_dismiss.last_l1_summary["warning_count"], before_warn)
 
         undismiss_audit_issue(
@@ -799,23 +802,24 @@ class TaggingAuditTests(unittest.TestCase):
 
         # 회차명 변경 시 기존 캐시 키 제거 후 새 회차명 증분 반영
         new_exam_a = "2026년 3월 고1 수학(개정)"
+        key_new_a = make_exam_l1_summary_key("수학", new_exam_a)
         self.storage.rename_exam(exam_a, new_exam_a)
         refresh_l1_summary_cache(self.storage, exam_names=[new_exam_a])
         renamed_state = self.storage.load_tagging_audit_state_readonly()
-        self.assertNotIn(exam_a, renamed_state.exam_l1_summaries)
-        self.assertIn(new_exam_a, renamed_state.exam_l1_summaries)
+        self.assertNotIn(key_a, renamed_state.exam_l1_summaries)
+        self.assertIn(key_new_a, renamed_state.exam_l1_summaries)
         self.assertEqual(renamed_state.last_l1_summary["total_exams"], 3)
 
         # 마지막 문항 삭제 및 회차 삭제 시 요약 즉시 축소
         self.storage.delete_question(qb.id)
         after_del_q = self.storage.load_tagging_audit_state_readonly()
-        self.assertNotIn(exam_b, after_del_q.exam_l1_summaries)
+        self.assertNotIn(key_b, after_del_q.exam_l1_summaries)
         self.assertEqual(after_del_q.last_l1_summary["total_exams"], 2)
 
         self.storage.delete_exam(new_exam_a)
         after_del_exam = self.storage.load_tagging_audit_state_readonly()
-        self.assertNotIn(new_exam_a, after_del_exam.exam_l1_summaries)
-        self.assertEqual(set(after_del_exam.exam_l1_summaries.keys()), {exam_c})
+        self.assertNotIn(key_new_a, after_del_exam.exam_l1_summaries)
+        self.assertEqual(set(after_del_exam.exam_l1_summaries.keys()), {key_c})
         self.assertEqual(after_del_exam.last_l1_summary["total_exams"], 1)
 
     def test_autofix_and_ai_patch_do_not_create_organized_dir(self) -> None:

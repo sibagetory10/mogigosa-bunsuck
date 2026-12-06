@@ -705,14 +705,30 @@ def _render_db_admin_hub(ctx: AppContext) -> None:
             _render_english_analysis_pool_admin_section(ctx)
 
 
+def format_admin_audit_tab_label(
+    storage: Any,
+    *,
+    summary_loader: Any = None,
+) -> str:
+    """관리자 태깅 무결성 탭 배지 라벨을 생성한다 (조회 실패/불완전 시 '확인 필요' 표기)."""
+    try:
+        loader = summary_loader
+        if loader is None:
+            from src.tagging_audit import get_l1_summary
+
+            loader = get_l1_summary
+        summary = loader(storage)
+        if not isinstance(summary, dict) or "critical_count" not in summary:
+            return "🛡️ 태깅 무결성 (확인 필요)"
+        crit_cnt = int(summary["critical_count"])
+        return f"🛡️ 태깅 무결성 ({crit_cnt})" if crit_cnt > 0 else "🛡️ 태깅 무결성"
+    except Exception:
+        return "🛡️ 태깅 무결성 (확인 필요)"
+
+
 def _render_admin_panel(ctx: AppContext) -> None:
     render_page_header("관리자")
-    try:
-        last_l1 = ctx.storage.load_tagging_audit_state_readonly().last_l1_summary or {}
-        crit_cnt = int(last_l1.get("critical_count", 0) or 0)
-    except Exception:
-        crit_cnt = 0
-    audit_tab_lbl = f"🛡️ 태깅 무결성 ({crit_cnt})" if crit_cnt > 0 else "🛡️ 태깅 무결성"
+    audit_tab_lbl = format_admin_audit_tab_label(ctx.storage)
 
     tab_members, tab_audit, tab_db, tab_server = create_lazy_tabs(
         [

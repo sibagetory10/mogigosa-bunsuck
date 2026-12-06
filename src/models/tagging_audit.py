@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 AuditSeverity = Literal["critical", "warning", "info"]
 AuditScope = Literal["question", "exam"]
@@ -98,26 +98,58 @@ class AuditHistoryEntry(BaseModel):
     affected_count: int = 0
 
 
-class ExamL1Summary(BaseModel):
-    """회차 단위 증분 L1 무결성 요약 지표."""
+def make_exam_l1_summary_key(subject_category: str, exam_name: str) -> str:
+    """과목 대분류와 회차명을 결합한 증분 L1 요약 복합 키를 생성한다."""
+    subj = (subject_category or "").strip()
+    ename = (exam_name or "").strip()
+    return f"{subj}::{ename}" if subj else ename
 
-    scanned_at: str = ""
-    total_questions: int = 0
+
+def parse_exam_l1_summary_key(key: str) -> tuple[str, str]:
+    """증분 L1 요약 키에서 (subject_category, exam_name)을 분리한다."""
+    raw = (key or "").strip()
+    if "::" not in raw:
+        return "", raw
+    subj, ename = raw.split("::", 1)
+    return subj.strip(), ename.strip()
+
+
+def is_legacy_exam_l1_summary_key(key: str) -> bool:
+    """과목 프리픽스(`::`)가 없는 구형 회차 단독 키인지 판별한다."""
+    return "::" not in (key or "").strip()
+
+
+class ExamL1Summary(BaseModel):
+    """과목·회차 단위 증분 L1 무결성 요약 지표."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    subject_category: str = ""
+    exam_name: str = ""
+    question_count: int = Field(
+        default=0,
+        validation_alias=AliasChoices("question_count", "total_questions"),
+    )
     critical_count: int = 0
     warning_count: int = 0
     info_count: int = 0
     auto_fixable_count: int = 0
     dismissed_count: int = 0
+    exam_fingerprint: str = ""
+    scanned_at: str = ""
 
 
 class TaggingAuditState(BaseModel):
     """exam_db/tagging_audit_state.json 영속 상태 루트 스키마."""
 
     version: int = 1
+    summary_revision: int = 0
     dismissals: dict[str, AuditDismissal] = Field(default_factory=dict)
     ai_audits: dict[str, AiQuestionAuditRecord] = Field(default_factory=dict)
     history: list[AuditHistoryEntry] = Field(default_factory=list)
     exam_l1_summaries: dict[str, ExamL1Summary] = Field(default_factory=dict)
+    stale_exam_keys: list[str] = Field(default_factory=list)
+    l1_summary_needs_full_refresh: bool = False
     last_l1_summary: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -134,6 +166,7 @@ class L1ExamHealthRow(BaseModel):
     dismissed_count: int = 0
     ai_audited_count: int = 0
     ai_issue_count: int = 0
+    exam_fingerprint: str = ""
     has_source_pdf: bool = False
     has_answer_pdf: bool = False
 

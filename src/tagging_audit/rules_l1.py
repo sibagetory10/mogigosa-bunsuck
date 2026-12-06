@@ -15,6 +15,9 @@ from src.models.tagging_audit import (
     L1AuditReport,
     L1ExamHealthRow,
     TaggingAuditState,
+    is_legacy_exam_l1_summary_key,
+    make_exam_l1_summary_key,
+    parse_exam_l1_summary_key,
 )
 from src.tagging_audit.fingerprint import (
     compute_exam_fingerprint,
@@ -142,6 +145,7 @@ def run_l1_audit(
                 dismissed_count=e_dis,
                 ai_audited_count=ai_audited,
                 ai_issue_count=ai_issue_cnt,
+                exam_fingerprint=exam_fp,
                 has_source_pdf=has_prob,
                 has_answer_pdf=has_ans,
             )
@@ -185,40 +189,97 @@ def build_l1_summary_dict(report: L1AuditReport) -> dict[str, Any]:
 
 
 def _build_exam_l1_summaries_from_report(report: L1AuditReport) -> dict[str, ExamL1Summary]:
-    """L1AuditReport에서 회차별 ExamL1Summary 매핑을 추출한다."""
+    """L1AuditReport에서 과목·회차별 복합 키 ExamL1Summary 매핑을 추출한다."""
     out: dict[str, ExamL1Summary] = {}
     for row in report.exam_rows:
-        out[row.exam_name] = ExamL1Summary(
-            scanned_at=report.scanned_at,
-            total_questions=row.question_count,
+        key = make_exam_l1_summary_key(row.subject_category, row.exam_name)
+        out[key] = ExamL1Summary(
+            subject_category=row.subject_category,
+            exam_name=row.exam_name,
+            question_count=row.question_count,
             critical_count=row.critical_count,
             warning_count=row.warning_count,
             info_count=row.info_count,
             auto_fixable_count=row.auto_fixable_count,
             dismissed_count=row.dismissed_count,
+            exam_fingerprint=row.exam_fingerprint,
+            scanned_at=report.scanned_at,
         )
     return out
 
 
-def _resolve_exam_name_for_issue_key(
+def _resolve_exam_keys_for_issue_key(
     storage: StorageManager,
     issue_key: str,
     scope_label: str = "",
-) -> str:
-    """issue_key({question_id}::{rule} 또는 {exam_name}::{rule})에 대응하는 실제 DB 회차명을 조회한다."""
+) -> list[str]:
+    """issue_key({question_id}::{rule} 또는 {exam_name}::{rule})에 대응하는 DB 복합 키 목록을 조회한다."""
     anchor = (issue_key or "").split("::", 1)[0].strip()
     scoped = (scope_label or "").strip()
     recs = storage.load_db_readonly()
-    exam_names_in_db: set[str] = set()
+    keys_by_ename: dict[str, list[str]] = {}
     for r in recs:
-        exam_names_in_db.add(r.exam_name)
+        key = make_exam_l1_summary_key(r.subject_category, r.exam_name)
+        bucket = keys_by_ename.setdefault(r.exam_name, [])
+        if key not in bucket:
+            bucket.append(key)
         if anchor and r.id == anchor:
-            return r.exam_name
-    if anchor and anchor in exam_names_in_db:
-        return anchor
-    if scoped and scoped in exam_names_in_db:
-        return scoped
-    return ""
+            return [key]
+    if anchor and anchor in keys_by_ename:
+        return keys_by_ename[anchor]
+    if scoped and scoped in keys_by_ename:
+        return keys_by_ename[scoped]
+    return []
+
+
+def _expand_target_summary_keys(
+    *,
+    db_keys: set[str],
+    state: TaggingAuditState,
+    exam_names: Sequence[str] | None,
+    exam_keys: Sequence[str] | None,
+) -> list[str]:
+    targets: list[str] = []
+    seen: set[str] = set()
+
+    def _add(k: str) -> None:
+        cleaned = (k or "").strip()
+        if cleaned and cleaned not in seen:
+            targets.append(cleaned)
+            seen.add(cleaned)
+
+    for k in state.stale_exam_keys:
+        _add(k)
+    for k in exam_keys or ():
+        _add(k)
+    if exam_names:
+        name_set = {(n or "").strip() for n in exam_names if (n or "").strip()}
+        for k in sorted(db_keys | set(state.exam_l1_summaries.keys())):
+            _subj, k_ename = parse_exam_l1_summary_key(k)
+            if k_ename in name_set:
+                _add(k)
+    return targets
+
+
+def _needs_full_l1_reconcile(
+    *,
+    state: TaggingAuditState,
+    db_keys: set[str],
+    target_keys: set[str],
+    explicit_full: bool,
+) -> bool:
+    if explicit_full or state.l1_summary_needs_full_refresh:
+        return True
+    if any(is_legacy_exam_l1_summary_key(k) for k in state.exam_l1_summaries):
+        return True
+    if db_keys and not state.exam_l1_summaries:
+        return True
+    existing_keys = set(state.exam_l1_summaries.keys())
+    if any(k not in existing_keys for k in (db_keys - target_keys)):
+        return True
+    if any(k not in db_keys for k in (existing_keys - target_keys)):
+        return True
+    return False
 
 
 def refresh_l1_summary_cache(
@@ -226,54 +287,117 @@ def refresh_l1_summary_cache(
     *,
     concept_books: Sequence[ConceptBookRecord] | None = None,
     exam_names: Sequence[str] | None = None,
+    exam_keys: Sequence[str] | None = None,
+    max_retries: int = 3,
 ) -> dict[str, Any]:
-    """L1 스캔 요약을 계산해 tagging_audit_state.json에 저장한다.
-
-    exam_names가 주어지면(기존 회차 인덱스 완비 시) 해당 회차들만 증분 스캔·삭제하고,
-    None이거나 기존 미인덱싱 회차가 남아 있으면 전체 L1 스캔으로 기준선을 동기화한다.
-    """
-    if exam_names is None:
-        report = run_l1_audit(storage, concept_books=concept_books, check_files=True)
-        per_exam = _build_exam_l1_summaries_from_report(report)
-        return storage.replace_all_exam_l1_summaries(per_exam, scanned_at=report.scanned_at)
-
-    targets = [n for n in dict.fromkeys((raw or "").strip() for raw in exam_names) if n]
-    if not targets:
+    """L1 요약을 복합 키 기준으로 계산하고 revision CAS로 안전하게 커밋한다."""
+    explicit_full = exam_names is None and exam_keys is None
+    for _ in range(max(1, int(max_retries or 3))):
         state = storage.load_tagging_audit_state_readonly()
-        return dict(state.last_l1_summary or {})
+        base_rev = state.summary_revision
+        db_recs = storage.load_db_readonly()
+        db_keys = {make_exam_l1_summary_key(r.subject_category, r.exam_name) for r in db_recs}
+        targets = _expand_target_summary_keys(
+            db_keys=db_keys,
+            state=state,
+            exam_names=exam_names,
+            exam_keys=exam_keys,
+        )
+        target_set = set(targets)
 
-    existing_db_exams = {r.exam_name for r in storage.load_db_readonly()}
-    state = storage.load_tagging_audit_state_readonly()
-    target_set = set(targets)
-    if any(ename not in state.exam_l1_summaries for ename in existing_db_exams if ename not in target_set):
-        report = run_l1_audit(storage, concept_books=concept_books, check_files=True)
-        per_exam = _build_exam_l1_summaries_from_report(report)
-        return storage.replace_all_exam_l1_summaries(per_exam, scanned_at=report.scanned_at)
-
-    per_exam_updates: dict[str, ExamL1Summary] = {}
-    removed: list[str] = []
-    now_iso = datetime.now(KST).isoformat(timespec="seconds")
-    for ename in targets:
-        if ename not in existing_db_exams:
-            removed.append(ename)
+        if _needs_full_l1_reconcile(
+            state=state,
+            db_keys=db_keys,
+            target_keys=target_set,
+            explicit_full=explicit_full,
+        ):
+            report = run_l1_audit(storage, concept_books=concept_books, check_files=True)
+            per_exam = _build_exam_l1_summaries_from_report(report)
+            committed, summary = storage.commit_exam_l1_summaries(
+                per_exam,
+                replace_all=True,
+                scanned_at=report.scanned_at,
+                expected_revision=base_rev,
+            )
+            if committed:
+                return summary
             continue
-        rep = run_l1_audit(
+
+        if not targets:
+            if "critical_count" in (state.last_l1_summary or {}):
+                return dict(state.last_l1_summary)
+            committed, summary = storage.commit_exam_l1_summaries(
+                {},
+                replace_all=False,
+                expected_revision=base_rev,
+            )
+            if committed:
+                return summary
+            continue
+
+        per_exam_updates: dict[str, ExamL1Summary] = {}
+        removed: list[str] = []
+        now_iso = datetime.now(KST).isoformat(timespec="seconds")
+        for tkey in targets:
+            if tkey not in db_keys:
+                removed.append(tkey)
+                continue
+            subj, ename = parse_exam_l1_summary_key(tkey)
+            rep = run_l1_audit(
+                storage,
+                concept_books=concept_books,
+                subject_filter=subj or None,
+                exam_filter=ename,
+                check_files=True,
+            )
+            extracted = _build_exam_l1_summaries_from_report(rep)
+            if tkey in extracted:
+                per_exam_updates[tkey] = extracted[tkey]
+            else:
+                removed.append(tkey)
+
+        committed, summary = storage.commit_exam_l1_summaries(
+            per_exam_updates,
+            removed_keys=removed,
+            replace_all=False,
+            scanned_at=now_iso,
+            expected_revision=base_rev,
+        )
+        if committed:
+            return summary
+
+    raise RuntimeError("L1 요약 갱신 중 동시 변경이 지속되어 커밋을 보류했습니다.")
+
+
+def get_l1_summary(
+    storage: StorageManager,
+    *,
+    concept_books: Sequence[ConceptBookRecord] | None = None,
+) -> dict[str, Any]:
+    """L1 요약 표준 조회 진입점: 정합 상태면 O(1) 반환, stale/레거시/누락 시 자동 보충 후 반환."""
+    state = storage.load_tagging_audit_state_readonly()
+    db_keys = {
+        make_exam_l1_summary_key(r.subject_category, r.exam_name)
+        for r in storage.load_db_readonly()
+    }
+    has_legacy = any(is_legacy_exam_l1_summary_key(k) for k in state.exam_l1_summaries)
+    last_dict = state.last_l1_summary or {}
+    is_clean = (
+        not state.l1_summary_needs_full_refresh
+        and not state.stale_exam_keys
+        and not has_legacy
+        and set(state.exam_l1_summaries.keys()) == db_keys
+        and "critical_count" in last_dict
+    )
+    if is_clean:
+        return dict(last_dict)
+    if state.stale_exam_keys and not state.l1_summary_needs_full_refresh and not has_legacy:
+        return refresh_l1_summary_cache(
             storage,
             concept_books=concept_books,
-            exam_filter=ename,
-            check_files=True,
+            exam_keys=list(state.stale_exam_keys),
         )
-        extracted = _build_exam_l1_summaries_from_report(rep)
-        if ename in extracted:
-            per_exam_updates[ename] = extracted[ename]
-        else:
-            removed.append(ename)
-
-    return storage.update_exam_l1_summaries(
-        per_exam_updates,
-        removed_exams=removed,
-        scanned_at=now_iso,
-    )
+    return refresh_l1_summary_cache(storage, concept_books=concept_books)
 
 
 def run_admin_l1_audit(
@@ -286,6 +410,7 @@ def run_admin_l1_audit(
 ) -> L1AuditReport:
     """관리자 권한을 검증한 뒤 L1 스캔을 실행하고 요약/감사 이력을 저장한다."""
     actor = require_admin_actor(actor_user)
+    base_rev = storage.load_tagging_audit_state_readonly().summary_revision
     report = run_l1_audit(
         storage,
         subject_filter=subject_filter,
@@ -293,18 +418,37 @@ def run_admin_l1_audit(
         check_files=True,
     )
     if not subject_filter and not exam_filter:
-        storage.replace_all_exam_l1_summaries(
+        committed, _ = storage.commit_exam_l1_summaries(
             _build_exam_l1_summaries_from_report(report),
+            replace_all=True,
             scanned_at=report.scanned_at,
+            expected_revision=base_rev,
         )
-    elif exam_filter and not subject_filter:
+        if not committed:
+            refresh_l1_summary_cache(storage)
+    elif exam_filter:
         per_exam = _build_exam_l1_summaries_from_report(report)
-        removed = [] if exam_filter in per_exam else [exam_filter]
-        storage.update_exam_l1_summaries(
+        if subject_filter:
+            tkey = make_exam_l1_summary_key(subject_filter, exam_filter)
+            removed = [] if tkey in per_exam else [tkey]
+            target_keys = [tkey]
+        else:
+            existing_for_exam = [
+                k
+                for k in storage.load_tagging_audit_state_readonly().exam_l1_summaries
+                if parse_exam_l1_summary_key(k)[1] == exam_filter
+            ]
+            removed = [k for k in existing_for_exam if k not in per_exam]
+            target_keys = sorted(set(per_exam.keys()) | set(removed))
+        committed, _ = storage.commit_exam_l1_summaries(
             per_exam,
-            removed_exams=removed,
+            removed_keys=removed,
+            replace_all=False,
             scanned_at=report.scanned_at,
+            expected_revision=base_rev,
         )
+        if not committed and target_keys:
+            refresh_l1_summary_cache(storage, exam_keys=target_keys)
     if record_history:
         scope_lbl = exam_filter or subject_filter or "전체 DB"
         storage.append_audit_history(
@@ -375,6 +519,7 @@ def dismiss_audit_issue(
     """관리자 확인 후 특정 이슈를 현재 데이터 해시 기준으로 정상 승인(무시) 처리한다."""
     actor = require_admin_actor(actor_user)
     now_iso = datetime.now(KST).isoformat(timespec="seconds")
+    target_keys = _resolve_exam_keys_for_issue_key(storage, issue_key, scope_label=scope_label)
     state = storage.upsert_audit_dismissal(
         AuditDismissal(
             issue_key=issue_key,
@@ -382,7 +527,8 @@ def dismiss_audit_issue(
             dismissed_by=actor,
             dismissed_at=now_iso,
             reason=(reason or "").strip(),
-        )
+        ),
+        stale_exam_keys=target_keys,
     )
     storage.append_audit_history(
         AuditHistoryEntry(
@@ -394,9 +540,8 @@ def dismiss_audit_issue(
             affected_count=1,
         )
     )
-    target_exam = _resolve_exam_name_for_issue_key(storage, issue_key, scope_label=scope_label)
-    if target_exam:
-        refresh_l1_summary_cache(storage, exam_names=[target_exam])
+    if target_keys:
+        refresh_l1_summary_cache(storage, exam_keys=target_keys)
         return storage.load_tagging_audit_state()
     return state
 
@@ -411,7 +556,8 @@ def undismiss_audit_issue(
     """정상 승인(무시) 처리를 해제해 다시 결함 목록에 노출한다."""
     actor = require_admin_actor(actor_user)
     now_iso = datetime.now(KST).isoformat(timespec="seconds")
-    state = storage.remove_audit_dismissal(issue_key)
+    target_keys = _resolve_exam_keys_for_issue_key(storage, issue_key, scope_label=scope_label)
+    state = storage.remove_audit_dismissal(issue_key, stale_exam_keys=target_keys)
     storage.append_audit_history(
         AuditHistoryEntry(
             ts=now_iso,
@@ -422,9 +568,8 @@ def undismiss_audit_issue(
             affected_count=1,
         )
     )
-    target_exam = _resolve_exam_name_for_issue_key(storage, issue_key, scope_label=scope_label)
-    if target_exam:
-        refresh_l1_summary_cache(storage, exam_names=[target_exam])
+    if target_keys:
+        refresh_l1_summary_cache(storage, exam_keys=target_keys)
         return storage.load_tagging_audit_state()
     return state
 
@@ -434,6 +579,7 @@ __all__ = [
     "apply_l1_review_flags_to_records",
     "build_l1_summary_dict",
     "dismiss_audit_issue",
+    "get_l1_summary",
     "refresh_l1_summary_cache",
     "run_admin_l1_audit",
     "run_l1_audit",

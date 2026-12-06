@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import subprocess
 import sys
@@ -113,6 +114,22 @@ class ArchitectureAndImportsTests(unittest.TestCase):
             self.assertEqual(u_expired.tier_expires_at, "")
             persisted = storage.load_users_readonly()
             self.assertEqual(persisted[0].tier, "FREE")
+
+    def test_storage_layer_has_no_tagging_audit_imports(self) -> None:
+        storage_dir = Path(__file__).resolve().parents[1] / "src" / "storage"
+        violations: list[str] = []
+        for py_file in sorted(storage_dir.glob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name == "src.tagging_audit" or alias.name.startswith("src.tagging_audit."):
+                            violations.append(f"{py_file.name}:{node.lineno} import {alias.name}")
+                elif isinstance(node, ast.ImportFrom):
+                    mod = node.module or ""
+                    if mod == "src.tagging_audit" or mod.startswith("src.tagging_audit."):
+                        violations.append(f"{py_file.name}:{node.lineno} from {mod} import ...")
+        self.assertEqual(violations, [], f"Forbidden storage -> tagging_audit import: {violations}")
 
 
 if __name__ == "__main__":

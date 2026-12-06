@@ -17,6 +17,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "apply_l1_review_flags_to_records",
         "build_l1_summary_dict",
         "dismiss_audit_issue",
+        "get_l1_summary",
         "refresh_l1_summary_cache",
         "run_admin_l1_audit",
         "run_l1_audit",

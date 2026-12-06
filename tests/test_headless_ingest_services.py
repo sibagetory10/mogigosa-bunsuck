@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from src.models import QuestionRecord
+from src.models import QuestionRecord, make_exam_l1_summary_key
 from src.pdf_parser import CroppedQuestion
 from src.storage import StorageManager
 
@@ -124,7 +124,7 @@ class HeadlessIngestServicesTests(unittest.TestCase):
         db_recs = self.storage.load_db_readonly()
         self.assertEqual([r.q_num for r in db_recs], [1])
         audit_state = self.storage.load_tagging_audit_state_readonly()
-        self.assertIn("2026년 3월 고1 수학", audit_state.exam_l1_summaries)
+        self.assertIn(make_exam_l1_summary_key("수학", "2026년 3월 고1 수학"), audit_state.exam_l1_summaries)
 
         # 3) 취소 케이스: cancel_check()=True 이면 DB 변경 없이 cancelled=True 반환
         with (

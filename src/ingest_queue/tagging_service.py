@@ -18,6 +18,7 @@ from src.ingest_queue.tagging_dispatch import (
     run_standard_subject_tagging,
 )
 from src.ingest_queue.tagging_record_builder import build_tagged_question_records
+from src.models import make_exam_l1_summary_key
 
 if TYPE_CHECKING:
     from src.pdf_parser import CroppedQuestion
@@ -314,7 +315,12 @@ def _tag_and_save_single_exam_inner(
             from src.tagging_audit.rules_l1 import refresh_l1_summary_cache
 
             refresh_targets = [meta["exam_name"], *(meta.get("replace_exam_names") or ())]
-            refresh_l1_summary_cache(storage, exam_names=refresh_targets)
+            refresh_keys = [
+                make_exam_l1_summary_key(meta["subject_category"], n)
+                for n in refresh_targets
+                if n
+            ]
+            refresh_l1_summary_cache(storage, exam_keys=refresh_keys)
         except Exception:
             pass
     _prog(1.0)
