@@ -6,12 +6,18 @@ import re
 import pymupdf
 from PIL import Image
 
+from src.exam_spec import track_order_index
 from src.pdf_parser.common import (
     QUESTION_START_RE,
     SHARED_PASSAGE_RE,
     CroppedQuestion,
     _has_vector_hyphen_between,
     _normalize_pdf_hyphens,
+)
+from src.pdf_parser.exam_cropper_elective import (
+    detect_page_elective_track_banner,
+    filter_column_tail_lines_for_prev_question,
+    resolve_question_elective_track,
 )
 from src.pdf_parser.exam_cropper_layout import (
     _build_trailing_carried_passage,
@@ -59,6 +65,7 @@ def parse_exam_pdf(
     active_passage_group: dict | None = None
     # 이전 단 맨 아래 문항이 다음 단 상단(새 문항/새 지문 시작 전)까지 이어지는 경우(선지 등) 꼬리 병합용
     prev_col_last_q_idx: int | None = None
+    current_track = ""
 
     with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
         for page_idx in range(doc.page_count):
@@ -69,7 +76,23 @@ def parse_exam_pdf(
             page_drawings = page.get_drawings()
             total_text_chars += len(re.sub(r"\s+", "", page.get_text("text") or ""))
 
-            columns = _detect_columns(page)
+            detected_track, banner_y1 = detect_page_elective_track_banner(
+                page_dict,
+                page_h,
+                page_idx,
+            )
+            if detected_track and detected_track != current_track:
+                current_track = detected_track
+                seen_q_nums.clear()
+                carried_passage = None
+                active_passage_group = None
+                prev_col_last_q_idx = None
+
+            columns = _detect_columns(
+                page,
+                page_dict=page_dict,
+                page_drawings=page_drawings,
+            )
 
             for col_x0, col_x1 in columns:
                 col_w = col_x1 - col_x0
@@ -84,8 +107,10 @@ def parse_exam_pdf(
                 if not lines:
                     continue
 
-                # 상단 여백 헤더('16 국어', '12 국어' 등)가 있으면 그 아래부터 본문 시작점으로 제한
+                # 상단 여백 헤더('16 국어', '12 국어', 선택과목 배너 등)가 있으면 그 아래부터 본문 시작점으로 제한
                 top_header_y1 = 0.055 * page_h
+                if banner_y1 > 0.0:
+                    top_header_y1 = max(top_header_y1, banner_y1 + 3.0)
                 for ln in lines:
                     if ln["y0"] < 0.105 * page_h and _is_footer_or_header_noise(ln["text"], ln["y0"], page_h):
                         top_header_y1 = max(top_header_y1, ln["y1"] + 3.0)
@@ -215,6 +240,7 @@ def parse_exam_pdf(
                         col_x1,
                         page_h,
                         bottom_limit=col_bottom_limit,
+                        page_drawings=page_drawings,
                     )
                     if b[3] > top_header_y1
                 ]
@@ -306,24 +332,26 @@ def parse_exam_pdf(
                         if top_header_y1 <= ln["y0"] < top_boundary_y - 1.0
                         and not _is_footer_or_header_noise(ln["text"], ln["y0"], page_h)
                     ]
-                    tail_head_blob = " ".join(ln["text"] for ln in tail_lines[:3])
-                    is_new_passage_start = (
-                        "다음 글을 읽고 물음에 답하시오" in tail_head_blob
-                        or any(SHARED_PASSAGE_RE.match(ln["text"]) for ln in tail_lines[:3])
+                    kept_tail_lines, banner_y0 = filter_column_tail_lines_for_prev_question(
+                        tail_lines,
+                        results[prev_col_last_q_idx].extracted_text,
                     )
-                    if tail_lines and not is_new_passage_start and len(tail_lines) <= 18:
-                        tail_top = min(ln["y0"] for ln in tail_lines) - 4.0
+                    if kept_tail_lines:
+                        eff_tail_boundary_y = (
+                            min(top_boundary_y, banner_y0) if banner_y0 is not None else top_boundary_y
+                        )
+                        tail_top = min(ln["y0"] for ln in kept_tail_lines) - 4.0
                         tail_boxes = [
                             b
                             for b in content_boxes
-                            if b[3] > tail_top and b[1] < top_boundary_y - 4.0
+                            if b[3] > tail_top and b[1] < eff_tail_boundary_y - 4.0
                         ]
                         if tail_boxes:
                             t_clip = pymupdf.Rect(
                                 max(col_x0 + 2.0, min(b[0] for b in tail_boxes) - 10.0),
                                 max(top_header_y1, min(tail_top, min(b[1] for b in tail_boxes)) - 6.0),
                                 min(col_x1 - 2.0, max(b[2] for b in tail_boxes) + 10.0),
-                                min(top_boundary_y - 3.0, max(b[3] for b in tail_boxes) + 8.0),
+                                min(eff_tail_boundary_y - 3.0, max(b[3] for b in tail_boxes) + 8.0),
                             )
                             if 8.0 < (t_clip.y1 - t_clip.y0) <= 0.45 * page_h:
                                 t_pix = page.get_pixmap(dpi=effective_dpi, clip=t_clip, alpha=False)
@@ -334,7 +362,7 @@ def parse_exam_pdf(
                                 prev_cq.png_bytes = stitched_png
                                 prev_cq.width = st_w
                                 prev_cq.height = st_h
-                                tail_txt = "\n".join(ln["text"] for ln in tail_lines).strip()
+                                tail_txt = "\n".join(ln["text"] for ln in kept_tail_lines).strip()
                                 if tail_txt:
                                     prev_cq.extracted_text = f"{prev_cq.extracted_text}\n{tail_txt}".strip()
                     prev_col_last_q_idx = None
@@ -415,8 +443,11 @@ def parse_exam_pdf(
                     ):
                         if split_passage_and_question:
                             q_passage_png = carried_passage.get("png_bytes", b"")
-                            with Image.open(io.BytesIO(q_passage_png)) as im_p:
-                                q_passage_w, q_passage_h = im_p.size
+                            q_passage_w = int(carried_passage.get("width") or 0)
+                            q_passage_h = int(carried_passage.get("height") or 0)
+                            if q_passage_png and (q_passage_w <= 0 or q_passage_h <= 0):
+                                with Image.open(io.BytesIO(q_passage_png)) as im_p:
+                                    q_passage_w, q_passage_h = im_p.size
                         else:
                             png_out, out_w, out_h = _stitch_vertical_pngs(
                                 carried_passage["png_bytes"],
@@ -459,6 +490,10 @@ def parse_exam_pdf(
                             passage_png_bytes=q_passage_png,
                             passage_width=q_passage_w,
                             passage_height=q_passage_h,
+                            elective_track=resolve_question_elective_track(
+                                current_track,
+                                marker["q_num"],
+                            ),
                         )
                     )
                     if is_last_in_col and not trailing_passage_cuts_col:
@@ -492,6 +527,6 @@ def parse_exam_pdf(
                         carried_passage, active_passage_group = built
                         prev_col_last_q_idx = None
 
-    results.sort(key=lambda r: r.q_num)
+    results.sort(key=lambda r: (track_order_index(r.elective_track), r.q_num))
     has_text_layer = total_text_chars >= 60
     return results, has_text_layer

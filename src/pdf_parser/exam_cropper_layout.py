@@ -13,9 +13,15 @@ from src.pdf_parser.common import (
     _has_vector_hyphen_between,
     _normalize_pdf_hyphens,
 )
+from src.pdf_parser.exam_cropper_elective import detect_standalone_elective_track
 
 
-def _detect_columns(page: pymupdf.Page) -> list[tuple[float, float]]:
+def _detect_columns(
+    page: pymupdf.Page,
+    *,
+    page_dict: dict | None = None,
+    page_drawings: list[dict] | None = None,
+) -> list[tuple[float, float]]:
     """
     모의고사 PDF의 가로 중앙(page_width / 2)을 기준으로 왼쪽 단 -> 오른쪽 단 영역을 반환한다.
     명백한 1단 통짜 본문(구분선 없고 중앙을 가로지르는 긴 문단 다수)만 예외적으로 1단 처리한다.
@@ -24,8 +30,9 @@ def _detect_columns(page: pymupdf.Page) -> list[tuple[float, float]]:
     h = page.rect.height
     mid_x = w / 2.0
 
+    drawings = page_drawings if page_drawings is not None else page.get_drawings()
     has_center_divider = False
-    for d in page.get_drawings():
+    for d in drawings:
         rect = d.get("rect")
         if not rect:
             continue
@@ -42,8 +49,8 @@ def _detect_columns(page: pymupdf.Page) -> list[tuple[float, float]]:
     # 중앙을 가로지르는 순수 1단 문단이 다수이고 오른쪽 단독 컬럼이 전혀 없는 경우에만 1단으로 처리
     spanning_lines = 0
     right_only_lines = 0
-    page_dict = page.get_text("dict")
-    for block in page_dict.get("blocks", []):
+    p_dict = page_dict if page_dict is not None else page.get_text("dict")
+    for block in p_dict.get("blocks", []):
         if block.get("type") != 0:
             continue
         for line in block.get("lines", []):
@@ -199,6 +206,8 @@ def _is_footer_or_header_noise(text: str, y0: float, page_h: float) -> bool:
         return True
     if re.match(r"^(?:국어|수학|영어|한국사|사회탐구|과학탐구|직업탐구|제2외국어)\s*영역$", t):
         return True
+    if (y0 < 0.14 * page_h or in_bottom_margin) and detect_standalone_elective_track(t):
+        return True
     # 단독 1~2자리 쪽번호('7', '[10]', '36', '2' 등)는 약간 더 넓은 상·하단 여백까지 필터링 (마침표 붙은 문항번호 '39.'는 제외)
     if (y0 < 0.115 * page_h or y0 > 0.865 * page_h) and re.match(r"^\[?\s*\d{1,2}\s*\]?$", t):
         return True
@@ -234,6 +243,7 @@ def _collect_content_boxes_in_column(
     col_x1: float,
     page_h: float,
     bottom_limit: float | None = None,
+    page_drawings: list[dict] | None = None,
 ) -> list[tuple[float, float, float, float]]:
     """정밀 크롭 경계 계산을 위해 컬럼 내 텍스트/이미지/도형 박스를 수집한다 (상·하단 헤더/푸터·확인사항 제외)."""
     boxes: list[tuple[float, float, float, float]] = []
@@ -266,7 +276,8 @@ def _collect_content_boxes_in_column(
             if (col_x0 <= bcx <= col_x1) or overlap_x > 16.0:
                 boxes.append((max(col_x0, bx0), by0, min(col_x1, bx1), min(eff_bottom, by1)))
 
-    for d in page.get_drawings():
+    drawings = page_drawings if page_drawings is not None else page.get_drawings()
+    for d in drawings:
         rect = d.get("rect")
         if not rect:
             continue
@@ -391,17 +402,23 @@ def _build_trailing_carried_passage(
     if split_passage_and_question:
         p_txt = _strip_shared_passage_header_lines(p_txt)
     grp_str = f"{pending_passage_start_q}~{pending_passage_end_q}"
+    p_png = p_pix.tobytes("png")
     carried = {
         "start_q": pending_passage_start_q,
         "end_q": pending_passage_end_q,
         "group_id": grp_str,
-        "png_bytes": p_pix.tobytes("png"),
+        "png_bytes": p_png,
+        "width": p_pix.width,
+        "height": p_pix.height,
         "text": p_txt,
     }
     active = {
         "start_q": pending_passage_start_q,
         "end_q": pending_passage_end_q,
         "group_id": grp_str,
+        "png_bytes": p_png,
+        "width": p_pix.width,
+        "height": p_pix.height,
         "text": p_txt,
     }
     return carried, active
@@ -466,6 +483,21 @@ def _merge_carried_passage_continuation(
         active_passage_group is not None
         and active_passage_group["start_q"] <= first_m["q_num"] <= active_passage_group["end_q"]
     ):
+        if split_passage_and_question and active_passage_group["start_q"] == carried_passage["start_q"]:
+            c_png = carried_passage.get("png_bytes", b"")
+            if c_png and not active_passage_group.get("png_bytes"):
+                active_passage_group["png_bytes"] = c_png
+            c_w = int(carried_passage.get("width") or 0)
+            c_h = int(carried_passage.get("height") or 0)
+            if c_png and (c_w <= 0 or c_h <= 0):
+                with Image.open(io.BytesIO(c_png)) as im_c:
+                    c_w, c_h = im_c.size
+                carried_passage["width"] = c_w
+                carried_passage["height"] = c_h
+            if not active_passage_group.get("width") and c_w > 0:
+                active_passage_group["width"] = c_w
+            if not active_passage_group.get("height") and c_h > 0:
+                active_passage_group["height"] = c_h
         for m_item in markers:
             if active_passage_group["start_q"] <= m_item["q_num"] <= active_passage_group["end_q"]:
                 m_item["passage_group"] = dict(active_passage_group)

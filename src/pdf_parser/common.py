@@ -62,6 +62,7 @@ class CroppedQuestion:
     passage_png_bytes: bytes = b""
     passage_width: int = 0
     passage_height: int = 0
+    elective_track: str = ""
 
 
 def get_pdf_page_count(pdf_bytes: bytes) -> int:

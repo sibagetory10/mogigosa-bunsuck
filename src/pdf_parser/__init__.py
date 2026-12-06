@@ -19,10 +19,15 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "get_pdf_page_count",
         "render_pdf_page_png",
     ),
-    "src.pdf_parser.metadata_and_pairing": (
+    "src.pdf_parser.answer_extractor": (
         "_ANS_LINE_MARKER_RE",
-        "_ANS_ONLY_HINT_RE",
         "_ANS_RANGE_MARKER_RE",
+        "_trim_answer_snippet_preserving_explanation",
+        "extract_answer_snippets_by_track",
+        "extract_answer_snippets_from_pdf",
+    ),
+    "src.pdf_parser.metadata_and_pairing": (
+        "_ANS_ONLY_HINT_RE",
         "_FILENAME_ROLE_SUFFIX_RE",
         "_FILENAME_ROLE_TOKENS",
         "_GRADE_TOKEN_RE",
@@ -33,9 +38,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "_is_valid_subject_token",
         "_score_prob_ans_pair",
         "_tokenize_exam_filename",
-        "_trim_answer_snippet_preserving_explanation",
         "build_standardized_exam_title",
-        "extract_answer_snippets_from_pdf",
         "extract_exam_metadata_fast",
         "is_likely_answer_filename",
         "normalize_exam_filename_stem",

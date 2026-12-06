@@ -9,6 +9,13 @@ import pymupdf
 
 from src.exam_spec import LOCAL_SUBJECT_CANDIDATES as _LOCAL_SUBJECT_CANDIDATES
 from src.exam_spec import normalize_exam_year
+from src.pdf_parser.answer_extractor import (  # noqa: F401
+    _ANS_LINE_MARKER_RE,
+    _ANS_RANGE_MARKER_RE,
+    _trim_answer_snippet_preserving_explanation,
+    extract_answer_snippets_by_track,
+    extract_answer_snippets_from_pdf,
+)
 
 
 _KNOWN_LOCAL_SUBJECT_KEYS: frozenset[str] = frozenset(
@@ -201,83 +208,6 @@ def extract_exam_metadata_fast(
     if parsed is None:
         return empty_meta, True
     return parsed, True
-_ANS_RANGE_MARKER_RE = re.compile(
-    r"^(?:\[?\s*(\d{1,2})\s*[~\-～–—]\s*(\d{1,2})\s*\]?\s*[.)번]?|\[\s*(\d{1,2})\s*[~\-～–—]\s*(\d{1,2})\s*\])\s*(.*)$"
-)
-_ANS_LINE_MARKER_RE = re.compile(
-    r"^(?:[•▶▷*]\s*)?(?:\[?\s*(\d{1,2})\s*\]?\s*[.)번]|\[\s*(\d{1,2})\s*\])\s*(.*)$"
-)
-
-
-def _trim_answer_snippet_preserving_explanation(text: str, max_chars: int) -> str:
-    """장문(41~42, 43~45) 해설에서 앞부분 긴 [해석] 때문에 뒷부분 [해설]/정답이 잘리지 않도록 보존한다."""
-    if len(text) <= max_chars:
-        return text
-    exp_idx = -1
-    for marker in ("[해설]", "해설:", "[풀이]", "[출제의도]", "41.", "42.", "43.", "44.", "45."):
-        pos = text.find(marker, 40)
-        if pos != -1 and (exp_idx == -1 or pos < exp_idx):
-            exp_idx = pos
-    if exp_idx != -1 and len(text) - exp_idx < max_chars - 60:
-        tail = text[exp_idx:]
-        head_budget = max(60, max_chars - len(tail) - 5)
-        return f"{text[:head_budget].rstrip()}\n...\n{tail}"
-    half = max_chars // 2
-    return f"{text[:half].rstrip()}\n...\n{text[-half:].lstrip()}"
-
-
-def extract_answer_snippets_from_pdf(pdf_bytes: bytes, max_chars_per_q: int = 1200) -> tuple[dict[int, str], bool]:
-    """
-    텍스트 레이어가 있는 해설지 PDF에서 문항 번호별 해설 텍스트 스니펫을 빠르게 추출한다.
-    [41~42], [43~45] 등 세트 해설 헤더도 해당 번호 전체에 매핑하고 [해설] 본문이 잘리지 않게 보존한다.
-    """
-    full_lines: list[str] = []
-    with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
-        for i in range(doc.page_count):
-            txt = (doc[i].get_text("text") or "").strip()
-            if txt:
-                full_lines.extend(ln.strip() for ln in txt.splitlines() if ln.strip())
-
-    joined_len = sum(len(x) for x in full_lines)
-    if joined_len < 20:
-        return {}, False
-
-    snippets: dict[int, list[str]] = {}
-    cur_qs: list[int] = []
-    active_range_qs: list[int] = []
-    for ln in full_lines:
-        rm = _ANS_RANGE_MARKER_RE.match(ln)
-        if rm:
-            s_str = rm.group(1) or rm.group(3)
-            e_str = rm.group(2) or rm.group(4)
-            if s_str and e_str:
-                q_s, q_e = int(s_str), int(e_str)
-                if 1 <= q_s <= q_e <= 45 and (q_e - q_s) <= 4:
-                    cur_qs = list(range(q_s, q_e + 1))
-                    active_range_qs = list(cur_qs)
-                    for qn in cur_qs:
-                        snippets.setdefault(qn, []).append(ln)
-                    continue
-        m = _ANS_LINE_MARKER_RE.match(ln)
-        if m:
-            q_str = m.group(1) or m.group(2)
-            if q_str:
-                q_num = int(q_str)
-                if 1 <= q_num <= 45:
-                    cur_qs = [q_num]
-                    if q_num not in active_range_qs:
-                        active_range_qs = []
-                    snippets.setdefault(q_num, []).append(ln)
-                    continue
-        for qn in cur_qs:
-            snippets.setdefault(qn, []).append(ln)
-
-    out: dict[int, str] = {}
-    for q_num, parts in snippets.items():
-        merged = "\n".join(parts).strip()
-        if merged:
-            out[q_num] = _trim_answer_snippet_preserving_explanation(merged, max_chars_per_q)
-    return out, True
 
 
 _FILENAME_ROLE_SUFFIX_RE = re.compile(
