@@ -25,6 +25,19 @@ _GLOBAL_CACHE_LOCK = threading.RLock()
 _GLOBAL_JSON_CACHE: dict[str, tuple[Any, Any]] = _BoundedCacheDict(256)
 _GLOBAL_STORAGE_STATS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 STORAGE_STATS_TTL_SECONDS = 60.0
+_STORAGE_LOCKS_GUARD = threading.Lock()
+_STORAGE_LOCKS: dict[Path, threading.RLock] = {}
+
+
+def _get_shared_storage_lock(local_root: Path) -> threading.RLock:
+    """동일 local_root를 가리키는 모든 StorageManager 인스턴스가 공유하는 재진입 락을 반환한다."""
+    resolved = local_root.resolve()
+    with _STORAGE_LOCKS_GUARD:
+        lock = _STORAGE_LOCKS.get(resolved)
+        if lock is None:
+            lock = threading.RLock()
+            _STORAGE_LOCKS[resolved] = lock
+        return lock
 
 
 def _file_stat_sig(path: Path) -> tuple[int, int] | None:
@@ -92,9 +105,8 @@ class StorageBase:
         local_root: str | Path = "./exam_db",
         concept_root: str | Path = "./concept_db",
     ) -> None:
-        self._lock = threading.RLock()
-
         self.local_root = Path(local_root)
+        self._lock = _get_shared_storage_lock(self.local_root)
         self.pdfs_dir = self.local_root / "pdfs"
         self.crops_dir = self.local_root / "crops"
         self.organized_dir = self.local_root / "과목별_기출DB"

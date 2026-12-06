@@ -312,7 +312,7 @@ def _tag_and_save_single_exam_inner(
             )
         invalidate_ui_exam_export_cache()
         try:
-            from src.tagging_audit.rules_l1 import refresh_l1_summary_cache
+            from src.tagging_audit.rules_l1 import try_refresh_l1_summary_cache
 
             refresh_targets = [meta["exam_name"], *(meta.get("replace_exam_names") or ())]
             refresh_keys = [
@@ -320,7 +320,7 @@ def _tag_and_save_single_exam_inner(
                 for n in refresh_targets
                 if n
             ]
-            refresh_l1_summary_cache(storage, exam_keys=refresh_keys)
+            try_refresh_l1_summary_cache(storage, exam_keys=refresh_keys)
         except Exception:
             pass
     _prog(1.0)

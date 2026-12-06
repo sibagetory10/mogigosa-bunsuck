@@ -130,24 +130,28 @@ class ExamStoreMixin:
             if not records and self.db_path.exists() and self.db_path.stat().st_size > 2:
                 raise ValueError("기존 db.json 데이터 증발 방지: 빈 레코드 목록으로 저장을 시도할 수 없습니다.")
 
+            pre_rev: int | None = None
+            pre_keys: list[str] = []
+            pre_full = False
             if _mark_l1_stale:
                 from src.models.tagging_audit import make_exam_l1_summary_key
 
                 if target_exams is not None:
                     prev_recs = self.load_db_readonly()
-                    affected_keys = sorted(
+                    pre_keys = sorted(
                         {
                             make_exam_l1_summary_key(r.subject_category, r.exam_name)
                             for r in (*prev_recs, *records)
                             if r.exam_name in target_exams
                         }
                     )
-                    self.invalidate_exam_l1_summary(
-                        exam_keys=affected_keys,
-                        full_refresh=(not affected_keys),
-                    )
+                    pre_full = not pre_keys
                 else:
-                    self.invalidate_exam_l1_summary(full_refresh=True)
+                    pre_full = True
+                pre_rev = self.invalidate_exam_l1_summary(
+                    exam_keys=pre_keys,
+                    full_refresh=pre_full,
+                )
 
             payload = [rec.model_dump() for rec in records]
             raw_text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
@@ -160,6 +164,12 @@ class ExamStoreMixin:
                         tuple(rec.model_copy(deep=True) for rec in records),
                     )
                     _GLOBAL_STORAGE_STATS_CACHE.clear()
+            if pre_rev is not None:
+                self.ensure_l1_stale_after_db_write(
+                    pre_rev,
+                    exam_keys=pre_keys,
+                    full_refresh=pre_full,
+                )
 
             errors: list[str] = []
             if sync_local_organized:

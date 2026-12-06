@@ -10,7 +10,7 @@ import streamlit as st
 
 from src.auth import can_admin_shared_db, resolve_active_gemini_api_key
 from src.ingest_queue import max_allowed_question_count_for_subject
-from src.tagging_audit import refresh_l1_summary_cache
+from src.tagging_audit import try_refresh_l1_summary_cache
 from src.models import (
     QuestionRecord,
     infer_subject_category,
@@ -260,7 +260,7 @@ def render_tab1_db_explorer(
                                                 new_en,
                                                 subject_category=subj_cat,
                                             )
-                                            refresh_l1_summary_cache(
+                                            try_refresh_l1_summary_cache(
                                                 ctx.storage,
                                                 exam_keys=[make_exam_l1_summary_key(subj_cat, new_en)],
                                             )

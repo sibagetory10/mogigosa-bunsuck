@@ -18,7 +18,7 @@ from src.models import (
     normalize_korean_group_id,
 )
 from src.storage import StorageManager
-from src.tagging_audit import refresh_l1_summary_cache
+from src.tagging_audit import try_refresh_l1_summary_cache
 from src.ui.common import (
     _build_cached_exam_exports,
 )
@@ -99,7 +99,7 @@ def _render_question_tag_details(
                             r.passage_text = new_passage.strip()
                             break
                     storage.save_db(all_recs, target_exams={rec.exam_name})
-                    refresh_l1_summary_cache(
+                    try_refresh_l1_summary_cache(
                         storage,
                         exam_keys=[make_exam_l1_summary_key(rec.subject_category, rec.exam_name)],
                     )
@@ -110,7 +110,7 @@ def _render_question_tag_details(
         if allow_delete:
             if st.button("이 문항 삭제", key=f"{key_prefix}_del_{rec.id}"):
                 storage.delete_question(rec.id)
-                refresh_l1_summary_cache(
+                try_refresh_l1_summary_cache(
                     storage,
                     exam_keys=[make_exam_l1_summary_key(rec.subject_category, rec.exam_name)],
                 )
@@ -191,7 +191,7 @@ def _render_question_tag_details(
                             r.passage_text = new_kor_passage.strip()
                             break
                     storage.save_db(all_recs, target_exams={rec.exam_name})
-                    refresh_l1_summary_cache(
+                    try_refresh_l1_summary_cache(
                         storage,
                         exam_keys=[make_exam_l1_summary_key(rec.subject_category, rec.exam_name)],
                     )
@@ -202,7 +202,7 @@ def _render_question_tag_details(
         if allow_delete:
             if st.button("이 문항 삭제", key=f"{key_prefix}_del_{rec.id}"):
                 storage.delete_question(rec.id)
-                refresh_l1_summary_cache(
+                try_refresh_l1_summary_cache(
                     storage,
                     exam_keys=[make_exam_l1_summary_key(rec.subject_category, rec.exam_name)],
                 )
@@ -309,7 +309,7 @@ def _render_question_tag_details(
                         r.review_notes = []
                         break
                 storage.save_db(all_recs, target_exams={rec.exam_name})
-                refresh_l1_summary_cache(
+                try_refresh_l1_summary_cache(
                     storage,
                     exam_keys=[make_exam_l1_summary_key(rec.subject_category, rec.exam_name)],
                 )
@@ -320,7 +320,7 @@ def _render_question_tag_details(
     if allow_delete:
         if st.button("이 문항 삭제", key=f"{key_prefix}_del_{rec.id}"):
             storage.delete_question(rec.id)
-            refresh_l1_summary_cache(
+            try_refresh_l1_summary_cache(
                 storage,
                 exam_keys=[make_exam_l1_summary_key(rec.subject_category, rec.exam_name)],
             )

@@ -21,6 +21,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "refresh_l1_summary_cache",
         "run_admin_l1_audit",
         "run_l1_audit",
+        "try_refresh_l1_summary_cache",
         "undismiss_audit_issue",
     ),
     "src.tagging_audit.autofix": (

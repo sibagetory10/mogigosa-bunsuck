@@ -252,6 +252,23 @@ class TaggingAuditStoreMixin:
             self.save_tagging_audit_state(state)
             return state.summary_revision
 
+    def ensure_l1_stale_after_db_write(
+        self,
+        expected_revision: int,
+        *,
+        exam_keys: Sequence[str] = (),
+        full_refresh: bool = False,
+    ) -> None:
+        """db.json 기록 직전 외부 프로세스 커밋이 끼어든 경우에만 L1 요약을 재무효화한다."""
+        with self._lock:
+            cur_state = self.load_tagging_audit_state_readonly()
+            if cur_state.summary_revision == expected_revision:
+                return
+            self.invalidate_exam_l1_summary(
+                exam_keys=exam_keys,
+                full_refresh=full_refresh,
+            )
+
     def commit_exam_l1_summaries(
         self,
         per_exam: dict[str, ExamL1Summary],

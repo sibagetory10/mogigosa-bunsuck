@@ -29,8 +29,8 @@ from src.tagging_audit.permissions import require_admin_actor
 from src.tagging_audit.rules_l1 import (
     _is_korean_poetry_or_dialogue,
     apply_l1_review_flags_to_records,
-    refresh_l1_summary_cache,
     run_l1_audit,
+    try_refresh_l1_summary_cache,
 )
 from src.text_formatter import clean_korean_exam_passage
 
@@ -299,7 +299,7 @@ def apply_safe_auto_fixes(
 
         fixed_count = len(modified_qids) + len(renamed_exams)
         if fixed_count > 0:
-            refresh_l1_summary_cache(storage, concept_books=cbooks, exam_names=sorted(changed_exams))
+            try_refresh_l1_summary_cache(storage, concept_books=cbooks, exam_names=sorted(changed_exams))
             now_iso = datetime.now(KST).isoformat(timespec="seconds")
             storage.append_audit_history(
                 AuditHistoryEntry(
