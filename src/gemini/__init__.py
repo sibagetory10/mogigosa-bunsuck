@@ -64,6 +64,13 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "extract_exam_header_metadata",
         "match_problem_and_answer_pdfs_with_ai",
     ),
+    "src.gemini.exam_tagging_ncic": (
+        "Stage2NcicBatchOutput",
+        "Stage2NcicItem",
+        "extract_stage1_included_standard_codes",
+        "refine_missing_ncic_standards_batch",
+        "select_stage2_ncic_candidates",
+    ),
     "src.gemini.concept_book": (
         "_coalesce_concept_ranges",
         "_enforce_match_out_of_scope_terms",

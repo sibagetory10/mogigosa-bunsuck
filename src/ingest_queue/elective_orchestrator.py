@@ -271,6 +271,14 @@ def _tag_and_save_combined_inner(
     errors: list[str] = []
     common_extracted: dict[int, Any] = {}
     common_kor_passages: dict[str, str] = {}
+    import src.config as _cfg
+
+    remaining_ncic_calls = (
+        int(getattr(_cfg, "MAX_STAGE2_NCIC_CALLS_PER_EXAM", 2))
+        if getattr(_cfg, "ENABLE_STAGE2_NCIC_REFINEMENT", True)
+        else 0
+    )
+    l1_concept_books = None if is_korean_exam else storage.load_concept_books()
 
     if common_crops:
         _status(f"🧠 합본 공통 구간 {len(common_crops)}문항 1회 AI 태깅 중...")
@@ -309,6 +317,24 @@ def _tag_and_save_combined_inner(
             )
         failed_q_nums.extend(c_fail)
         errors.extend(c_err)
+        if not is_korean_exam and common_extracted and remaining_ncic_calls > 0:
+            try:
+                from src.gemini.exam_tagging_ncic import refine_missing_ncic_standards_batch
+
+                ncic_res = refine_missing_ncic_standards_batch(
+                    api_key=api_key,
+                    model_name=tagging_model,
+                    subject_category=subj_cat,
+                    exam_name=base_exam_name,
+                    extracted_by_q=common_extracted,
+                    target_crops=common_crops,
+                    concept_books=l1_concept_books,
+                    log_fn=_log,
+                    max_calls=remaining_ncic_calls,
+                )
+                remaining_ncic_calls = max(0, remaining_ncic_calls - int(ncic_res.get("calls", 0)))
+            except Exception as ncic_exc:
+                _log(f"⚠️ 2단계 NCIC 보정 생략(공통 1차 결과 보존): {ncic_exc}")
 
     all_newly_saved = []
     now_iso = datetime.now().isoformat(timespec="seconds")
@@ -360,6 +386,25 @@ def _tag_and_save_combined_inner(
                 )
             failed_q_nums.extend(t_fail)
             errors.extend(t_err)
+            if not is_korean_exam and tr_extracted and remaining_ncic_calls > 0:
+                try:
+                    from src.gemini.exam_tagging_ncic import refine_missing_ncic_standards_batch
+
+                    ncic_res = refine_missing_ncic_standards_batch(
+                        api_key=api_key,
+                        model_name=tagging_model,
+                        subject_category=subj_cat,
+                        exam_name=sibling_name,
+                        extracted_by_q=tr_extracted,
+                        target_crops=tr_crops,
+                        concept_books=l1_concept_books,
+                        elective_track=tr,
+                        log_fn=_log,
+                        max_calls=remaining_ncic_calls,
+                    )
+                    remaining_ncic_calls = max(0, remaining_ncic_calls - int(ncic_res.get("calls", 0)))
+                except Exception as ncic_exc:
+                    _log(f"⚠️ 2단계 NCIC 보정 생략({tr} 1차 결과 보존): {ncic_exc}")
 
         sib_recs, _ = build_tagged_question_records(
             storage=storage,

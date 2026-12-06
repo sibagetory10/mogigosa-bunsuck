@@ -271,6 +271,25 @@ def _tag_and_save_single_exam_inner(
             log_fn=_log,
             prog_fn=_prog,
         )
+        if extracted_by_q:
+            import src.config as _cfg
+
+            if getattr(_cfg, "ENABLE_STAGE2_NCIC_REFINEMENT", True):
+                try:
+                    from src.gemini.exam_tagging_ncic import refine_missing_ncic_standards_batch
+
+                    refine_missing_ncic_standards_batch(
+                        api_key=api_key,
+                        model_name=tagging_model,
+                        subject_category=meta["subject_category"],
+                        exam_name=meta["exam_name"],
+                        extracted_by_q=extracted_by_q,
+                        target_crops=target_crops,
+                        concept_books=storage.load_concept_books(),
+                        log_fn=_log,
+                    )
+                except Exception as ncic_exc:
+                    _log(f"⚠️ 2단계 NCIC 보정 생략(1차 태깅 결과 보존): {ncic_exc}")
 
     _prog(0.85)
 
