@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from google.genai import types
 
@@ -10,8 +11,8 @@ from src.gemini.core import (
     _apply_lang_standard_validation,
     _build_client,
     _build_lang_ncic_grounding_section,
-    _normalize_extracted_answer,
     _generate_structured_with_fallback,
+    _normalize_extracted_answer,
     optimize_image_for_vision,
     prepare_pdf_part,
 )
@@ -25,6 +26,7 @@ from src.gemini.english_validators.exam_context import (
 from src.gemini.english_validators.passage_utils import (
     _has_incomplete_english_blank,
     _normalize_pdf_hyphens,
+    _strip_english_q40_summary_block,
     _strip_stray_exam_qnum_noise,
 )
 from src.models import (
@@ -34,6 +36,7 @@ from src.models import (
     EnglishSingleExtractionOutput,
     normalize_english_group_id,
 )
+
 
 def _infer_english_group_id(q_num: int, raw_group: str = "") -> str:
     """41~42 / 43~45 장문 세트만 그룹으로 인정하고, 그 외 번호([31~34] 등 발문 헤더)는 항상 개별 지문으로 취급한다."""
@@ -113,7 +116,7 @@ def _verify_and_fix_english_tagged_passage(
 
     # 40번: 요약문 잔존 시 본문만 남기기
     if q_num == 40:
-        p = re.split(r"\n\s*(?:\[요약문\]|￫|->)\s*", p, maxsplit=1)[0].strip()
+        p = _strip_english_q40_summary_block(p)
 
     # 29~30(어법·어휘 본동사 누락 복구), 31~34(빈칸), 35(무관한 문장), 36~37(글의 순서), 38~39(문장 삽입): PyMuPDF 원본 텍스트와 대조해 원문 변조·문장 누락 즉시 복구
     if local_question_text and q_num in (29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39):
@@ -289,7 +292,7 @@ def _reconstruct_english_passage_locally(
 
     # 40번(요약문 완성): 요약문·선택지 제거
     if q_num == 40:
-        cleaned = re.split(r"(?:^|\s)(?:\[요약문\]|￫|->|↓|➜)\s*", cleaned, maxsplit=1)[0].strip()
+        cleaned = _strip_english_q40_summary_block(cleaned)
         prefix, segs = _split_available_circled_choices(cleaned)
         if len(segs) >= 3 and prefix:
             cleaned = prefix

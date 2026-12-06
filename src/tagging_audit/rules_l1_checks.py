@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from src.tagging_audit.rules_l1_exam import (
-    _ENG_40_SUMMARY_RE,
     _KOR_SECTION_KEYWORDS,
     _MATH_SHORT_ANSWER_RE,
     _audit_exam_group_l1,
@@ -23,7 +22,6 @@ from src.tagging_audit.rules_l1_question import (
 )
 
 __all__ = [
-    "_ENG_40_SUMMARY_RE",
     "_KOR_SECTION_KEYWORDS",
     "_MATH_SHORT_ANSWER_RE",
     "_audit_curriculum_question_l1",

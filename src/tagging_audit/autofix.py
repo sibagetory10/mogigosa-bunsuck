@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import re
+from collections.abc import Sequence
 from datetime import datetime
-from typing import TYPE_CHECKING, Sequence
+from typing import TYPE_CHECKING
 
 from src.auth.tokens import KST
 from src.curriculum_2022.catalog import (
@@ -18,6 +18,7 @@ from src.curriculum_2022.grounding import (
 from src.gemini.english_validators import (
     _has_incomplete_english_blank,
     _preprocess_english_source_passage,
+    _strip_english_q40_summary_block,
 )
 from src.models import (
     normalize_english_group_id,
@@ -37,8 +38,6 @@ from src.text_formatter import clean_korean_exam_passage
 if TYPE_CHECKING:
     from src.models import ConceptBookRecord, QuestionRecord, UserRecord
     from src.storage import StorageManager
-
-_ENG_40_SUMMARY_SPLIT_RE = re.compile(r"(?:\n|^)\s*(?:\[요약문\]|￫|->)\s*")
 
 
 def _fix_single_question_record(
@@ -110,7 +109,9 @@ def _fix_single_question_record(
                 changes.append(f"Q{rec.q_num}: 영어 그룹 ID '{exp_gid or '없음'}' 정규화")
 
         if "ENG_PASSAGE_INCOMPLETE_BLANK" in rule_codes and rec.q_num >= 18 and rec.question_text:
-            from src.gemini.english_tagging import _verify_and_fix_english_tagged_passage
+            from src.gemini.english_tagging import (
+                _verify_and_fix_english_tagged_passage,
+            )
 
             recovered = _verify_and_fix_english_tagged_passage(
                 rec.q_num,
@@ -130,9 +131,10 @@ def _fix_single_question_record(
         if "ENG_PASSAGE_EXAM_MARKERS" in rule_codes and rec.q_num >= 18 and rec.passage_text:
             cleaned_e = rec.passage_text
             if rec.q_num == 40:
-                cleaned_e = _ENG_40_SUMMARY_SPLIT_RE.split(cleaned_e, maxsplit=1)[0].strip()
+                cleaned_e = _strip_english_q40_summary_block(cleaned_e)
             cleaned_e = _preprocess_english_source_passage(cleaned_e)
-            if cleaned_e and len(cleaned_e) >= 30 and cleaned_e != rec.passage_text:
+            min_eng_len = 40 if rec.q_num in (25, 26, 27, 28) else 60
+            if cleaned_e and len(cleaned_e) >= min_eng_len and cleaned_e != rec.passage_text:
                 rec.passage_text = cleaned_e
                 changes.append(f"Q{rec.q_num}: 영어 기출 마커·요약문 정제")
 

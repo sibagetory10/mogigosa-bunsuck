@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
@@ -20,7 +21,10 @@ from src.pdf_parser.english_pdf_layout import (
     _detect_pdf_columns,
     _extract_column_logical_lines,
 )
+from src.pdf_parser.english_q40_summary import _strip_english_q40_summary_block
 from src.pdf_parser.english_sentence_aligner import split_english_sentences_clean
+
+_LOGGER = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # 문제지 PDF (`source_pdf`) 원문 및 각주 결정론적 추출 (AI 0%)
@@ -135,11 +139,11 @@ _ENG_FOOTNOTE_RE = re.compile(
     r"|\s*[①②③④⑤]"
     r"|\s*\[\d점\]"
     r"|\s+(?:(?:\d{1,2}\s+)?(?:1[89]|[234]\d)\.\s*(?:[가-힣]|윗글|다음|밑줄|주어진)|\[\d{1,2}\s*[~～-]\s*\d{1,2}\])"
-    r"|\s*(?:￫|↓|→|⇒|➜|\[요약문\]|\[보기\])"
+    r"|\s*(?:￫|↓|⬇|⇩|→|⇒|⇨|➡|➔|➝|➞|➜|▼|▾|->|[\ue000-\uf8ff]|\ufffd|\[요약문\]|\[보기\])"
     r"|\s+\(A\)\s+"
     r"|\s+(?:\d{1,2}\s+)?영어\s*영역"
     r"|\s+[A-Z][a-z]+(?:\s+[A-Za-z0-9,'’\"-]+){3,}"
-    r"|$)"
+    r"|\n|$)"
 )
 
 
@@ -294,9 +298,9 @@ def _reconstruct_english_from_raw_qtext(
     if not body:
         return ""
 
-    # 40번 요약문: [요약문] / ￫ / → / ↓ 이전까지만 본문
+    # 40번 요약문: SSOT 헬퍼로 요약문·화살표·(A)(B) 제거
     if q_num == 40 or "요약" in qt:
-        head = re.split(r"\s*(?:\[요약문\]|￫|→|↓|➜)\s*", body, maxsplit=1)[0].strip()
+        head = _strip_english_q40_summary_block(body)
         head, _ = _split_circled_five(head)
         return _clean_passage_surface(head)
 
@@ -437,8 +441,8 @@ def extract_english_passage_from_problem_source(
             )
             if pdf_q_text:
                 raw_q_src = pdf_q_text
-        except Exception:
-            pass
+        except (RuntimeError, ValueError, OSError) as exc:
+            _LOGGER.debug("문제지 PDF 문항 텍스트 보완 추출 생략(Q%s): %s", q_num, exc)
 
     footnotes = _extract_footnotes_local(raw_q_src)
     if not footnotes and question_text and raw_q_src != question_text.strip():

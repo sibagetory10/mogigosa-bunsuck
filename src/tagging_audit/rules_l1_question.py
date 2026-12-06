@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any, Sequence
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
 
 from src.curriculum_2022.catalog import normalize_standard_code, normalize_subject_2022
 from src.curriculum_2022.grounding import (
@@ -14,6 +15,7 @@ from src.curriculum_2022.grounding import (
     validate_standards_only,
 )
 from src.gemini.english_validators import (
+    _has_english_q40_summary_block,
     _has_exam_structure_markers,
     _has_incomplete_english_blank,
 )
@@ -23,7 +25,6 @@ from src.models import (
 )
 from src.models.tagging_audit import AuditIssue
 from src.tagging_audit.rules_l1_exam import (
-    _ENG_40_SUMMARY_RE,
     _KOR_SECTION_KEYWORDS,
     _can_autofix_english_blank,
     _has_nonempty_crop_file,
@@ -105,7 +106,7 @@ def _audit_english_question_l1(
                     auto_fixable=fixable,
                     auto_fix_label="로컬 원문·정답 기반 복구" if fixable else "",
                 )
-            has_40_sum = qnum == 40 and bool(_ENG_40_SUMMARY_RE.search(p_txt))
+            has_40_sum = qnum == 40 and _has_english_q40_summary_block(p_txt)
             if _has_exam_structure_markers(p_txt) or has_40_sum:
                 add(
                     rule_code="ENG_PASSAGE_EXAM_MARKERS",

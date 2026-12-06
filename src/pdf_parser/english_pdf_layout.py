@@ -44,7 +44,7 @@ _CIRCLED_TO_INT = CIRCLED_TO_INT
 _INT_TO_CIRCLED = INT_TO_CIRCLED
 
 _FOOTNOTE_TAIL_CUT_RE = re.compile(
-    r"\s*(?:￫|↓|→|⇒|➜|\[요약문\]|\[보기\]|\(A\)\s+"
+    r"\s*(?:￫|↓|⬇|⇩|→|⇒|⇨|➡|➔|➝|➞|➜|▼|▾|->|[\ue000-\uf8ff]|\ufffd|\[요약문\]|\[보기\]|\(A\)\s+"
     r"|(?:(?:\d{1,2}\s+)?(?:1[89]|[234]\d)\.\s*(?:[가-힣]|윗글|다음|밑줄|주어진))"
     r"|\[\d{1,2}\s*[~～-]\s*\d{1,2}\]"
     r"|(?:\d{1,2}\s+)?영어\s*영역).*$"
@@ -81,9 +81,13 @@ def _detect_pdf_columns(page: pymupdf.Page) -> list[tuple[float, float]]:
         rw = abs(float(rect.x1) - float(rect.x0))
         rh = abs(float(rect.y1) - float(rect.y0))
         cx = (float(rect.x0) + float(rect.x1)) / 2.0
-        if (0.12 * w <= cx <= 0.88 * w) and rw <= 5.0 and rh >= 0.20 * h:
-            if not any(abs(cx - existing) <= 12.0 for existing in dividers):
-                dividers.append(cx)
+        if (
+            (0.12 * w <= cx <= 0.88 * w)
+            and rw <= 5.0
+            and rh >= 0.20 * h
+            and not any(abs(cx - existing) <= 12.0 for existing in dividers)
+        ):
+            dividers.append(cx)
 
     dividers.sort()
     if len(dividers) >= 2:

@@ -24,7 +24,6 @@ if TYPE_CHECKING:
 
 _MATH_SHORT_ANSWER_RE = re.compile(r"^-?\d+(?:\.\d+)?$|^-?\d+/\d+$")
 _KOR_SECTION_KEYWORDS = ("독서", "문학", "화법과 작문", "언어와 매체")
-_ENG_40_SUMMARY_RE = re.compile(r"(?:\n|^)\s*(?:\[요약문\]|￫|->)")
 
 
 def _has_nonempty_crop_file(

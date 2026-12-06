@@ -40,11 +40,11 @@ _ENG_FOOTNOTE_EXTRACT_RE = re.compile(
     r"|\s*[①②③④⑤]"
     r"|\s*\[\d점\]"
     r"|\s+(?:(?:\d{1,2}\s+)?(?:1[89]|[234]\d)\.\s*(?:[가-힣]|윗글|다음|밑줄|주어진)|\[\d{1,2}\s*[~～-]\s*\d{1,2}\])"
-    r"|\s*(?:￫|↓|→|⇒|➜|\[요약문\]|\[보기\])"
+    r"|\s*(?:￫|↓|⬇|⇩|→|⇒|⇨|➡|➔|➝|➞|➜|▼|▾|->|[\ue000-\uf8ff]|\ufffd|\[요약문\]|\[보기\])"
     r"|\s+\(A\)\s+"
     r"|\s+(?:\d{1,2}\s+)?영어\s*영역"
     r"|\s+[A-Z][a-z]+(?:\s+[A-Za-z0-9,'’\"-]+){3,}"
-    r"|$)"
+    r"|\n|$)"
 )
 
 
@@ -188,19 +188,19 @@ _HYPHEN_SUFFIX_LEVEL_RE = re.compile(
     re.IGNORECASE,
 )
 _DROPPED_HYPHEN_COMPOUNDS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\b(decision)making\b", re.I), r"\1-making"),
-    (re.compile(r"\b(problem)solving\b", re.I), r"\1-solving"),
-    (re.compile(r"\b(long)term\b", re.I), r"\1-term"),
-    (re.compile(r"\b(short)term\b", re.I), r"\1-term"),
-    (re.compile(r"\b(real)world\b", re.I), r"\1-world"),
-    (re.compile(r"\b(large)scale\b", re.I), r"\1-scale"),
-    (re.compile(r"\b(small)scale\b", re.I), r"\1-scale"),
-    (re.compile(r"\b(self)esteem\b", re.I), r"\1-esteem"),
-    (re.compile(r"\b(self)control\b", re.I), r"\1-control"),
-    (re.compile(r"\b(well)known\b", re.I), r"\1-known"),
-    (re.compile(r"\b(cross)cultural\b", re.I), r"\1-cultural"),
-    (re.compile(r"\b(cost)effective\b", re.I), r"\1-effective"),
-    (re.compile(r"\b(evidence)based\b", re.I), r"\1-based"),
+    (re.compile(r"\b(decision)making\b", re.IGNORECASE), r"\1-making"),
+    (re.compile(r"\b(problem)solving\b", re.IGNORECASE), r"\1-solving"),
+    (re.compile(r"\b(long)term\b", re.IGNORECASE), r"\1-term"),
+    (re.compile(r"\b(short)term\b", re.IGNORECASE), r"\1-term"),
+    (re.compile(r"\b(real)world\b", re.IGNORECASE), r"\1-world"),
+    (re.compile(r"\b(large)scale\b", re.IGNORECASE), r"\1-scale"),
+    (re.compile(r"\b(small)scale\b", re.IGNORECASE), r"\1-scale"),
+    (re.compile(r"\b(self)esteem\b", re.IGNORECASE), r"\1-esteem"),
+    (re.compile(r"\b(self)control\b", re.IGNORECASE), r"\1-control"),
+    (re.compile(r"\b(well)known\b", re.IGNORECASE), r"\1-known"),
+    (re.compile(r"\b(cross)cultural\b", re.IGNORECASE), r"\1-cultural"),
+    (re.compile(r"\b(cost)effective\b", re.IGNORECASE), r"\1-effective"),
+    (re.compile(r"\b(evidence)based\b", re.IGNORECASE), r"\1-based"),
 )
 
 
@@ -220,9 +220,14 @@ def _preserve_hyphens_from_reference(target_text: str, ref_text: str) -> str:
         if re.search(rf"\b{re.escape(joined)}\b", out, flags=re.IGNORECASE):
             is_num_range = bool(re.match(r"^\d+-\d+$", h_tok))
 
-            def _repl(m: re.Match[str], orig_h: str = h_tok, num_rng: bool = is_num_range) -> str:
+            def _repl(
+                m: re.Match[str],
+                orig_h: str = h_tok,
+                num_rng: bool = is_num_range,
+                cur_out: str = out,
+            ) -> str:
                 if num_rng:
-                    pre = out[max(0, m.start() - 12) : m.start()].lower()
+                    pre = cur_out[max(0, m.start() - 12) : m.start()].lower()
                     if re.search(r"\b(?:in|since|around|year|c\.)\s*$", pre):
                         return m.group(0)
                 matched = m.group(0)
@@ -247,8 +252,12 @@ def _repair_pdf_dropped_hyphens(text: str, explanation: str = "") -> str:
             joined_num = f"{n1}{n2}"
             hyphen_num = f"{n1}-{n2}"
             if int(n1) < int(n2) and re.search(rf"\b{re.escape(joined_num)}\b", out) and hyphen_num not in out:
-                def _repl_num(m: re.Match[str], rep: str = hyphen_num) -> str:
-                    pre = out[max(0, m.start() - 12) : m.start()].lower()
+                def _repl_num(
+                    m: re.Match[str],
+                    rep: str = hyphen_num,
+                    cur_out: str = out,
+                ) -> str:
+                    pre = cur_out[max(0, m.start() - 12) : m.start()].lower()
                     if re.search(r"\b(?:in|since|around|year|c\.)\s*$", pre):
                         return m.group(0)
                     return rep

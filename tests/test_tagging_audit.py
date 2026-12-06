@@ -880,6 +880,600 @@ class TaggingAuditTests(unittest.TestCase):
         )
         self.assertFalse(organized_dir.exists())
 
+    def test_english_passage_l1_no_false_positives_on_screenshots_and_valid_syntax(self) -> None:
+        from src.gemini.english_validators.passage_utils import (
+            _has_exam_structure_markers,
+            _has_incomplete_english_blank,
+            _preprocess_english_source_passage,
+        )
+
+        p_43_45 = (
+            "Emma was a talented vocalist but struggled to gain recognition. "
+            "Lisa, who went to the same high school with her, had quickly become famous with powerful performances. "
+            "Emma felt jealous watching Lisa's success. "
+            "One day, Emma decided to enter a major vocal competition in the capital city. "
+            "She spent months preparing her masterpiece of a performance, hoping this would finally be her opportunity to shine. "
+            "When the competition day arrived, Emma felt nervous. "
+            "Walking into the concert hall, Emma saw a large audience cheering for Lisa. "
+            "She couldn't help but compare herself to Lisa. "
+            "On her turn, Emma performed with all her heart, pouring her months of preparation into every note. "
+            "The judges then evaluated each vocalist's performance carefully. "
+            "Finally, the results were announced. To her surprise, Emma got first place, not Lisa. "
+            "Moments later, Lisa came over to congratulate Emma with a warm smile. "
+            'She said, "Your hard work and dedication really paid off. I\'m so happy for you." '
+            "She didn't seem bothered by the results. "
+            '"I\'m proud that your singing brings joy to people," said Lisa. '
+            "Emma felt grateful for Lisa's kindness. "
+            'Lisa added, "I\'ve always been moved by your effort and have been supporting you all along." '
+            "These words made Emma feel embarrassed at her jealousy. "
+            "At the same time, she got inspired to find a better path forward. "
+            "They hugged warmly, their bond strengthened. "
+            "From that day on, they supported each other and even sang on the same stage together. "
+            "Emma became more confident and, finally, got a chance to have her solo concert."
+        )
+        p_23 = (
+            "Shame is about who we are, and guilt is about our behaviors. "
+            "We feel guilty when we hold up something we've done or failed to do against the kind of person we want to be. "
+            "It's an uncomfortable feeling, but one that's helpful. "
+            "When we apologize for something we've done, make amends to others, or change a behavior that we don't feel good about, "
+            "guilt is most often the motivator. "
+            "Guilt is just as powerful as shame, but its effect is often positive while shame often is destructive. "
+            "When we see people apologize, make amends, or replace negative behaviors with more positive ones, "
+            "guilt is often the motivator, not shame. "
+            "In fact, in my research, I found that shame corrodes the part of us that believes we can change and do better."
+        )
+        p_35 = (
+            "It is evident through various case studies that adopting digital minimalism can lead to improved mental health outcomes. "
+            "For instance, a study conducted by researchers at Stanford University found that participants who limited their use of "
+            "social media and digital devices reported lower levels of stress, anxiety, and depression. "
+            "By reducing the constant stream of information and notifications, individuals were able to focus more on meaningful "
+            "interactions and activities that promoted well-being. "
+            "In another case, a corporate professional struggling with burnout and insomnia implemented digital minimalism techniques, "
+            "such as setting boundaries for phone usage and practicing mindfulness. "
+            "As a result, he experienced improved sleep quality, reduced stress levels, and a newfound sense of calm and clarity."
+        )
+        p_43_45_curly = p_43_45.replace("'", "’").replace('"', "“")
+        recs = [
+            QuestionRecord(
+                id="fp_eng__Q43",
+                exam_name="2026년 6월 고3 영어",
+                q_num=43,
+                subject_category="영어",
+                curriculum_subject="영어",
+                unit_name="장문 독해(43~45)",
+                min_grade=1,
+                answer="3",
+                official_explanation="Emma와 Lisa의 우정 회복 이야기이다.",
+                english_section="독해",
+                english_question_type="장문 독해(43~45)",
+                passage_group_id="43~45",
+                passage_text=p_43_45,
+                passage_topic="성악 대회에서의 우정",
+                key_vocabulary=["recognition: 인정"],
+            ),
+            QuestionRecord(
+                id="fp_eng__Q23",
+                exam_name="2026년 6월 고3 영어",
+                q_num=23,
+                subject_category="영어",
+                curriculum_subject="영어",
+                unit_name="주제 파악",
+                min_grade=1,
+                answer="3",
+                official_explanation="죄책감과 수치심의 대조를 설명한다.",
+                english_section="독해",
+                english_question_type="주제 파악",
+                passage_text=p_23,
+                passage_topic="죄책감의 긍정적 영향",
+                key_vocabulary=["corrode: 좀먹다"],
+            ),
+            QuestionRecord(
+                id="fp_eng__Q35",
+                exam_name="2026년 6월 고3 영어",
+                q_num=35,
+                subject_category="영어",
+                curriculum_subject="영어",
+                unit_name="무관한 문장",
+                min_grade=1,
+                answer="3",
+                official_explanation="디지털 미니멀리즘의 정신건강 개선 효과를 다룬다.",
+                english_section="독해",
+                english_question_type="무관한 문장",
+                passage_text=p_35,
+                passage_topic="디지털 미니멀리즘",
+                key_vocabulary=["mindfulness: 마음챙김"],
+            ),
+            QuestionRecord(
+                id="fp_eng_curly__Q43",
+                exam_name="2026년 9월 고3 영어",
+                q_num=43,
+                subject_category="영어",
+                curriculum_subject="영어",
+                unit_name="장문 독해(43~45)",
+                min_grade=1,
+                answer="3",
+                official_explanation="곡선 따옴표 보존 지문이다.",
+                english_section="독해",
+                english_question_type="장문 독해(43~45)",
+                passage_group_id="43~45",
+                passage_text=p_43_45_curly,
+                passage_topic="성악 대회에서의 우정",
+                key_vocabulary=["recognition: 인정"],
+            ),
+        ]
+        self.storage.save_db(recs, sync_local_organized=False)
+        rep = run_l1_audit(self.storage, check_files=False)
+        passage_err_issues = [
+            iss
+            for iss in rep.issues
+            if iss.rule_code in ("ENG_PASSAGE_INCOMPLETE_BLANK", "ENG_PASSAGE_EXAM_MARKERS")
+        ]
+        self.assertEqual(passage_err_issues, [], f"오탐 발생: {passage_err_issues}")
+
+        valid_syntax_samples = [
+            "I'm sure he knows the answer.",
+            "I’m so happy for you.",
+            "It's a very useful tool today.",
+            "We're ready to begin our project.",
+            "She'd rather stay at home tonight.",
+            "They'll arrive early tomorrow morning.",
+            "It wasn't easy at all yesterday.",
+            "The meditation practice greatly improves overall well-being.",
+            "Every individual human being deserves basic dignity.",
+            "That feature is just a minor add-on.",
+            "Passengers completed their early check-in.",
+            "This handbook became my reliable go-to.",
+            "Scientists achieved a major break-through.",
+            "Dark leafy greens contain abundant vitamin A.",
+            "The team quickly switched to Plan A.",
+            "Thomas A. Edison tested thousands of materials.",
+            "Many tourists visit the U.S.A. every summer.",
+            "Psychologist Martin E. Seligman studied human optimism extensively.",
+            "The manager praised both him and her.",
+            "The notebook on the wooden desk is his.",
+            "No one had anticipated something like this.",
+            "Wait, I never agreed to that.",
+            "I did not expect results like these.",
+            "We prefer fresh apples over those.",
+            "The journey was surprisingly exhausting, though.",
+            "Please stay here in the lobby for a while.",
+            "The project will definitely go on.",
+            "She is a wonderful colleague to work with.",
+            "There is truly nothing to be afraid of.",
+            "That is the trip I look forward to.",
+            "You really do not have to.",
+            "Whatever happens next, I want to be.",
+            "Children absorb new languages faster than adults do.",
+            "Few people realize how important sleep is.",
+            "He still remembers the dream his grandfather had.",
+            "True character reveals who you are.",
+            "Always try to do the best you can.",
+            "Could you please tell me where the station is?",
+            "She uncovered how important sleep is.",
+            "She said the meeting starts soon.",
+            "He put the letter on the table.",
+            "Our school choir won the national prize.",
+            "Never ignore early warning signals in experiments.",
+            "Always embrace constructive feedback from your peers.",
+            "Registration Fee: Fifty Dollars per Adult Participant.",
+            "What a truly remarkable achievement for our town!",
+            "Why such a sudden change?",
+            'In grammar class, students analyzed the article "the."',
+            # 2-1: 복수 주어·불규칙 복수·명령문 동사
+            "People quickly adjust to unfamiliar hot weather.",
+            "They strongly object to unfair treatment at school.",
+            "Children naturally copy adult behavior at home.",
+            "We sincerely regret the sudden cancellation today.",
+            "People rarely question authority in rigid hierarchy.",
+            "They fiercely guard their personal privacy online.",
+            "We warmly invite your family to our graduation ceremony.",
+            "Please reply to this email by Friday afternoon.",
+            "Please attach your photo to the entry sheet.",
+            "They harvest ripe wheat every autumn in the valley.",
+            "Children benefit greatly from outdoor physical activity.",
+            # 2-2: 불규칙·파생 불규칙 과거형
+            "The local weather station forecast heavy rain tomorrow.",
+            "The old water pipe suddenly burst last night.",
+            "The wooden board suddenly split down the middle.",
+            "The startled young deer leapt over the wooden fence.",
+            "Every nomadic family dwelt near the fertile valley.",
+            "Every dedicated artist strove for perfection throughout life.",
+            "The skilled artisan wove colorful silk fabric daily.",
+            "The confident speaker strode onto the main stage.",
+            "Everyone in the room misunderstood her honest intention.",
+            "The inexperienced hiker mistook the trail at dusk.",
+            # 2-3: 부정대명사 's 축약형
+            "Everyone's ready for the championship game tomorrow.",
+            "Everything's fine at the new community center.",
+            "Nothing's wrong with your honest personal opinion.",
+            "Someone's outside near the front garden gate.",
+            "Nobody's perfect in every single human relationship.",
+            "Everybody's happy about the sudden good outcome.",
+            # 2-4: 부사적 수량사 each 뒤 규칙 과거형
+            "They each donated generously to the local charity.",
+            # 2-5: 약어(a.m./p.m./et al.) 및 슬래시 표기(n/a.)
+            "The community library opens at 9 a.m. Monday through Friday every week.",
+            "Registration closes at 5 p.m. Friday at the main administrative office.",
+            "Recent research by Smith et al. (2018) revealed surprising patterns.",
+            "Leave any inapplicable section marked n/a.",
+            # 정당한 동사·보어 생략 구문 유지 확인
+            "Some people hesitated, while others readily did.",
+            "They promised to help, and they certainly will.",
+            "She became the leader she had always hoped she would be.",
+            "This method is as effective as the previous one was.",
+            # 라운드 2 오탐 반례 (2-1 관계사 that / 2-2 순수 동사 / 2-3 일상 및 -en 파생 동사)
+            "He still remembers the dream that his grandfather had.",
+            "She is no longer the shy girl that she once was.",
+            "Always try to do everything that you can.",
+            "Always try to do the best that you can.",
+            "The museum displayed every tool that ancient farmers had.",
+            "The old prefer quiet rural life after retirement.",
+            "The public expect honesty from every political leader.",
+            "Tom and Mary worry about their final grade.",
+            "People in modern society worry about personal debt.",
+            "Art and music broaden our perspective on human life.",
+            "Nobody knows when the next meeting is.",
+            "People who live in cities walk faster than rural residents do.",
+            "We must persist, however hard the journey is.",
+        ]
+        for sample in valid_syntax_samples:
+            with self.subTest(sample=sample):
+                self.assertFalse(_has_incomplete_english_blank(sample))
+
+        # 1-3: 41~45번 (a)~(e) 소문자 마커 5종 세트 탐지 및 정제 검증
+        passage_with_ae = (
+            "Human beings have evolved to cooperate in large groups. "
+            "This tendency (a) strengthens social bonds among strangers. "
+            "However, blind conformity sometimes (b) undermines independent judgment. "
+            "When groupthink dominates, members (c) ignore critical warning signs. "
+            "Therefore, healthy organizations (d) encourage constructive dissent while they (e) maintain shared goals."
+        )
+        self.assertTrue(_has_exam_structure_markers(passage_with_ae))
+        cleaned_ae = _preprocess_english_source_passage(passage_with_ae)
+        self.assertFalse(_has_exam_structure_markers(cleaned_ae))
+        self.assertNotIn("(a)", cleaned_ae)
+        self.assertNotIn("(e)", cleaned_ae)
+        self.assertFalse(_has_exam_structure_markers("Participants selected option (a) over the alternative."))
+
+    def test_english_passage_l1_preserves_true_positives(self) -> None:
+        from src.gemini.english_validators.passage_utils import (
+            _has_incomplete_english_blank,
+        )
+
+        true_positive_samples = [
+            "Science grows rapidly when researchers openly accept ____ in every experiment.",
+            "Students need __ to solve complex problems.",
+            "Students need [   ] to solve complex problems.",
+            "Students need (   ) to solve complex problems.",
+            "Many learners (A) [prefer/avoid] difficult reading tasks.",
+            "Higher temperatures (B) increase/decrease evaporation rates rapidly.",
+            "Researchers openly accept   .",
+            "The old experiment suddenly ended, .",
+            "The students eagerly visited the.",
+            "He carefully wrote a.",
+            "She immediately noticed an.",
+            "The players proudly celebrated their.",
+            "We must carefully protect our.",
+            "The tree lost all of its.",
+            "I could not find my.",
+            "Please remember to bring your.",
+            "They canceled the outdoor picnic because.",
+            "She kept working hard although.",
+            "Do not open the door unless.",
+            "Wait quietly in the hall until.",
+            "Some prefer tea in winter whereas.",
+            "Nobody could tell us whether.",
+            "Modern trains run much faster than.",
+            "She bought fresh apples and.",
+            "You may choose coffee or.",
+            "He met an artist whose.",
+            "The primary reason for this phenomenon is.",
+            "Several major obstacles to sustainable economic growth are.",
+            "Without regular physical exercise, human cardiovascular health will.",
+            "The final decision of the ethics committee will be.",
+            "The central argument of the entire passage is being.",
+            "When people feel threatened, their immediate reaction is.",
+            "The government subsidy the entire local agricultural economy.",
+            "Lisa's performance at the grand concert hall last evening.",
+            "A careful study of the ancient local agricultural economy.",
+            "Someone's bag on the old wooden bench.",
+            # 1-1: 동형이의어 명사·that절·주격관계절·단문부사·전치사구·비be계사대조·if절·am/cannot 끊김
+            "The main result of the experiment is.",
+            "The primary cause of climate change is.",
+            "The main focus of modern psychology is.",
+            "The researchers concluded that the main cause of the decline is.",
+            "Studies show that the best way to learn a language is.",
+            "This means that the true purpose of education is.",
+            "Students who study hard every day will.",
+            "Under extreme pressure, human memory often is.",
+            "The long-term environmental impact of plastic waste certainly is.",
+            "Without proper nutrition, a child's immune system never will.",
+            "Many renewable energy sources such as solar power are.",
+            "Traditional methods failed, while the new approach is.",
+            "The ice sheet will melt if the global temperature is.",
+            "In my personal opinion, I really am.",
+            "Without constant practice, a beginner simply cannot.",
+            # 1-2: 복합 전치사구·목적 부정사구·every 단독 종결
+            "Many species went extinct due to.",
+            "Behavior changes rapidly because of.",
+            "They chose short-term profit instead of.",
+            "Success was achieved in spite of.",
+            "Researchers adjusted the parameters in order to.",
+            "This phenomenon can be explained in terms of.",
+            "The policy was enacted regardless of.",
+            "Temperature rose rapidly as a result of.",
+            "The experiment failed owing to.",
+            "Many animals such as.",
+            "Researchers carefully analyzed every.",
+            # 라운드 2 미탐 반례 20건 + 동격 that절 미완성 정탐
+            "The initial experiment failed; however, the research team was.",
+            "The plan looked promising, however, the final outcome was.",
+            "People perform better when their work environment is.",
+            "Anxiety increases rapidly when the future is.",
+            "Plants cannot survive when the surrounding soil is.",
+            "Researchers tested whether the experimental vaccine was.",
+            "They lived in a dark era when clean water was.",
+            "The company hired experts who knew where the fault was, so the system will.",
+            "More than half of the participants in the clinical study were.",
+            "Children who sleep less than seven hours every night are.",
+            "Rather than solving the core problem, the new regulation has.",
+            "As soon as the fire alarm rang, the frightened residents were.",
+            "At the same time as the industrial revolution, rapid urbanization was.",
+            "People who work as hard as their parents did will.",
+            "Children without proper parental guidance at home.",
+            "People between twenty and thirty years of age.",
+            "Women after childbirth in rural medical facilities.",
+            "Staff during the busy summer holiday season.",
+            "Young people today without stable full-time employment.",
+            "Indigenous people throughout the Amazon rainforest basin.",
+            "Researchers rejected the claim that climate change is.",
+            "Scientists questioned the assumption that human memory is.",
+            "The manager fired the worker that she was.",
+            "The main focus of modern psychology.",
+        ]
+        for sample in true_positive_samples:
+            with self.subTest(sample=sample):
+                self.assertTrue(_has_incomplete_english_blank(sample))
+
+    def test_english_q40_summary_block_detection_autofix_and_reconstruction(self) -> None:
+        from src.gemini.english_tagging import (
+            _reconstruct_english_passage_locally,
+            _verify_and_fix_english_tagged_passage,
+        )
+        from src.gemini.english_validators.exam_text_cleanup import (
+            _extract_english_footnotes,
+        )
+        from src.gemini.english_validators.passage_utils import (
+            _has_english_q40_summary_block,
+            _strip_english_q40_summary_block,
+        )
+        from src.pdf_parser.english_problem_extractor import (
+            _extract_footnotes_local,
+            _reconstruct_english_from_raw_qtext,
+        )
+
+        body_40 = (
+            "We go out in the world every day and make decisions about what is safe or not and what is appropriate or not. "
+            'It is what psychologist Joseph LeDoux has suggested is an unconscious “danger detector” that determines whether '
+            "or not something or someone is safe before we can even begin to consciously make a determination. "
+            'When the object, animal, or person is assessed to be dangerous, a fear response, which has been called “fight or flight,” occurs. '
+            'On a conscious level we may correct a mistake in this “danger detector” when we notice it, '
+            "but often, of course, we simply begin to generate reasons for why it was accurate in the first place. "
+            'We are generally convinced that our decisions are “rational,” but in reality, most human decisions are made emotionally, '
+            "and then we collect or generate the facts to justify these decisions. "
+            'When we see something or someone who “feels” dangerous, we have already launched into action internally '
+            'before we have even started “thinking.”'
+        )
+        summary_40 = (
+            "We perform a(n) (A) assessment of danger before conscious thinking, "
+            "making emotion-based decisions first and then generating reasons to (B) them."
+        )
+        variants = [
+            f"{body_40} \ufffd {summary_40} (A) (B) (A) (B)",
+            f"{body_40} \ue000 {summary_40}",
+            f"{body_40} \uf0ea {summary_40} (A) (B)",
+            f"{body_40} ⬇ {summary_40}",
+            f"{body_40}\n↓ {summary_40}",
+            f"{body_40}\n￫ {summary_40}",
+            f"{body_40}\n[요약문] {summary_40}",
+            f"{body_40} {summary_40}",
+        ]
+        for idx_v, bad_p40 in enumerate(variants):
+            with self.subTest(variant_idx=idx_v), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                st = StorageManager(local_root=root / "exam_db", concept_root=root / "concept_db")
+                rec = QuestionRecord(
+                    id=f"q40_var_{idx_v}",
+                    exam_name="2026년 6월 고3 영어",
+                    q_num=40,
+                    subject_category="영어",
+                    curriculum_subject="영어",
+                    unit_name="요약문 완성",
+                    min_grade=1,
+                    answer="1",
+                    official_explanation="무의식적 위험 감지기가 감정적 결정을 먼저 내린다는 내용이다.",
+                    english_section="독해",
+                    english_question_type="요약문 완성",
+                    passage_text=bad_p40,
+                    passage_topic="감정적 결정과 사후 정당화",
+                    key_vocabulary=["detector: 감지기"],
+                )
+                st.save_db([rec], sync_local_organized=False)
+                rep = run_l1_audit(st, check_files=False)
+                q_codes = {i.rule_code for i in rep.issues if i.question_id == rec.id}
+                self.assertIn("ENG_PASSAGE_EXAM_MARKERS", q_codes)
+                self.assertNotIn("ENG_PASSAGE_INCOMPLETE_BLANK", q_codes)
+                mkr_iss = next(
+                    i for i in rep.issues if i.question_id == rec.id and i.rule_code == "ENG_PASSAGE_EXAM_MARKERS"
+                )
+                self.assertTrue(mkr_iss.auto_fixable)
+
+                fix_res = apply_safe_auto_fixes(
+                    st,
+                    actor_user=self.admin_user,
+                    target_issue_keys=[mkr_iss.issue_key],
+                )
+                self.assertEqual(fix_res.modified_question_ids, [rec.id])
+                updated = st.load_db_readonly()[0]
+                self.assertEqual(updated.passage_text, body_40)
+
+                rep_after = run_l1_audit(st, check_files=False)
+                q_codes_after = {i.rule_code for i in rep_after.issues if i.question_id == rec.id}
+                self.assertNotIn("ENG_PASSAGE_EXAM_MARKERS", q_codes_after)
+                self.assertNotIn("ENG_PASSAGE_INCOMPLETE_BLANK", q_codes_after)
+
+        # PUA 하이픈(\uf02d)은 정규화되어 오탐하지 않아야 함
+        clean_pua_hyphen_rec = QuestionRecord(
+            id="q40_clean_hyphen",
+            exam_name="2026년 6월 고3 영어",
+            q_num=40,
+            subject_category="영어",
+            curriculum_subject="영어",
+            unit_name="요약문 완성",
+            min_grade=1,
+            answer="1",
+            official_explanation="의사결정 과정에 대한 설명이다.",
+            english_section="독해",
+            english_question_type="요약문 완성",
+            passage_text=(
+                "Good decision\uf02dmaking depends on recognizing unconscious biases early and verifying assumptions "
+                "against reliable evidence before taking irreversible action in everyday life."
+            ),
+            passage_topic="의사결정과 편향",
+            key_vocabulary=["bias: 편향"],
+        )
+        self.storage.save_db([clean_pua_hyphen_rec], sync_local_organized=False)
+        rep_hyphen = run_l1_audit(self.storage, check_files=False)
+        self.assertNotIn(
+            "ENG_PASSAGE_EXAM_MARKERS",
+            {i.rule_code for i in rep_hyphen.issues if i.question_id == clean_pua_hyphen_rec.id},
+        )
+
+        # 수집/복원 단계 40번 요약문 제거 검증
+        raw_q40_pua = (
+            "40. 다음 글의 내용을 한 문장으로 요약하고자 한다. 빈칸 (A), (B)에 들어갈 말로 가장 적절한 것은?\n"
+            f"{body_40}\n\uf0ea {summary_40}\n(A) (B)\n① automatic - support ② purposeful - challenge ③ analytical - confirm ④ detailed - explain ⑤ immediate - alter"
+        )
+        recon_p40, recon_ok = _reconstruct_english_passage_locally(40, raw_q40_pua, "1")
+        self.assertTrue(recon_ok)
+        self.assertEqual(recon_p40, body_40)
+
+        prob_p40 = _reconstruct_english_from_raw_qtext(
+            f"{body_40} \ufffd {summary_40}",
+            q_num=40,
+            orig_question_type="요약문 완성",
+            answer="1",
+        )
+        self.assertEqual(prob_p40, body_40)
+        prob_p40_no_arrow = _reconstruct_english_from_raw_qtext(
+            f"{body_40} {summary_40}",
+            q_num=40,
+            orig_question_type="요약문 완성",
+            answer="1",
+        )
+        self.assertEqual(prob_p40_no_arrow, body_40)
+
+        # 3-1: 문두·줄바꿈 직후 깨진 문자(\ufffd) 및 짧은 본문 보호 (데이터 증발 방지)
+        lead_broken = (
+            "\ufffdPsychologists studied how people react under time pressure in daily life. "
+            "They found automatic emotional responses precede deliberate reasoning in almost every case."
+        )
+        self.assertFalse(_has_english_q40_summary_block(lead_broken))
+        self.assertEqual(_strip_english_q40_summary_block(lead_broken), lead_broken)
+        self.assertEqual(_verify_and_fix_english_tagged_passage(40, lead_broken, "1"), lead_broken)
+
+        mid_broken = (
+            "Psychologists studied how people react.\n"
+            "\ufffdThey found automatic responses precede reasoning in almost every case."
+        )
+        self.assertFalse(_has_english_q40_summary_block(mid_broken))
+        self.assertEqual(_strip_english_q40_summary_block(mid_broken), mid_broken)
+
+        # 3-2: 본문 내 group (A)/(B) 보존, 요약문 내 약어(U.S.) 정밀 절단, 2문장 요약문 절단
+        group_ab_prose = (
+            "In the study, volunteers were assigned to group (A) or group (B) randomly. "
+            "Both groups then solved twenty logic puzzles under strict time limits. "
+            "Researchers recorded their accuracy and heart rates."
+        )
+        self.assertFalse(_has_english_q40_summary_block(group_ab_prose))
+        self.assertEqual(_strip_english_q40_summary_block(group_ab_prose), group_ab_prose)
+
+        us_body = (
+            "Psychologists studied how people react under time pressure in daily life. "
+            "They found automatic emotional responses precede deliberate reasoning in almost every case."
+        )
+        us_sum = (
+            "According to U.S. researchers, people make (A) decisions first and later seek facts to (B) them."
+        )
+        self.assertTrue(_has_english_q40_summary_block(f"{us_body} {us_sum}"))
+        self.assertEqual(_strip_english_q40_summary_block(f"{us_body} {us_sum}"), us_body)
+
+        two_sent_sum = (
+            "Under time pressure, people rely on (A) judgment first. "
+            "Consequently, they invent logical reasons to (B) their initial reaction."
+        )
+        self.assertTrue(_has_english_q40_summary_block(f"{us_body} {two_sent_sum}"))
+        self.assertEqual(_strip_english_q40_summary_block(f"{us_body} {two_sent_sum}"), us_body)
+
+        # 3-3: english_problem_extractor SSOT 사용 시 본문 내 화살표·\ufffd 무손실 보존
+        inline_arrow_prose = (
+            "Simple stimulus → response habits form early in childhood. "
+            "Later, conscious reflection modifies those habits."
+        )
+        self.assertEqual(
+            _reconstruct_english_from_raw_qtext(
+                inline_arrow_prose, q_num=40, orig_question_type="요약문 완성", answer="1"
+            ),
+            inline_arrow_prose,
+        )
+        inline_ufffd_prose = (
+            "Joseph LeDoux\ufffds research showed unconscious danger detection occurs first. "
+            "Conscious justification follows later."
+        )
+        self.assertEqual(
+            _reconstruct_english_from_raw_qtext(
+                inline_ufffd_prose, q_num=40, orig_question_type="요약문 완성", answer="1"
+            ),
+            inline_ufffd_prose,
+        )
+
+        # 3-4: 40번 각주 뒤 PUA 화살표(\uf0ea) 요약문 출현 시 각주 유실/오염 방지
+        fn_multiline = (
+            "Body text here.\n* detector: 감지기\n"
+            "\uf0ea We perform a(n) (A) assessment and (B) them.\n① a - b"
+        )
+        fn_singleline = (
+            "Body text here. * detector: 감지기 "
+            "\uf0ea We perform a(n) (A) assessment and (B) them. ① a - b"
+        )
+        for fn_src in (fn_multiline, fn_singleline):
+            self.assertEqual(_extract_footnotes_local(fn_src), ["detector: 감지기"])
+            self.assertEqual(_extract_english_footnotes(fn_src), ["detector: 감지기"])
+
+        # 3-5: 라운드 2 — 본문 중간 \ufffd/->와 하단 요약문 공존 시 본문 중·하단 무손실 보존
+        body_p1 = (
+            "We go out in the world every day and make decisions about what is safe or not "
+            "and what is appropriate or not. When the object or person is assessed to be dangerous, "
+            'a fear response called "fight or flight" occurs.'
+        )
+        body_p2 = (
+            "On a conscious level we may correct a mistake in this detector when we notice it, "
+            "but often we simply generate reasons for why it was accurate in the first place."
+        )
+        sum_r2 = (
+            "We perform a(n) (A) assessment of danger first and then generate reasons to (B) our decisions."
+        )
+        r2_q40_cases = [
+            (f"{body_p1}\n\ufffd{body_p2}\n↓ {sum_r2}", f"{body_p1}\n\ufffd{body_p2}"),
+            (f"{body_p1}\ufffd {body_p2} \ufffd {sum_r2}", f"{body_p1}\ufffd {body_p2}"),
+            (f"{body_p1} -> {body_p2}\n[요약문] {sum_r2}", f"{body_p1} -> {body_p2}"),
+            (f"{body_p1}\n\ufffd{body_p2} {sum_r2}", f"{body_p1}\n\ufffd{body_p2}"),
+        ]
+        for raw_40, expected_40 in r2_q40_cases:
+            with self.subTest(raw_40=raw_40[:60]):
+                self.assertTrue(_has_english_q40_summary_block(raw_40))
+                self.assertEqual(_strip_english_q40_summary_block(raw_40), expected_40)
+
 
 if __name__ == "__main__":
     unittest.main()
