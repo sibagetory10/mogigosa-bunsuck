@@ -10,6 +10,11 @@ from src.models import (
     normalize_english_group_id,
     normalize_korean_group_id,
 )
+from src.storage.exam_media_paths import (
+    allocate_non_colliding_passage_crop,
+    allocate_non_colliding_qid_and_crop,
+    collect_other_exam_occupied_assets,
+)
 
 if TYPE_CHECKING:
     from src.pdf_parser import CroppedQuestion
@@ -29,26 +34,48 @@ def build_tagged_question_records(
     is_korean_exam: bool,
     eng_group_passages: dict[str, str],
     kor_group_passages: dict[str, str],
+    occupied_ids: set[str] | None = None,
+    occupied_crops: set[str] | None = None,
 ) -> tuple[list[QuestionRecord], list[str]]:
     """추출 결과와 크롭 이미지를 과목별 QuestionRecord 목록으로 조립하고 PNG를 저장한다."""
+    subj_cat = str(meta["subject_category"] or "").strip()
+    exam_name = str(meta["exam_name"] or "").strip()
     existing_by_qnum = {
-        r.q_num: r for r in existing_records if r.exam_name == meta["exam_name"]
+        r.q_num: r
+        for r in existing_records
+        if r.exam_name == exam_name and r.subject_category == subj_cat
     }
+    if occupied_ids is None or occupied_crops is None:
+        calc_ids, _, calc_crops = collect_other_exam_occupied_assets(
+            existing_records,
+            subject_category=subj_cat,
+            exam_name=exam_name,
+            replace_exam_names=meta.get("replace_exam_names") or (),
+        )
+        if occupied_ids is None:
+            occupied_ids = calc_ids
+        if occupied_crops is None:
+            occupied_crops = calc_crops
+
     skip_crop_save = bool(meta.get("skip_crop_save", False))
     newly_saved: list[QuestionRecord] = []
     pending_crop_files: list[str] = []
+    batch_passage_by_grp: dict[str, str] = {}
 
     for cq in target_crops:
         extracted = extracted_by_q.get(cq.q_num)
         if extracted is None:
             continue
         old_rec = existing_by_qnum.get(cq.q_num)
-        q_id = old_rec.id if old_rec is not None else f"{safe_exam}__Q{cq.q_num:02d}"
-        img_filename = (
-            old_rec.image_filename
-            if (old_rec is not None and old_rec.image_filename)
-            else f"{q_id}.png"
+        q_id, img_filename = allocate_non_colliding_qid_and_crop(
+            safe_exam,
+            cq.q_num,
+            subject_category=subj_cat,
+            old_rec=old_rec,
+            occupied_ids=occupied_ids,
+            occupied_crops=occupied_crops,
         )
+        cq_track = str(getattr(cq, "elective_track", "") or "").strip()
         if cq.png_bytes and (old_rec is None or not skip_crop_save):
             storage.save_crop_png(
                 img_filename,
@@ -131,16 +158,24 @@ def build_tagged_question_records(
             p_topic = (getattr(extracted, "passage_topic", "") or "").strip()
             k_vocab = [v.strip() for v in (getattr(extracted, "key_vocabulary", []) or []) if v and v.strip()]
 
-            p_img_filename = (
+            old_p_fn = (
                 old_rec.passage_image_filename
                 if (old_rec is not None and getattr(old_rec, "passage_image_filename", ""))
                 else ""
             )
+            p_img_filename = old_p_fn if (old_p_fn and old_p_fn not in occupied_crops) else ""
             cq_passage_png = getattr(cq, "passage_png_bytes", b"") or b""
             if cq_passage_png and p_group:
                 safe_grp = re.sub(r"[^0-9_~]+", "", p_group).replace("~", "_")
-                p_img_filename = f"{safe_exam}__P{safe_grp}.png"
-                if p_img_filename not in pending_crop_files:
+                p_img_filename, should_save_p = allocate_non_colliding_passage_crop(
+                    safe_exam,
+                    safe_grp,
+                    subject_category=subj_cat,
+                    old_filename=p_img_filename,
+                    occupied_crops=occupied_crops,
+                    batch_allocated_by_grp=batch_passage_by_grp,
+                )
+                if should_save_p and p_img_filename not in pending_crop_files:
                     storage.save_crop_png(
                         p_img_filename,
                         cq_passage_png,
@@ -180,6 +215,7 @@ def build_tagged_question_records(
                 passage_image_filename=p_img_filename,
                 source_pdf=eff_source_pdf,
                 answer_pdf=eff_answer_pdf,
+                elective_track=cq_track,
                 created_at=now_iso,
             )
         else:
@@ -207,6 +243,7 @@ def build_tagged_question_records(
                 image_filename=img_filename,
                 source_pdf=eff_source_pdf,
                 answer_pdf=eff_answer_pdf,
+                elective_track=cq_track,
                 created_at=now_iso,
             )
         newly_saved.append(record)

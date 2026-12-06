@@ -17,6 +17,7 @@ from src.models import (
     QuestionRecord,
     StudyMaterialPassageItem,
     StudyMaterialRecord,
+    dedup_common_korean_sets,
     find_related_exam_passages_for_material,
     normalize_korean_group_id,
 )
@@ -137,6 +138,7 @@ def _filter_korean_db_sets(
                 continue
         filtered_sets.append(e)
 
+    filtered_sets = dedup_common_korean_sets(filtered_sets, selected_exams=sel_kor_exams)
     return True, filtered_sets
 
 

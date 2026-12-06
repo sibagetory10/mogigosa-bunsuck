@@ -17,6 +17,7 @@ from src.storage.base import (
     _safe_segment,
 )
 from src.storage.english_pool_store import EnglishPoolStoreMixin
+from src.storage.exam_maintenance import ExamMaintenanceMixin
 from src.storage.exam_store import ExamStoreMixin
 from src.storage.korean_pool_store import KoreanPoolStoreMixin
 from src.storage.payment_store import PaymentStoreMixin
@@ -26,6 +27,7 @@ from src.storage.vocab_store import VocabStoreMixin
 
 
 class StorageManager(
+    ExamMaintenanceMixin,
     ExamStoreMixin,
     TaggingAuditStoreMixin,
     UserExamsStoreMixin,

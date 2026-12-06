@@ -39,6 +39,12 @@ from src.pdf_parser.metadata_and_pairing import (
 )
 from src.ingest_queue.cover_service import detect_single_exam_cover as _detect_single_exam_cover
 from src.ingest_queue.crop_service import crop_single_exam_pdf as _crop_single_exam_pdf
+from src.ingest_queue.elective_orchestrator import (
+    are_all_combined_siblings_complete,
+    detect_combined_elective_tracks,
+    filter_crops_for_single_sibling_if_needed,
+    tag_and_save_combined_elective_exam,
+)
 from src.ingest_queue.headless_runtime import ensure_token_quota_headless as _ensure_token_quota
 from src.ingest_queue.tagging_service import tag_and_save_single_exam as _tag_and_save_single_exam
 
@@ -436,6 +442,60 @@ def process_exam_pair(
                 "message": gate_err,
             }
 
+        combined_tracks = detect_combined_elective_tracks(crops, subj_cat)
+        if combined_tracks:
+            if not allow_overwrite and not force_partial_retag and are_all_combined_siblings_complete(
+                storage.load_db_readonly(), norm_exam_name, subj_cat, combined_tracks
+            ):
+                on_log(f"⏭️ 합본 {len(combined_tracks)}개 형제 회차가 이미 DB에 등록됨 → 건너뜀: {norm_exam_name}")
+                return {
+                    "file": pair.prob_filename,
+                    "exam_name": norm_exam_name,
+                    "status": "skipped",
+                    "saved_count": 0,
+                    "message": "이미 DB에 등록된 합본 형제 회차(중복 건너뜀)",
+                }
+            res = tag_and_save_combined_elective_exam(
+                storage=storage,
+                api_key=verified_key,
+                meta={
+                    "exam_name": norm_exam_name,
+                    "subject_category": subj_cat,
+                    "prob_bytes": pair.prob_bytes,
+                    "prob_name": pair.prob_filename,
+                    "ans_bytes": pair.ans_bytes,
+                    "ans_name": pair.ans_filename,
+                },
+                parsed_crops=crops,
+                tracks=combined_tracks,
+                is_retry=False,
+                push_status=lambda m: on_progress(0.70, m),
+                append_log=on_log,
+                on_progress=lambda v: on_progress(0.45 + 0.55 * v, f"🧠 `{norm_exam_name}` 합본 분리 저장 중..."),
+                on_warning=lambda w: on_log(f"⚠️ {w}"),
+                username=owner_username,
+                cancel_check=cancel_check,
+                replace_exam_records=bool(allow_overwrite or force_partial_retag),
+            )
+            if res.get("cancelled"):
+                return {"file": pair.prob_filename, "exam_name": norm_exam_name, "status": "cancelled", "saved_count": 0, "message": "취소됨"}
+            saved_items = res["newly_saved"]
+            if saved_items:
+                record_exam_upload_for_user(storage, owner_username)
+                if not is_admin:
+                    consume_daily_shared_upload_quota(storage, owner_username, 1)
+            return {
+                "file": pair.prob_filename,
+                "exam_name": norm_exam_name,
+                "subject_category": subj_cat,
+                "status": "success" if saved_items else "failed",
+                "saved_count": len(saved_items),
+                "failed_q_nums": res["failed_q_nums"],
+                "message": f"합본 {len(combined_tracks)}개 형제 회차 · {len(saved_items)}문항 저장 ({res['elapsed_s']:.1f}초)",
+            }
+
+        crops = filter_crops_for_single_sibling_if_needed(crops, norm_exam_name, subj_cat)
+
         # 실제 PDF에서 크롭된 문항 번호 기준으로 부분 태깅 여부 최종 검증
         by_name, by_id = inspect_exam_completeness(storage.load_db_readonly())
         comp_crop = lookup_exam_completeness(norm_exam_name, by_name, by_id)
@@ -789,6 +849,57 @@ def _execute_single_stage2_item(
         )
     if not crops:
         return {"status": "failed", "saved_count": 0, "message": "크롭 문항 데이터를 복원하지 못했습니다."}
+
+    combined_tracks = detect_combined_elective_tracks(crops, subj_cat)
+    if combined_tracks and not is_retry:
+        if not (is_admin and job.allow_admin_overwrite) and are_all_combined_siblings_complete(
+            storage.load_db_readonly(), exam_name, subj_cat, combined_tracks
+        ):
+            return {
+                "status": "skipped",
+                "saved_count": 0,
+                "exam_name": exam_name,
+                "message": "이미 공용 DB에 완전 등록된 합본 형제 회차입니다.",
+            }
+        res = tag_and_save_combined_elective_exam(
+            storage=storage,
+            api_key=verified_key,
+            meta={
+                "exam_name": exam_name,
+                "subject_category": subj_cat,
+                "prob_bytes": prob_bytes or b"",
+                "prob_name": str(payload.get("prob_name") or item.filename or "problem.pdf"),
+                "ans_bytes": ans_bytes,
+                "ans_name": str(payload.get("ans_name") or "answer.pdf"),
+            },
+            parsed_crops=crops,
+            tracks=combined_tracks,
+            is_retry=False,
+            push_status=lambda m: on_progress(0.55, m),
+            append_log=on_log,
+            on_progress=lambda v: on_progress(0.20 + 0.80 * v, f"🧠 `{exam_name}` 합본 분리 저장 중..."),
+            on_warning=lambda w: on_log(f"⚠️ {w}"),
+            username=job.owner_username,
+            cancel_check=cancel_check,
+            replace_exam_records=bool(is_admin and job.allow_admin_overwrite),
+        )
+        if res.get("cancelled"):
+            return {"status": "cancelled", "saved_count": 0, "message": "취소됨"}
+        saved_items = res["newly_saved"]
+        if saved_items:
+            record_exam_upload_for_user(storage, job.owner_username)
+            if not is_admin:
+                consume_daily_shared_upload_quota(storage, job.owner_username, 1)
+        return {
+            "status": "succeeded" if saved_items else "failed",
+            "saved_count": len(saved_items),
+            "exam_name": exam_name,
+            "subject_category": subj_cat,
+            "failed_q_nums": res["failed_q_nums"],
+            "message": f"합본 {len(combined_tracks)}개 형제 회차 · {len(saved_items)}문항 저장 ({res['elapsed_s']:.1f}초)",
+        }
+
+    crops = filter_crops_for_single_sibling_if_needed(crops, exam_name, subj_cat)
 
     by_name, by_id = inspect_exam_completeness(storage.load_db_readonly())
     comp = lookup_exam_completeness(exam_name, by_name, by_id)

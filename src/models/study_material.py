@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from src.models.concept import ConceptUnit, ConceptWhitelist
+from src.models.elective_dedup import dedup_common_korean_sets
 from src.models.question import (
     QuestionRecord,
     SubjectCategory,
@@ -459,7 +460,7 @@ def find_related_exam_passages_for_material(
                 entry["key_vocabulary"].append(ks)
 
     ranked_kor: list[dict[str, Any]] = []
-    for entry in sets_map.values():
+    for entry in dedup_common_korean_sets(list(sets_map.values())):
         topic_blob = f"{entry['curr_subj']} {entry['passage_topic']} {' '.join(entry['key_vocabulary'])}"
         full_blob = f"{topic_blob} {entry['passage_text'][:1800]}"
         work_hits = {w for w in mat_works if w and w in full_blob}

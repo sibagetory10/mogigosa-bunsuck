@@ -76,6 +76,15 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "build_whitelist_from_study_materials",
         "find_related_exam_passages_for_material",
     ),
+    "src.models.elective_dedup": (
+        "build_track_exam_name",
+        "dedup_common_exam_records",
+        "dedup_common_korean_sets",
+        "extract_base_exam_identity_for_dedup",
+        "extract_exam_track_from_name",
+        "is_common_elective_question",
+        "strip_track_suffix_from_exam_name",
+    ),
     "src.models.korean": (
         "BatchKoreanTextOutput",
         "BatchKoreanVisionOutput",

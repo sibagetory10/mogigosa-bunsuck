@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import threading
 import time
@@ -233,9 +234,11 @@ class IngestQueueStore:
             p_png_name = ""
             p_bytes = getattr(cq, "passage_png_bytes", b"") or b""
             p_gid = str(getattr(cq, "passage_group_id", "") or "").strip()
+            cq_track = str(getattr(cq, "elective_track", "") or "").strip()
             if p_bytes:
                 safe_gid = p_gid.replace("~", "_").replace("/", "_") or f"idx_{idx}"
-                p_png_name = f"p_{safe_gid}.png"
+                track_seg = re.sub(r"[^0-9A-Za-z가-힣_]+", "", cq_track) or "common"
+                p_png_name = f"p_{track_seg}_{safe_gid}.png"
                 if p_png_name not in saved_passages:
                     _atomic_write_bytes(target_dir / p_png_name, p_bytes)
                     saved_passages.add(p_png_name)
@@ -253,6 +256,7 @@ class IngestQueueStore:
                     "passage_png_file": p_png_name,
                     "passage_width": int(getattr(cq, "passage_width", 0) or 0),
                     "passage_height": int(getattr(cq, "passage_height", 0) or 0),
+                    "elective_track": cq_track,
                 }
             )
 
@@ -322,6 +326,7 @@ class IngestQueueStore:
                     passage_png_bytes=p_png_bytes,
                     passage_width=int(entry.get("passage_width") or 0),
                     passage_height=int(entry.get("passage_height") or 0),
+                    elective_track=str(entry.get("elective_track") or ""),
                 )
             )
         return restored

@@ -441,6 +441,14 @@ def render_tab1(ctx: AppContext) -> None:
                         missing_tail = [n for n in range(max_q + 1, range_end + 1)]
 
                         st.success(f"✅ 총 {len(crops)}개 문항 크롭 완료 ({min_q}번 ~ {max_q}번)")
+                        from src.ingest_queue import detect_combined_elective_tracks
+
+                        comb_tracks = detect_combined_elective_tracks(crops, subject_cat)
+                        if comb_tracks:
+                            st.info(
+                                f"🧩 합본 선택과목 감지({', '.join(comb_tracks)}) → "
+                                f"2단계 저장 시 공통 1회 태깅 후 {len(comb_tracks)}개 회차로 자동 분리 저장됩니다."
+                            )
                         if missing_in_found or missing_tail:
                             missing_all = missing_in_found + missing_tail
                             st.warning(
@@ -456,23 +464,25 @@ def render_tab1(ctx: AppContext) -> None:
         crop_prev_exp = create_lazy_expander(f"🖼️ 크롭된 문항 미리보기 ({len(parsed_crops)}문항)", expanded=False, key="tab1_crop_preview_exp")
         with crop_prev_exp:
             if is_container_open(crop_prev_exp):
-                seen_p_groups: dict[str, CroppedQuestion] = {}
+                seen_p_groups: dict[tuple[str, str], CroppedQuestion] = {}
                 for cq in parsed_crops:
                     p_b = getattr(cq, "passage_png_bytes", b"") or b""
                     p_g = getattr(cq, "passage_group_id", "") or ""
-                    if p_b and p_g and p_g not in seen_p_groups:
-                        seen_p_groups[p_g] = cq
+                    p_tr = (getattr(cq, "elective_track", "") or "").strip()
+                    if p_b and p_g and (p_tr, p_g) not in seen_p_groups:
+                        seen_p_groups[(p_tr, p_g)] = cq
 
                 if seen_p_groups:
                     st.markdown(f"**📖 분리된 공통 지문 이미지 ({len(seen_p_groups)}개 세트)**")
                     p_list = list(seen_p_groups.items())
                     for idx in range(0, len(p_list), 3):
                         p_cols = st.columns(3)
-                        for col_i, (p_gid, p_cq) in enumerate(p_list[idx : idx + 3]):
+                        for col_i, ((p_tr, p_gid), p_cq) in enumerate(p_list[idx : idx + 3]):
                             with p_cols[col_i]:
+                                tr_prefix = f"{p_tr} · " if p_tr else ""
                                 st.image(
                                     p_cq.passage_png_bytes,
-                                    caption=f"[{p_gid}번] 공통 지문 ({p_cq.passage_width}x{p_cq.passage_height}px)",
+                                    caption=f"[{tr_prefix}{p_gid}번] 공통 지문 ({p_cq.passage_width}x{p_cq.passage_height}px)",
                                     width="stretch",
                                 )
                     st.markdown("---")

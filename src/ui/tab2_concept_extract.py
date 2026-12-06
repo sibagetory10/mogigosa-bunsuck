@@ -23,6 +23,7 @@ from src.models import (
     ConceptWhitelist,
     QuestionRecord,
     RewrittenQuestion,
+    dedup_common_exam_records,
     infer_subject_category,
     resolve_question_concept_reference,
 )
@@ -178,6 +179,8 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                         if only_single and not r.is_single_concept:
                             continue
                         candidates.append(r)
+
+                    candidates = dedup_common_exam_records(candidates)
 
                     if not candidates:
                         st.warning("선택한 과목/학년/단일개념 조건에 맞는 후보 문항이 DB에 없습니다.")

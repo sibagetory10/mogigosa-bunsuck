@@ -155,6 +155,28 @@ def diagnose_subject_vs_crops_mismatch(
     if not crops:
         return False, "", ""
     max_allowed = max_allowed_question_count_for_subject(subject_category, exam_name)
+    non_empty_tracks = sorted(
+        {
+            (getattr(c, "elective_track", "") or "").strip()
+            for c in crops
+            if (getattr(c, "elective_track", "") or "").strip()
+        }
+    )
+    if subject_category in ("국어", "수학") and len(non_empty_tracks) >= 2:
+        all_slices_ok = True
+        for tr in non_empty_tracks:
+            slice_crops = [
+                c
+                for c in crops
+                if (getattr(c, "elective_track", "") or "").strip() in ("", tr)
+            ]
+            slice_max_q = max((int(getattr(c, "q_num", 0) or 0) for c in slice_crops), default=0)
+            if len(slice_crops) > max_allowed or slice_max_q > max_allowed:
+                all_slices_ok = False
+                break
+        if all_slices_ok:
+            return False, "", ""
+
     q_nums = [int(getattr(c, "q_num", 0) or 0) for c in crops]
     max_q = max(q_nums, default=0)
     total_crops = len(crops)

@@ -19,6 +19,10 @@ from src.ingest_queue.tagging_dispatch import (
 )
 from src.ingest_queue.tagging_record_builder import build_tagged_question_records
 from src.models import make_exam_l1_summary_key
+from src.storage.exam_media_paths import (
+    allocate_non_colliding_pdf_filename,
+    collect_other_exam_occupied_assets,
+)
 
 if TYPE_CHECKING:
     from src.pdf_parser import CroppedQuestion
@@ -98,10 +102,33 @@ def _tag_and_save_single_exam_inner(
             "해설지 PDF가 첨부되지 않아 태깅을 진행할 수 없습니다. 문제지와 해설지 PDF를 함께 업로드해 주세요."
         )
 
+    existing_records = storage.load_db_readonly()
+    occupied_ids, occupied_pdfs, occupied_crops = collect_other_exam_occupied_assets(
+        existing_records,
+        subject_category=meta["subject_category"],
+        exam_name=meta["exam_name"],
+        replace_exam_names=meta.get("replace_exam_names") or (),
+    )
+    meta_eff = dict(meta)
     pending_pdf_files: list[str] = []
-    if not is_retry:
-        if meta.get("prob_bytes"):
-            prob_fn = f"{safe_exam}__문제지.pdf"
+    existing_same_exam_rec = next(
+        (
+            r
+            for r in existing_records
+            if r.exam_name == meta["exam_name"] and r.subject_category == meta["subject_category"]
+        ),
+        None,
+    )
+    if meta.get("prob_bytes") and not meta.get("skip_pdf_save"):
+        prob_fn = allocate_non_colliding_pdf_filename(
+            safe_exam,
+            "문제지",
+            subject_category=meta["subject_category"],
+            occupied_pdfs=occupied_pdfs,
+            existing_pdf=str(meta.get("source_pdf") or getattr(existing_same_exam_rec, "source_pdf", "") or ""),
+        )
+        meta_eff["source_pdf"] = prob_fn
+        if not is_retry:
             storage.save_pdf_file(
                 prob_fn,
                 meta["prob_bytes"],
@@ -109,8 +136,16 @@ def _tag_and_save_single_exam_inner(
                 exam_name=meta["exam_name"],
             )
             pending_pdf_files.append(prob_fn)
-        if meta.get("ans_bytes"):
-            ans_fn = f"{safe_exam}__해설지.pdf"
+    if meta.get("ans_bytes") and not meta.get("skip_pdf_save"):
+        ans_fn = allocate_non_colliding_pdf_filename(
+            safe_exam,
+            "해설지",
+            subject_category=meta["subject_category"],
+            occupied_pdfs=occupied_pdfs,
+            existing_pdf=str(meta.get("answer_pdf") or getattr(existing_same_exam_rec, "answer_pdf", "") or ""),
+        )
+        meta_eff["answer_pdf"] = ans_fn
+        if not is_retry:
             storage.save_pdf_file(
                 ans_fn,
                 meta["ans_bytes"],
@@ -180,7 +215,6 @@ def _tag_and_save_single_exam_inner(
         [c for c in parsed_crops if c.q_num in target_set],
         key=lambda c: c.q_num,
     )
-    existing_records = storage.load_db_readonly()
 
     _prog(0.05)
     batch_t0 = time.perf_counter()
@@ -256,7 +290,7 @@ def _tag_and_save_single_exam_inner(
     now_iso = datetime.now().isoformat(timespec="seconds")
     newly_saved, _pending_crop_files = build_tagged_question_records(
         storage=storage,
-        meta=meta,
+        meta=meta_eff,
         safe_exam=safe_exam,
         target_crops=target_crops,
         extracted_by_q=extracted_by_q,
@@ -266,6 +300,8 @@ def _tag_and_save_single_exam_inner(
         is_korean_exam=is_korean_exam,
         eng_group_passages=eng_group_passages,
         kor_group_passages=kor_group_passages,
+        occupied_ids=occupied_ids,
+        occupied_crops=occupied_crops,
     )
 
     if cancel_check and cancel_check():
@@ -300,7 +336,14 @@ def _tag_and_save_single_exam_inner(
             latest_records = storage.load_db()
             if replace_exam_records:
                 replace_targets = {meta["exam_name"], *(meta.get("replace_exam_names") or ())}
-                latest_records = [r for r in latest_records if r.exam_name not in replace_targets]
+                latest_records = [
+                    r
+                    for r in latest_records
+                    if not (
+                        r.subject_category == meta["subject_category"]
+                        and r.exam_name in replace_targets
+                    )
+                ]
             latest_map = {r.id: r for r in latest_records}
             for rec in newly_saved:
                 latest_map[rec.id] = rec

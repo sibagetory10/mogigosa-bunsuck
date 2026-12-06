@@ -50,6 +50,14 @@ _EXPORT_MAP: dict[str, tuple[str, str]] = {
         "invalidate_ui_exam_export_cache",
     ),
     "usage_scope_headless": ("src.ingest_queue.headless_runtime", "usage_scope_headless"),
+    "detect_combined_elective_tracks": (
+        "src.ingest_queue.elective_orchestrator",
+        "detect_combined_elective_tracks",
+    ),
+    "tag_and_save_combined_elective_exam": (
+        "src.ingest_queue.elective_orchestrator",
+        "tag_and_save_combined_elective_exam",
+    ),
     "tag_and_save_single_exam": ("src.ingest_queue.tagging_service", "tag_and_save_single_exam"),
 }
 

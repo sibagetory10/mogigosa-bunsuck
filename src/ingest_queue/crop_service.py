@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Callable
 
 from src.config import EXAM_TAGGING_MODEL, MODEL_LABELS
+from src.exam_spec import track_order_index
 from src.ingest_queue.completeness import (
     expected_question_count_for_subject,
     max_allowed_question_count_for_subject,
@@ -40,12 +41,38 @@ def compute_vision_recovery_pages(
     if not crops or not has_text:
         return list(range(1, total_p + 1)), []
 
-    found_by_q = {c.q_num: c.page_num for c in crops}
-    cropped_pages = set(found_by_q.values())
-    max_found = max(found_by_q.keys())
+    found_by_q: dict[int, int] = {}
+    for c in crops:
+        found_by_q.setdefault(c.q_num, c.page_num)
+    cropped_pages = {c.page_num for c in crops}
     expected_max = expected_max_q_for_subject(subject_hint)
-    range_end = max(max_found, expected_max) if total_p >= 3 else max_found
-    missing_q_nums = [n for n in range(1, range_end + 1) if n not in found_by_q]
+    non_empty_tracks = sorted(
+        {
+            (getattr(c, "elective_track", "") or "").strip()
+            for c in crops
+            if (getattr(c, "elective_track", "") or "").strip()
+        },
+        key=lambda tr: track_order_index(tr, subject_hint),
+    )
+
+    if len(non_empty_tracks) >= 2:
+        missing_q_nums_set: set[int] = set()
+        for tr in non_empty_tracks:
+            slice_qs = {
+                c.q_num
+                for c in crops
+                if (getattr(c, "elective_track", "") or "").strip() in ("", tr)
+            }
+            max_tr_q = max(slice_qs, default=0)
+            tr_end = max(max_tr_q, expected_max) if total_p >= 3 else max_tr_q
+            for n in range(1, tr_end + 1):
+                if n not in slice_qs:
+                    missing_q_nums_set.add(n)
+        missing_q_nums = sorted(missing_q_nums_set)
+    else:
+        max_found = max(found_by_q.keys())
+        range_end = max(max_found, expected_max) if total_p >= 3 else max_found
+        missing_q_nums = [n for n in range(1, range_end + 1) if n not in found_by_q]
 
     pages_set = {
         idx + 1
@@ -136,7 +163,16 @@ def crop_single_exam_pdf(
                         f"텍스트가 부족한 {len(target_vision_pages)}개 페이지를 "
                         f"{model_disp} Vision으로 1페이지씩 순차 탐지합니다..."
                     )
-            existing_by_q: dict[int, CroppedQuestion] = {c.q_num: c for c in crops}
+            existing_by_key: dict[tuple[str, int], CroppedQuestion] = {
+                ((getattr(c, "elective_track", "") or "").strip(), c.q_num): c
+                for c in crops
+            }
+            page_track_map: dict[int, str] = {}
+            for c in crops:
+                tr_c = (getattr(c, "elective_track", "") or "").strip()
+                if tr_c:
+                    page_track_map[c.page_num] = tr_c
+            is_combined = len({tr for tr in page_track_map.values() if tr}) >= 2
             vision_max_q = max_allowed_question_count_for_subject("", subject_hint)
             with scope_fn(storage_obj=storage_obj, username=username):
                 for step_i, p_num in enumerate(target_vision_pages, start=1):
@@ -150,8 +186,17 @@ def crop_single_exam_pdf(
                         max_q_num=vision_max_q,
                     )
                     boxes.sort(key=lambda b: (0 if b.xmin < 500 else 1, b.ymin, b.xmin))
+                    inferred_page_track = page_track_map.get(p_num, "")
                     for b in boxes:
-                        if b.q_num in existing_by_q:
+                        common_cutoff = 34 if is_korean_hint else 22
+                        box_track = (
+                            ""
+                            if (not is_combined or b.q_num <= common_cutoff)
+                            else inferred_page_track
+                        )
+                        if (box_track, b.q_num) in existing_by_key:
+                            continue
+                        if not is_combined and any(k[1] == b.q_num for k in existing_by_key):
                             continue
                         png_b, pw, ph = crop_normalized_box(
                             prob_bytes,
@@ -162,16 +207,20 @@ def crop_single_exam_pdf(
                             b.xmax,
                             dpi=250,
                         )
-                        existing_by_q[b.q_num] = CroppedQuestion(
+                        existing_by_key[(box_track, b.q_num)] = CroppedQuestion(
                             q_num=b.q_num,
                             page_num=p_num,
                             png_bytes=png_b,
                             width=pw,
                             height=ph,
                             extracted_text="",
+                            elective_track=box_track,
                         )
                     if progress_cb:
                         progress_cb(step_i / max(1, len(target_vision_pages)))
-            crops = sorted(existing_by_q.values(), key=lambda x: x.q_num)
+            crops = sorted(
+                existing_by_key.values(),
+                key=lambda x: (track_order_index(getattr(x, "elective_track", ""), subject_hint), x.q_num),
+            )
 
     return crops, total_p, has_text
