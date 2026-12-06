@@ -38,6 +38,19 @@ _EXPORT_MAP: dict[str, tuple[str, str]] = {
     "get_ingest_queue_manager": ("src.ingest_queue.manager", "get_ingest_queue_manager"),
     "is_update_drain_active": ("src.ingest_queue.manager", "is_update_drain_active"),
     "start_ingest_queue_worker": ("src.ingest_queue.manager", "start_ingest_queue_worker"),
+    "detect_single_exam_cover": ("src.ingest_queue.cover_service", "detect_single_exam_cover"),
+    "is_complete_local_cover_meta": ("src.ingest_queue.cover_service", "is_complete_local_cover_meta"),
+    "pdf_display_basename": ("src.ingest_queue.cover_service", "pdf_display_basename"),
+    "compute_vision_recovery_pages": ("src.ingest_queue.crop_service", "compute_vision_recovery_pages"),
+    "crop_single_exam_pdf": ("src.ingest_queue.crop_service", "crop_single_exam_pdf"),
+    "expected_max_q_for_subject": ("src.ingest_queue.crop_service", "expected_max_q_for_subject"),
+    "ensure_token_quota_headless": ("src.ingest_queue.headless_runtime", "ensure_token_quota_headless"),
+    "invalidate_ui_exam_export_cache": (
+        "src.ingest_queue.headless_runtime",
+        "invalidate_ui_exam_export_cache",
+    ),
+    "usage_scope_headless": ("src.ingest_queue.headless_runtime", "usage_scope_headless"),
+    "tag_and_save_single_exam": ("src.ingest_queue.tagging_service", "tag_and_save_single_exam"),
 }
 
 __all__ = sorted(_EXPORT_MAP.keys())

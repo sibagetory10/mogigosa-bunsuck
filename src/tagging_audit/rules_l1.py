@@ -11,6 +11,7 @@ from src.models.tagging_audit import (
     AuditDismissal,
     AuditHistoryEntry,
     AuditIssue,
+    ExamL1Summary,
     L1AuditReport,
     L1ExamHealthRow,
     TaggingAuditState,
@@ -183,16 +184,96 @@ def build_l1_summary_dict(report: L1AuditReport) -> dict[str, Any]:
     }
 
 
+def _build_exam_l1_summaries_from_report(report: L1AuditReport) -> dict[str, ExamL1Summary]:
+    """L1AuditReport에서 회차별 ExamL1Summary 매핑을 추출한다."""
+    out: dict[str, ExamL1Summary] = {}
+    for row in report.exam_rows:
+        out[row.exam_name] = ExamL1Summary(
+            scanned_at=report.scanned_at,
+            total_questions=row.question_count,
+            critical_count=row.critical_count,
+            warning_count=row.warning_count,
+            info_count=row.info_count,
+            auto_fixable_count=row.auto_fixable_count,
+            dismissed_count=row.dismissed_count,
+        )
+    return out
+
+
+def _resolve_exam_name_for_issue_key(
+    storage: StorageManager,
+    issue_key: str,
+    scope_label: str = "",
+) -> str:
+    """issue_key({question_id}::{rule} 또는 {exam_name}::{rule})에 대응하는 실제 DB 회차명을 조회한다."""
+    anchor = (issue_key or "").split("::", 1)[0].strip()
+    scoped = (scope_label or "").strip()
+    recs = storage.load_db_readonly()
+    exam_names_in_db: set[str] = set()
+    for r in recs:
+        exam_names_in_db.add(r.exam_name)
+        if anchor and r.id == anchor:
+            return r.exam_name
+    if anchor and anchor in exam_names_in_db:
+        return anchor
+    if scoped and scoped in exam_names_in_db:
+        return scoped
+    return ""
+
+
 def refresh_l1_summary_cache(
     storage: StorageManager,
     *,
     concept_books: Sequence[ConceptBookRecord] | None = None,
+    exam_names: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """전 DB L1 스캔 요약을 계산해 tagging_audit_state.json의 last_l1_summary를 최신화한다."""
-    report = run_l1_audit(storage, concept_books=concept_books, check_files=True)
-    summary = build_l1_summary_dict(report)
-    storage.update_last_l1_summary(summary)
-    return summary
+    """L1 스캔 요약을 계산해 tagging_audit_state.json에 저장한다.
+
+    exam_names가 주어지면(기존 회차 인덱스 완비 시) 해당 회차들만 증분 스캔·삭제하고,
+    None이거나 기존 미인덱싱 회차가 남아 있으면 전체 L1 스캔으로 기준선을 동기화한다.
+    """
+    if exam_names is None:
+        report = run_l1_audit(storage, concept_books=concept_books, check_files=True)
+        per_exam = _build_exam_l1_summaries_from_report(report)
+        return storage.replace_all_exam_l1_summaries(per_exam, scanned_at=report.scanned_at)
+
+    targets = [n for n in dict.fromkeys((raw or "").strip() for raw in exam_names) if n]
+    if not targets:
+        state = storage.load_tagging_audit_state_readonly()
+        return dict(state.last_l1_summary or {})
+
+    existing_db_exams = {r.exam_name for r in storage.load_db_readonly()}
+    state = storage.load_tagging_audit_state_readonly()
+    target_set = set(targets)
+    if any(ename not in state.exam_l1_summaries for ename in existing_db_exams if ename not in target_set):
+        report = run_l1_audit(storage, concept_books=concept_books, check_files=True)
+        per_exam = _build_exam_l1_summaries_from_report(report)
+        return storage.replace_all_exam_l1_summaries(per_exam, scanned_at=report.scanned_at)
+
+    per_exam_updates: dict[str, ExamL1Summary] = {}
+    removed: list[str] = []
+    now_iso = datetime.now(KST).isoformat(timespec="seconds")
+    for ename in targets:
+        if ename not in existing_db_exams:
+            removed.append(ename)
+            continue
+        rep = run_l1_audit(
+            storage,
+            concept_books=concept_books,
+            exam_filter=ename,
+            check_files=True,
+        )
+        extracted = _build_exam_l1_summaries_from_report(rep)
+        if ename in extracted:
+            per_exam_updates[ename] = extracted[ename]
+        else:
+            removed.append(ename)
+
+    return storage.update_exam_l1_summaries(
+        per_exam_updates,
+        removed_exams=removed,
+        scanned_at=now_iso,
+    )
 
 
 def run_admin_l1_audit(
@@ -212,7 +293,18 @@ def run_admin_l1_audit(
         check_files=True,
     )
     if not subject_filter and not exam_filter:
-        storage.update_last_l1_summary(build_l1_summary_dict(report))
+        storage.replace_all_exam_l1_summaries(
+            _build_exam_l1_summaries_from_report(report),
+            scanned_at=report.scanned_at,
+        )
+    elif exam_filter and not subject_filter:
+        per_exam = _build_exam_l1_summaries_from_report(report)
+        removed = [] if exam_filter in per_exam else [exam_filter]
+        storage.update_exam_l1_summaries(
+            per_exam,
+            removed_exams=removed,
+            scanned_at=report.scanned_at,
+        )
     if record_history:
         scope_lbl = exam_filter or subject_filter or "전체 DB"
         storage.append_audit_history(
@@ -302,6 +394,10 @@ def dismiss_audit_issue(
             affected_count=1,
         )
     )
+    target_exam = _resolve_exam_name_for_issue_key(storage, issue_key, scope_label=scope_label)
+    if target_exam:
+        refresh_l1_summary_cache(storage, exam_names=[target_exam])
+        return storage.load_tagging_audit_state()
     return state
 
 
@@ -326,6 +422,10 @@ def undismiss_audit_issue(
             affected_count=1,
         )
     )
+    target_exam = _resolve_exam_name_for_issue_key(storage, issue_key, scope_label=scope_label)
+    if target_exam:
+        refresh_l1_summary_cache(storage, exam_names=[target_exam])
+        return storage.load_tagging_audit_state()
     return state
 
 

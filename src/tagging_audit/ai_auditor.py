@@ -538,9 +538,9 @@ def apply_ai_suggested_patches(
             for ename in changed_exams:
                 exam_subset = [r for r in all_recs if r.exam_name == ename]
                 apply_l1_review_flags_to_records(exam_subset, storage, concept_books=cbooks)
-            storage.save_db(all_recs, target_exams=changed_exams, sync_local_organized=True)
+            storage.save_db(all_recs, target_exams=changed_exams, sync_local_organized=False)
             storage.upsert_ai_audit_records(updated_ai_recs)
-            refresh_l1_summary_cache(storage, concept_books=cbooks)
+            refresh_l1_summary_cache(storage, concept_books=cbooks, exam_names=sorted(changed_exams))
             storage.append_audit_history(
                 AuditHistoryEntry(
                     ts=now_iso,

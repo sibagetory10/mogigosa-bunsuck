@@ -10,6 +10,7 @@ import streamlit as st
 
 from src.auth import can_admin_shared_db, resolve_active_gemini_api_key
 from src.ingest_queue import max_allowed_question_count_for_subject
+from src.tagging_audit import refresh_l1_summary_cache
 from src.models import (
     QuestionRecord,
     infer_subject_category,
@@ -254,6 +255,7 @@ def render_tab1_db_explorer(
                                         new_en = re.sub(r"\s+", " ", (edited_exam_name or "").strip())
                                         if new_en and new_en != exam_name:
                                             rn_cnt = ctx.storage.rename_exam(exam_name, new_en)
+                                            refresh_l1_summary_cache(ctx.storage, exam_names=[new_en])
                                             _build_cached_exam_exports.clear()
                                             st.success(f"회차명을 '{new_en}'(으)로 변경했습니다 ({rn_cnt}문항 반영).")
                                             st.rerun()

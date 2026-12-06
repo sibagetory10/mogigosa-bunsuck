@@ -17,6 +17,7 @@ from src.models import (
     normalize_korean_group_id,
 )
 from src.storage import StorageManager
+from src.tagging_audit import refresh_l1_summary_cache
 from src.ui.common import (
     _build_cached_exam_exports,
 )
@@ -97,6 +98,7 @@ def _render_question_tag_details(
                             r.passage_text = new_passage.strip()
                             break
                     storage.save_db(all_recs, target_exams={rec.exam_name})
+                    refresh_l1_summary_cache(storage, exam_names=[rec.exam_name])
                     _build_cached_exam_exports.clear()
                     st.success("영어 문항 정보를 저장했습니다.")
                     st.rerun()
@@ -104,6 +106,7 @@ def _render_question_tag_details(
         if allow_delete:
             if st.button("이 문항 삭제", key=f"{key_prefix}_del_{rec.id}"):
                 storage.delete_question(rec.id)
+                refresh_l1_summary_cache(storage, exam_names=[rec.exam_name])
                 _build_cached_exam_exports.clear()
                 st.rerun()
         return
@@ -181,6 +184,7 @@ def _render_question_tag_details(
                             r.passage_text = new_kor_passage.strip()
                             break
                     storage.save_db(all_recs, target_exams={rec.exam_name})
+                    refresh_l1_summary_cache(storage, exam_names=[rec.exam_name])
                     _build_cached_exam_exports.clear()
                     st.success("국어 문항 정보를 저장했습니다.")
                     st.rerun()
@@ -188,6 +192,7 @@ def _render_question_tag_details(
         if allow_delete:
             if st.button("이 문항 삭제", key=f"{key_prefix}_del_{rec.id}"):
                 storage.delete_question(rec.id)
+                refresh_l1_summary_cache(storage, exam_names=[rec.exam_name])
                 _build_cached_exam_exports.clear()
                 st.rerun()
         return
@@ -291,6 +296,7 @@ def _render_question_tag_details(
                         r.review_notes = []
                         break
                 storage.save_db(all_recs, target_exams={rec.exam_name})
+                refresh_l1_summary_cache(storage, exam_names=[rec.exam_name])
                 _build_cached_exam_exports.clear()
                 st.success("수정 사항을 저장했습니다.")
                 st.rerun()
@@ -298,6 +304,7 @@ def _render_question_tag_details(
     if allow_delete:
         if st.button("이 문항 삭제", key=f"{key_prefix}_del_{rec.id}"):
             storage.delete_question(rec.id)
+            refresh_l1_summary_cache(storage, exam_names=[rec.exam_name])
             _build_cached_exam_exports.clear()
             st.rerun()
 

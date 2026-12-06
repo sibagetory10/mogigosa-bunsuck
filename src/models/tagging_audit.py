@@ -98,6 +98,18 @@ class AuditHistoryEntry(BaseModel):
     affected_count: int = 0
 
 
+class ExamL1Summary(BaseModel):
+    """회차 단위 증분 L1 무결성 요약 지표."""
+
+    scanned_at: str = ""
+    total_questions: int = 0
+    critical_count: int = 0
+    warning_count: int = 0
+    info_count: int = 0
+    auto_fixable_count: int = 0
+    dismissed_count: int = 0
+
+
 class TaggingAuditState(BaseModel):
     """exam_db/tagging_audit_state.json 영속 상태 루트 스키마."""
 
@@ -105,6 +117,7 @@ class TaggingAuditState(BaseModel):
     dismissals: dict[str, AuditDismissal] = Field(default_factory=dict)
     ai_audits: dict[str, AiQuestionAuditRecord] = Field(default_factory=dict)
     history: list[AuditHistoryEntry] = Field(default_factory=list)
+    exam_l1_summaries: dict[str, ExamL1Summary] = Field(default_factory=dict)
     last_l1_summary: dict[str, Any] = Field(default_factory=dict)
 
 

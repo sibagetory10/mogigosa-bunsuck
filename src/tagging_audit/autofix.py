@@ -276,7 +276,7 @@ def apply_safe_auto_fixes(
             for ename in changed_exams:
                 exam_subset = [r for r in all_recs if r.exam_name == ename]
                 apply_l1_review_flags_to_records(exam_subset, storage, concept_books=cbooks)
-            storage.save_db(all_recs, target_exams=changed_exams, sync_local_organized=True)
+            storage.save_db(all_recs, target_exams=changed_exams, sync_local_organized=False)
 
         # 회차명 연도 표기 보정 (충돌 없는 경우에만 실행)
         renamed_exams: list[tuple[str, str]] = []
@@ -299,7 +299,7 @@ def apply_safe_auto_fixes(
 
         fixed_count = len(modified_qids) + len(renamed_exams)
         if fixed_count > 0:
-            refresh_l1_summary_cache(storage, concept_books=cbooks)
+            refresh_l1_summary_cache(storage, concept_books=cbooks, exam_names=sorted(changed_exams))
             now_iso = datetime.now(KST).isoformat(timespec="seconds")
             storage.append_audit_history(
                 AuditHistoryEntry(

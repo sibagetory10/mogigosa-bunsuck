@@ -127,6 +127,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "AuditSeverity",
         "AuditSource",
         "AutoFixResult",
+        "ExamL1Summary",
         "L1AuditReport",
         "L1ExamHealthRow",
         "PatchApplyResult",

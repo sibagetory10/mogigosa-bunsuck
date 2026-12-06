@@ -690,6 +690,192 @@ class TaggingAuditTests(unittest.TestCase):
         codes = {iss.rule_code for iss in rep.issues}
         self.assertIn("EXAM_MISSING_QNUM", codes)
 
+    def test_incremental_l1_summary_skips_unchanged_exams_and_tracks_mutations(self) -> None:
+        from src.tagging_audit import refresh_l1_summary_cache
+
+        exam_a = "2026년 3월 고1 수학"
+        exam_b = "2026년 6월 고2 수학"
+        exam_c = "2026년 9월 고3 수학"
+        qa = QuestionRecord(
+            id="2026년_3월_고1_수학__Q01",
+            exam_name=exam_a,
+            q_num=1,
+            subject_category="수학",
+            curriculum_subject="공통수학1",
+            unit_name="다항식",
+            min_grade=1,
+            core_principles=["다항식의 연산"],
+            standard_code="10공수1-01-01",
+            standard_codes=["10공수1-01-01"],
+            grade_evidence="고1 공통",
+            image_filename="2026년_3월_고1_수학__Q01.png",
+            source_pdf="2026년_3월_고1_수학__문제지.pdf",
+            answer_pdf="2026년_3월_고1_수학__해설지.pdf",
+            answer="3",
+            official_explanation="해설 본문입니다.",
+        )
+        qb = QuestionRecord(
+            id="2026년_6월_고2_수학__Q01",
+            exam_name=exam_b,
+            q_num=1,
+            subject_category="수학",
+            curriculum_subject="대수",
+            unit_name="지수함수와 로그함수",
+            min_grade=2,
+            core_principles=["지수의 확장"],
+            standard_code="12대수01-01",
+            standard_codes=["12대수01-01"],
+            grade_evidence="고2 일반선택",
+            image_filename="2026년_6월_고2_수학__Q01.png",
+            source_pdf="2026년_6월_고2_수학__문제지.pdf",
+            answer_pdf="2026년_6월_고2_수학__해설지.pdf",
+            answer="2",
+            official_explanation="해설 본문입니다.",
+        )
+        qc = QuestionRecord(
+            id="2026년_9월_고3_수학__Q01",
+            exam_name=exam_c,
+            q_num=1,
+            subject_category="수학",
+            curriculum_subject="미적분I",
+            unit_name="수열의 극한",
+            min_grade=2,
+            core_principles=["수열의 극한"],
+            standard_code="12미적01-01",
+            standard_codes=["12미적01-01"],
+            grade_evidence="고2 일반선택",
+            image_filename="2026년_9월_고3_수학__Q01.png",
+            source_pdf="2026년_9월_고3_수학__문제지.pdf",
+            answer_pdf="2026년_9월_고3_수학__해설지.pdf",
+            answer="1",
+            official_explanation="해설 본문입니다.",
+        )
+        _seed_files(self.storage, qa)
+        _seed_files(self.storage, qb)
+        _seed_files(self.storage, qc)
+        self.storage.save_db([qa, qb, qc], sync_local_organized=False)
+
+        full_summary = refresh_l1_summary_cache(self.storage)
+        self.assertEqual(full_summary["total_exams"], 3)
+        self.assertEqual(full_summary["total_questions"], 3)
+
+        state = self.storage.load_tagging_audit_state_readonly()
+        self.assertEqual(set(state.exam_l1_summaries.keys()), {exam_a, exam_b, exam_c})
+
+        # 증분 갱신 시 변경되지 않은 exam_b, exam_c는 재감사(stat/run_l1_audit)하지 않는다
+        with patch("src.tagging_audit.rules_l1.run_l1_audit", wraps=run_l1_audit) as spy_audit:
+            inc_summary = refresh_l1_summary_cache(self.storage, exam_names=[exam_a])
+        self.assertEqual(spy_audit.call_count, 1)
+        self.assertEqual(spy_audit.call_args.kwargs.get("exam_filter"), exam_a)
+        self.assertEqual(inc_summary["total_exams"], 3)
+        self.assertEqual(inc_summary["total_questions"], 3)
+
+        # scope_label 없이 dismiss/undismiss해도 DB 조회로 진짜 exam_name에 반영되고 유령 키를 만들지 않는다
+        before_warn = inc_summary["warning_count"]
+        dismiss_audit_issue(
+            self.storage,
+            actor_user=self.admin_user,
+            issue_key=f"{qa.id}::MISSING_ANSWER",
+            data_fingerprint=compute_question_fingerprint(qa),
+            scope_label="",
+        )
+        dismiss_audit_issue(
+            self.storage,
+            actor_user=self.admin_user,
+            issue_key=f"{exam_a}::EXAM_MISSING_QNUM",
+            data_fingerprint="fake-exam-fp",
+            scope_label="",
+        )
+        after_dismiss = self.storage.load_tagging_audit_state_readonly()
+        self.assertEqual(set(after_dismiss.exam_l1_summaries.keys()), {exam_a, exam_b, exam_c})
+        self.assertLessEqual(after_dismiss.last_l1_summary["warning_count"], before_warn)
+
+        undismiss_audit_issue(
+            self.storage,
+            actor_user=self.admin_user,
+            issue_key=f"{exam_a}::EXAM_MISSING_QNUM",
+            scope_label="",
+        )
+
+        # 회차명 변경 시 기존 캐시 키 제거 후 새 회차명 증분 반영
+        new_exam_a = "2026년 3월 고1 수학(개정)"
+        self.storage.rename_exam(exam_a, new_exam_a)
+        refresh_l1_summary_cache(self.storage, exam_names=[new_exam_a])
+        renamed_state = self.storage.load_tagging_audit_state_readonly()
+        self.assertNotIn(exam_a, renamed_state.exam_l1_summaries)
+        self.assertIn(new_exam_a, renamed_state.exam_l1_summaries)
+        self.assertEqual(renamed_state.last_l1_summary["total_exams"], 3)
+
+        # 마지막 문항 삭제 및 회차 삭제 시 요약 즉시 축소
+        self.storage.delete_question(qb.id)
+        after_del_q = self.storage.load_tagging_audit_state_readonly()
+        self.assertNotIn(exam_b, after_del_q.exam_l1_summaries)
+        self.assertEqual(after_del_q.last_l1_summary["total_exams"], 2)
+
+        self.storage.delete_exam(new_exam_a)
+        after_del_exam = self.storage.load_tagging_audit_state_readonly()
+        self.assertNotIn(new_exam_a, after_del_exam.exam_l1_summaries)
+        self.assertEqual(set(after_del_exam.exam_l1_summaries.keys()), {exam_c})
+        self.assertEqual(after_del_exam.last_l1_summary["total_exams"], 1)
+
+    def test_autofix_and_ai_patch_do_not_create_organized_dir(self) -> None:
+        bad = QuestionRecord(
+            id="2026년_10월_고_2_수학__Q01",
+            exam_name="2026년 10월 고 2 수학",
+            q_num=1,
+            subject_category="수학",
+            curriculum_subject="수I",
+            unit_name="지수",
+            min_grade=2,
+            core_principles=["지수의 확장"],
+            standard_code="",
+            standard_codes=[],
+            grade_evidence="",
+            answer="",
+            official_explanation="",
+            image_filename="bad_q01.png",
+            source_pdf="bad_prob.pdf",
+            answer_pdf="bad_ans.pdf",
+        )
+        _seed_files(self.storage, bad)
+        self.storage.save_db([bad], sync_local_organized=False)
+        organized_dir = self.root / "exam_db" / "과목별_기출DB"
+        self.assertFalse(organized_dir.exists())
+
+        apply_safe_auto_fixes(self.storage, actor_user=self.admin_user)
+        self.assertFalse(organized_dir.exists())
+
+        q_after = self.storage.load_db_readonly()[0]
+        ai_out = AiBatchAuditOutput(
+            items=[
+                AiSingleAuditOutput(
+                    q_num=q_after.q_num,
+                    verdict="critical",
+                    summary="정답 보완",
+                    issues=["정답 누락"],
+                    suggested_answer="4",
+                )
+            ]
+        )
+        with (
+            patch("src.gemini.core._build_client", return_value=object()),
+            patch("src.gemini.core.prepare_pdf_part", return_value=None),
+            patch("src.gemini.core._generate_structured_with_fallback", return_value=ai_out),
+            patch("src.pdf_parser.extract_answer_snippets_from_pdf", return_value=({1: "정답 ④"}, True)),
+        ):
+            audit_exam_with_ai(
+                self.storage,
+                "fake-key",
+                actor_user=self.admin_user,
+                exam_name=q_after.exam_name,
+            )
+        apply_ai_suggested_patches(
+            self.storage,
+            actor_user=self.admin_user,
+            question_ids=[q_after.id],
+        )
+        self.assertFalse(organized_dir.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

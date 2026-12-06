@@ -37,9 +37,10 @@ from src.pdf_parser.metadata_and_pairing import (
     build_standardized_exam_title,
     parse_exam_header_locally,
 )
-from src.ui.common import _ensure_token_quota
-from src.ui.tab1_pairing import _detect_single_exam_cover
-from src.ui.tab1_tagging import _crop_single_exam_pdf, _tag_and_save_single_exam
+from src.ingest_queue.cover_service import detect_single_exam_cover as _detect_single_exam_cover
+from src.ingest_queue.crop_service import crop_single_exam_pdf as _crop_single_exam_pdf
+from src.ingest_queue.headless_runtime import ensure_token_quota_headless as _ensure_token_quota
+from src.ingest_queue.tagging_service import tag_and_save_single_exam as _tag_and_save_single_exam
 
 if TYPE_CHECKING:
     from src.ingest_queue.store import IngestQueueStore

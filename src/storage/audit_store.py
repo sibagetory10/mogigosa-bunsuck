@@ -18,6 +18,7 @@ if TYPE_CHECKING:
         AiQuestionAuditRecord,
         AuditDismissal,
         AuditHistoryEntry,
+        ExamL1Summary,
         TaggingAuditState,
     )
 
@@ -135,15 +136,84 @@ class TaggingAuditStoreMixin:
             self.save_tagging_audit_state(state)
             return state
 
+    @staticmethod
+    def _recompute_last_l1_summary(
+        state: TaggingAuditState,
+        *,
+        scanned_at: str = "",
+    ) -> dict[str, Any]:
+        summaries = list(state.exam_l1_summaries.values())
+        resolved_ts = (
+            (scanned_at or "").strip()
+            or max((s.scanned_at for s in summaries if s.scanned_at), default="")
+            or str((state.last_l1_summary or {}).get("scanned_at") or "")
+        )
+        summary = {
+            "scanned_at": resolved_ts,
+            "total_exams": len(state.exam_l1_summaries),
+            "total_questions": sum(s.total_questions for s in summaries),
+            "critical_count": sum(s.critical_count for s in summaries),
+            "warning_count": sum(s.warning_count for s in summaries),
+            "info_count": sum(s.info_count for s in summaries),
+            "auto_fixable_count": sum(s.auto_fixable_count for s in summaries),
+            "dismissed_count": sum(s.dismissed_count for s in summaries),
+        }
+        state.last_l1_summary = summary
+        return summary
+
     def update_last_l1_summary(self, summary: dict[str, Any]) -> None:
         with self._lock:
             state = self.load_tagging_audit_state()
             state.last_l1_summary = dict(summary)
             self.save_tagging_audit_state(state)
 
-    def prune_tagging_audit_for_question(self, question_id: str) -> None:
-        """문항 삭제 시 해당 문항의 정상 승인 및 L2 AI 캐시를 정리한다."""
+    def update_exam_l1_summaries(
+        self,
+        per_exam: dict[str, ExamL1Summary],
+        *,
+        removed_exams: Sequence[str] = (),
+        scanned_at: str = "",
+    ) -> dict[str, Any]:
+        """특정 회차들의 L1 요약만 증분 갱신·삭제하고 전체 last_l1_summary를 재집계한다."""
+        with self._lock:
+            state = self.load_tagging_audit_state()
+            for ename in removed_exams:
+                cleaned = (ename or "").strip()
+                if cleaned:
+                    state.exam_l1_summaries.pop(cleaned, None)
+            for ename, item in per_exam.items():
+                cleaned = (ename or "").strip()
+                if cleaned:
+                    state.exam_l1_summaries[cleaned] = item
+            summary = self._recompute_last_l1_summary(state, scanned_at=scanned_at)
+            self.save_tagging_audit_state(state)
+            return dict(summary)
+
+    def replace_all_exam_l1_summaries(
+        self,
+        per_exam: dict[str, ExamL1Summary],
+        *,
+        scanned_at: str = "",
+    ) -> dict[str, Any]:
+        """전체 회차 L1 요약을 일괄 교체하고 last_l1_summary를 재집계한다."""
+        with self._lock:
+            state = self.load_tagging_audit_state()
+            state.exam_l1_summaries = {
+                (k or "").strip(): v for k, v in per_exam.items() if (k or "").strip()
+            }
+            summary = self._recompute_last_l1_summary(state, scanned_at=scanned_at)
+            self.save_tagging_audit_state(state)
+            return dict(summary)
+
+    def prune_tagging_audit_for_question(
+        self,
+        question_id: str,
+        *,
+        exam_name: str = "",
+    ) -> None:
+        """문항 삭제 시 해당 문항의 정상 승인·L2 AI 캐시·빈 회차 요약을 정리한다."""
         qid = (question_id or "").strip()
+        ename = (exam_name or "").strip()
         if not qid:
             return
         with self._lock:
@@ -158,6 +228,12 @@ class TaggingAuditStoreMixin:
             for k in [key for key in state.dismissals if key.startswith(prefix)]:
                 state.dismissals.pop(k, None)
                 changed = True
+            if ename and ename in state.exam_l1_summaries:
+                remaining_for_exam = [r for r in self.load_db_readonly() if r.exam_name == ename]
+                if not remaining_for_exam:
+                    state.exam_l1_summaries.pop(ename, None)
+                    self._recompute_last_l1_summary(state)
+                    changed = True
             if changed:
                 self.save_tagging_audit_state(state)
 
@@ -188,6 +264,10 @@ class TaggingAuditStoreMixin:
                 ):
                     state.dismissals.pop(k, None)
                     changed = True
+            if ename and ename in state.exam_l1_summaries:
+                state.exam_l1_summaries.pop(ename, None)
+                self._recompute_last_l1_summary(state)
+                changed = True
             if changed:
                 self.save_tagging_audit_state(state)
 
@@ -215,5 +295,11 @@ class TaggingAuditStoreMixin:
                     d_obj.issue_key = new_key
                     state.dismissals[new_key] = d_obj
                     changed = True
+            if old_n in state.exam_l1_summaries:
+                old_summary = state.exam_l1_summaries.pop(old_n)
+                if new_n not in state.exam_l1_summaries:
+                    state.exam_l1_summaries[new_n] = old_summary
+                self._recompute_last_l1_summary(state)
+                changed = True
             if changed:
                 self.save_tagging_audit_state(state)

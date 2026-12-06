@@ -422,7 +422,10 @@ class ExamStoreMixin:
 
             target_exams = {target_rec.exam_name} if target_rec else None
             self.save_db(remaining, target_exams=target_exams)
-            self.prune_tagging_audit_for_question(question_id)
+            self.prune_tagging_audit_for_question(
+                question_id,
+                exam_name=target_rec.exam_name if target_rec else "",
+            )
 
     def delete_exam(self, exam_name: str) -> int:
         with self._lock:
