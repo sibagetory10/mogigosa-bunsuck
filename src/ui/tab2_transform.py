@@ -14,6 +14,7 @@ from src.auth import (
     resolve_active_gemini_api_key,
 )
 from src.config import CONCEPT_SCOPE_MODEL
+from src.curriculum_2022.grade_subjects import infer_record_taxonomy
 from src.models import (
     ConceptUnit,
     build_whitelist_from_concept_units,
@@ -91,18 +92,21 @@ def _render_tab2_shared_concept_db_panel(ctx: AppContext) -> None:
                     "**[개념서 · 학습자료 DB]** 메뉴 또는 아래 패널에서 교재 PDF를 먼저 등록해 주세요."
                 )
             else:
-                book_labels = [
-                    f"{b.book_title} ({b.subject} · {len(b.units)}개 단원)" for b in shared_books
-                ]
+                def _book_option_label(idx: int) -> str:
+                    bk = shared_books[idx]
+                    bk_g, bk_c, bk_s = infer_record_taxonomy(bk)
+                    return f"{bk.book_title} ({bk_g} · {bk_c} · {bk_s} · {len(bk.units)}개 단원)"
+
                 sel_book_idx = st.selectbox(
                     "📖 공용 개념서·교과서 DB 선택",
                     options=list(range(len(shared_books))),
-                    format_func=lambda idx: book_labels[idx],
+                    format_func=_book_option_label,
                     key="tab2_shared_book_idx",
                 )
                 chosen_book = shared_books[sel_book_idx]
+                cb_g, cb_c, cb_s = infer_record_taxonomy(chosen_book)
                 st.caption(
-                    f"선택 교재: **{chosen_book.book_title}** | 과목/학년: `{chosen_book.subject}` | "
+                    f"선택 교재: **{chosen_book.book_title}** | `{cb_g}` · `{cb_c}` · `{cb_s}` | "
                     f"추출 페이지 구간: `{chosen_book.page_ranges_spec}`"
                 )
 

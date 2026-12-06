@@ -55,6 +55,17 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "validate_and_normalize_extracted_tag",
         "validate_standards_only",
     ),
+    "src.curriculum_2022.grade_subjects": (
+        "GRADE_OPTIONS",
+        "GRADE_SUBJECT_SUBCATEGORY_MAP",
+        "MAJOR_SUBJECT_OPTIONS",
+        "format_subject_grade_display",
+        "get_all_sub_subjects_for_category",
+        "get_sub_subjects_for_grade_category",
+        "infer_record_taxonomy",
+        "normalize_grade_label",
+        "resolve_grade_category_sub_subject",
+    ),
 }
 
 _SYMBOL_TO_MODULE: dict[str, str] = {

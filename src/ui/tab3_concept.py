@@ -18,6 +18,11 @@ from src.auth import (
     resolve_model_for_user,
 )
 from src.config import CONCEPT_DB_BUILD_MODEL, EXAM_TAGGING_MODEL, MODEL_LABELS
+from src.curriculum_2022.grade_subjects import (
+    format_subject_grade_display,
+    infer_record_taxonomy,
+    resolve_grade_category_sub_subject,
+)
 from src.models import ConceptBookRecord
 from src.ui.common import (
     _ensure_token_quota,
@@ -27,6 +32,11 @@ from src.ui.common import (
     sanitize_id_part,
 )
 from src.ui.context import AppContext
+from src.ui.subject_selector import (
+    render_grade_subject_filter_cols,
+    render_grade_subject_selector,
+    set_grade_subject_selector_state,
+)
 from src.ui_styles import render_chips, render_page_header
 
 
@@ -209,10 +219,15 @@ def _render_concept_book_builder_section(ctx: AppContext, key_prefix: str = "tab
             st.session_state[f"{key_prefix}_cb_meta_status"] = ""
         elif cb_sig != st.session_state.get(f"{key_prefix}_last_cb_sig"):
             auto_title = cb_pdf_file.name.rsplit(".", 1)[0].replace("_", " ").strip()
-            auto_subj_grade = ""
+            auto_grade, auto_cat, auto_sub = resolve_grade_category_sub_subject(
+                raw_text=cb_pdf_file.name,
+                default_grade="고1",
+                default_category="과학",
+            )
+            cover_ai_ok = False
             if cb_pdf_bytes and ctx.active_gemini_key and _ensure_token_quota(ctx, show_error=False):
                 try:
-                    with st.spinner("🔍 개념서 표지(교재명 · 과목 및 학년) 자동 인식 중..."):
+                    with st.spinner("🔍 개념서 표지(교재명 · 학년 · 과목 대분류/소분류) 자동 인식 중..."):
                         p1_txt, p1_png = extract_first_page_for_metadata(cb_pdf_bytes, dpi=140)
                         if p1_png is None:
                             p1_png = render_pdf_page_png(cb_pdf_bytes, 1, dpi=140)
@@ -226,40 +241,50 @@ def _render_concept_book_builder_section(ctx: AppContext, key_prefix: str = "tab
                             )
                         if cover_meta.book_title:
                             auto_title = cover_meta.book_title
-                        if cover_meta.subject_and_grade:
-                            auto_subj_grade = cover_meta.subject_and_grade
+                        auto_grade, auto_cat, auto_sub = resolve_grade_category_sub_subject(
+                            grade=cover_meta.grade,
+                            subject_category=cover_meta.subject_category,
+                            sub_subject=cover_meta.sub_subject or cover_meta.subject_and_grade,
+                            raw_text=f"{cover_meta.subject_and_grade} {auto_title} {cb_pdf_file.name}".strip(),
+                            default_grade=auto_grade,
+                            default_category=auto_cat,
+                        )
+                        cover_ai_ok = True
                 except Exception:
                     pass
             st.session_state[f"{key_prefix}_book_title"] = auto_title
-            st.session_state[f"{key_prefix}_subject_grade"] = auto_subj_grade
+            set_grade_subject_selector_state(key_prefix, auto_grade, auto_cat, auto_sub)
             st.session_state[f"{key_prefix}_last_cb_sig"] = cb_sig
             st.session_state[f"{key_prefix}_cb_meta_status"] = (
-                "parsed" if (auto_title and auto_subj_grade) else "partial"
+                "parsed" if (cover_ai_ok and auto_title) else "partial"
             )
 
         if cb_sig:
             cb_meta_st = st.session_state.get(f"{key_prefix}_cb_meta_status", "")
+            cur_g = st.session_state.get(f"{key_prefix}_grade", "고1")
+            cur_c = st.session_state.get(f"{key_prefix}_subj_cat", "과학")
+            cur_s = st.session_state.get(f"{key_prefix}_sub_subject", "")
             if cb_meta_st == "parsed":
                 st.success(
                     f"🎯 표지 자동 인식 완료: **{st.session_state.get(f'{key_prefix}_book_title', '')}** "
-                    f"({st.session_state.get(f'{key_prefix}_subject_grade', '')}) — 필요 시 아래에서 수정하세요"
+                    f"({cur_g} · {cur_c} · {cur_s}) — 필요 시 아래에서 수정하세요"
                 )
             elif cb_meta_st == "partial":
-                st.info("📄 파일명/표지 일부를 채웠습니다. 빈칸이나 수정이 필요한 부분을 확인해 주세요.")
+                st.info(
+                    f"📄 파일명을 반영했습니다 ({cur_g} · {cur_c} · {cur_s}). 빈칸이나 수정이 필요한 부분을 확인해 주세요."
+                )
 
-        cb_col1, cb_col2 = st.columns(2)
-        with cb_col1:
-            book_title_in = st.text_input(
-                "교재명",
-                placeholder="예: 완자 통합과학, 개념원리 공통수학1",
-                key=f"{key_prefix}_book_title",
-            )
-        with cb_col2:
-            subject_grade_in = st.text_input(
-                "과목 및 학년",
-                placeholder="예: 고1 통합과학",
-                key=f"{key_prefix}_subject_grade",
-            )
+        book_title_in = st.text_input(
+            "교재명",
+            placeholder="예: 완자 통합과학, 개념원리 공통수학1",
+            key=f"{key_prefix}_book_title",
+        )
+        grade_in, subj_cat_in, sub_subj_in = render_grade_subject_selector(
+            key_prefix,
+            default_grade="고1",
+            default_category="과학",
+        )
+        subject_grade_in = format_subject_grade_display(grade_in, subj_cat_in, sub_subj_in)
 
         extract_mode = st.radio(
             "개념 페이지 추출 방식",
@@ -358,18 +383,14 @@ def _render_concept_book_builder_section(ctx: AppContext, key_prefix: str = "tab
                     kept_pages=stats.get("kept_pages"),
                     status_callback=lambda m: status_box.info(m),
                 )
-            grade_match = re.search(r"(고\s*[123])", subject_grade_in)
-            grade_str = (
-                grade_match.group(1).replace(" ", "")
-                if grade_match
-                else (extracted_book.grade or "고1")
-            )
             book_id = f"{sanitize_id_part(book_title_in)}__{sanitize_id_part(subject_grade_in)}"
             record = ConceptBookRecord(
                 id=book_id,
                 book_title=book_title_in.strip(),
                 subject=subject_grade_in.strip(),
-                grade=grade_str,
+                grade=grade_in,
+                subject_category=subj_cat_in,
+                sub_subject=sub_subj_in,
                 page_ranges_spec=spec_label,
                 units=extracted_book.units,
                 created_by=ctx.current_user.username,
@@ -420,8 +441,6 @@ def _render_concept_book_builder_section(ctx: AppContext, key_prefix: str = "tab
                     pass
                 elif auto_build_btn and not book_title_in.strip():
                     st.error("교재명을 입력해 주세요. (예: 완자 통합과학)")
-                elif auto_build_btn and not subject_grade_in.strip():
-                    st.error("과목 및 학년을 입력해 주세요. (예: 고1 통합과학)")
                 else:
                     if auto_build_btn and not can_admin_shared_db(ctx.current_user):
                         cand_id = f"{sanitize_id_part(book_title_in)}__{sanitize_id_part(subject_grade_in)}"
@@ -545,8 +564,6 @@ def _render_concept_book_builder_section(ctx: AppContext, key_prefix: str = "tab
                     st.error("🚫 공용 개념서 PDF는 파일당 50MB 이하만 업로드할 수 있습니다.")
                 elif not book_title_in.strip():
                     st.error("교재명을 입력해 주세요. (예: 완자 통합과학)")
-                elif not subject_grade_in.strip():
-                    st.error("과목 및 학년을 입력해 주세요. (예: 고1 통합과학)")
                 elif not page_ranges_in.strip():
                     st.error("추출할 개념 페이지 범위를 입력해 주세요. (예: 12-25, 34-48, 60-75)")
                 elif not ctx.active_gemini_key:
@@ -589,12 +606,52 @@ def _render_concept_book_builder_section(ctx: AppContext, key_prefix: str = "tab
     if not saved_books:
         st.info("아직 등록된 공용 개념서 DB가 없습니다. 위에서 개념서 PDF를 업로드해 첫 공용 DB를 구축해 보세요.")
     else:
-        for b_idx, book in enumerate(saved_books):
+        f_cols = st.columns([0.9, 1.0, 1.3, 1.5])
+        f_grade, f_cat, f_sub = render_grade_subject_filter_cols(
+            f_cols[:3], key_prefix=f"{key_prefix}_list"
+        )
+        with f_cols[3]:
+            f_kw = st.text_input(
+                "교재명·단원 검색",
+                placeholder="예: 완자, 탑티어, 공통수학...",
+                key=f"{key_prefix}_list_kw",
+            )
+
+        kw_low = (f_kw or "").strip().lower()
+        filtered_books: list[tuple[ConceptBookRecord, str, str, str]] = []
+        for book in saved_books:
+            bk_grade, bk_cat, bk_sub = infer_record_taxonomy(book)
+            if f_grade != "전체" and bk_grade != f_grade:
+                continue
+            if f_cat != "전체" and bk_cat != f_cat:
+                continue
+            if f_sub != "전체" and bk_sub != f_sub:
+                continue
+            if kw_low:
+                blob = " ".join(
+                    [
+                        book.book_title,
+                        book.subject,
+                        bk_grade,
+                        bk_cat,
+                        bk_sub,
+                        " ".join(u.unit_name for u in book.units),
+                    ]
+                ).lower()
+                if kw_low not in blob:
+                    continue
+            filtered_books.append((book, bk_grade, bk_cat, bk_sub))
+
+        if not filtered_books:
+            st.warning("선택한 조건에 맞는 개념서·교과서가 없습니다.")
+
+        for b_idx, (book, bk_grade, bk_cat, bk_sub) in enumerate(filtered_books):
             with st.container(border=True):
                 b_col1, b_col2, b_col3 = st.columns([3, 1.2, 0.8])
                 with b_col1:
-                    st.markdown(f"##### 📗 {book.book_title} (`{book.subject}`)")
+                    st.markdown(f"##### 📗 {book.book_title}")
                     st.caption(
+                        f"`{bk_grade}` · `{bk_cat}` · `{bk_sub}` · "
                         f"단원 수: **{len(book.units)}개** · 추출 페이지 구간: `{book.page_ranges_spec}` · "
                         f"등록자: @{book.created_by or 'admin'}"
                     )
@@ -602,7 +659,9 @@ def _render_concept_book_builder_section(ctx: AppContext, key_prefix: str = "tab
                     schema_dict = {
                         "book_title": book.book_title,
                         "subject": book.subject,
-                        "grade": book.grade,
+                        "grade": bk_grade,
+                        "subject_category": bk_cat,
+                        "sub_subject": bk_sub,
                         "units": [u.model_dump() for u in book.units],
                     }
                     st.download_button(

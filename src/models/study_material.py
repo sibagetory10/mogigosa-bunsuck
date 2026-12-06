@@ -60,6 +60,10 @@ class StudyMaterialHeaderMetadata(BaseModel):
         default="고1",
         description="학년 (고1, 고2, 고3 중 1개)",
     )
+    sub_subject: str = Field(
+        default="",
+        description="과목 소분류 (2022 개정 공식 과목명, 예: 통합과학1, 공통수학1, 대수, 문학)",
+    )
     school_or_source: str = Field(
         default="",
         description="문서 상단·하단에 적힌 학교명 (예: 세화고, 서울고, 없으면 빈 문자열)",
@@ -141,6 +145,7 @@ class StudyMaterialRecord(BaseModel):
     material_title: str = Field(..., description="학습자료명")
     subject_category: SubjectCategory = Field(..., description="교과 대분류")
     subject: str = Field(..., description="과목 및 학년 표기")
+    sub_subject: str = Field(default="", description="과목 소분류")
     grade: str = Field(default="고1", description="학년 표기")
     school_or_source: str = Field(default="", description="학교명·학원명·부교재 등 출처 태그")
     exam_scope_tag: str = Field(default="", description="시험범위·차시 태그")

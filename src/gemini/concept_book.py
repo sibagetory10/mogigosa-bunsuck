@@ -909,14 +909,23 @@ def extract_concept_book_cover_metadata(
 ) -> ConceptBookCoverMetadata:
     """
     개념서·교과서 PDF 1페이지(표지) 이미지와 텍스트·파일명을 분석해
-    교재명(book_title)과 과목 및 학년(subject_and_grade)을 자동 추출한다.
+    교재명(book_title)과 학년·과목 대분류·과목 소분류를 자동 추출한다.
     """
+    from src.curriculum_2022.grade_subjects import (
+        format_subject_grade_display,
+        resolve_grade_category_sub_subject,
+    )
+
     client = _build_client(api_key, timeout_seconds=20)
     system_inst = (
         "당신은 한국 고등학교 교과서·개념서(완자, 개념원리, 마플, 수능특강, 자이스토리 등) 표지 판독기입니다.\n"
-        "첨부된 표지(1페이지) 이미지, 텍스트, 파일명을 종합하여 다음 2개 필드를 정확히 추출하세요:\n"
-        "1) book_title: 교재명 또는 출판사+교과서명 (예: '완자 통합과학', '개념원리 공통수학1', '비상 통합사회1')\n"
-        "2) subject_and_grade: 학년과 과목명 (예: '고1 통합과학', '고1 공통수학1', '고2 물리학Ⅰ', '고3 화학Ⅱ')"
+        "첨부된 표지(1페이지) 이미지, 텍스트, 파일명을 종합하여 다음 5개 필드를 정확히 추출하세요:\n"
+        "1) book_title: 교재명 또는 출판사+교과서명 (예: '내신 탑티어 통합과학2', '개념원리 공통수학1', '비상 통합사회1')\n"
+        "2) grade: 반드시 '고1', '고2', '고3' 중 1개 (공통국어·공통영어·공통수학·통합사회·통합과학·한국사1/2는 '고1', 일반/진로/융합선택은 '고2' 또는 '고3')\n"
+        "3) subject_category: 반드시 '국어', '영어', '수학', '사회', '과학', '한국사' 중 1개\n"
+        "4) sub_subject: 2022 개정 교육과정 공식 소분류 과목명 (예: 고1 → '공통국어1'/'공통국어2'/'공통영어1'/'공통영어2'/'공통수학1'/'공통수학2'/'통합사회1'/'통합사회2'/'통합과학1'/'통합과학2'/'한국사1'/'한국사2', "
+        "고2·고3 → '대수', '미적분Ⅰ', '확률과 통계', '기하', '미적분Ⅱ', '물리학', '화학', '생명과학', '지구과학', '역학과 에너지', '현대사회와 윤리', '사회와 문화', '화법과 언어', '독서와 작문', '문학', '영어Ⅰ', '영어Ⅱ' 등)\n"
+        "5) subject_and_grade: '학년 소분류' 형태 (예: '고1 통합과학2', '고1 공통수학1', '고2 대수')"
     )
     text_excerpt = (first_page_text or "").strip()[:2500]
     fn_hint = f"[업로드 파일명]\n{filename.strip()}\n\n" if filename and filename.strip() else ""
@@ -924,7 +933,7 @@ def extract_concept_book_cover_metadata(
         f"{fn_hint}"
         "[표지/1페이지 텍스트 발췌]\n"
         f"{text_excerpt if text_excerpt else '(텍스트가 거의 없는 스캔 표지입니다. 첨부된 표지 이미지를 확인하세요.)'}\n\n"
-        "위 개념서·교과서의 교재명(book_title)과 과목 및 학년(subject_and_grade)을 JSON으로 반환하세요."
+        "위 개념서·교과서의 교재명(book_title), 학년(grade), 과목 대분류(subject_category), 과목 소분류(sub_subject), 과목 및 학년(subject_and_grade)을 JSON으로 반환하세요."
     )
     contents: list[Any] = []
     if first_page_png_bytes:
@@ -946,7 +955,16 @@ def extract_concept_book_cover_metadata(
         schema_cls=ConceptBookCoverMetadata,
         max_parse_retries=2,
     )
+    norm_grade, norm_cat, norm_sub = resolve_grade_category_sub_subject(
+        grade=meta.grade,
+        subject_category=meta.subject_category,
+        sub_subject=meta.sub_subject or meta.subject_and_grade,
+        raw_text=f"{meta.subject_and_grade} {meta.book_title} {filename}".strip(),
+    )
     return ConceptBookCoverMetadata(
         book_title=meta.book_title.strip(),
-        subject_and_grade=meta.subject_and_grade.strip(),
+        grade=norm_grade,
+        subject_category=norm_cat,
+        sub_subject=norm_sub,
+        subject_and_grade=format_subject_grade_display(norm_grade, norm_cat, norm_sub),
     )

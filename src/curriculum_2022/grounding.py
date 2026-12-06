@@ -418,12 +418,19 @@ def build_tagging_grounding_context(
         matching_books: list[ConceptBookRecord] = []
         cat_subject_tokens = {subj.get("name", "") for subj in (entry.get("subjects") or []) if subj.get("name")}
         for bk in concept_books:
-            bk_blob = f"{bk.book_title} {bk.subject}"
-            in_category = subject_category in bk_blob or any(tok in bk_blob for tok in cat_subject_tokens)
+            bk_cat = (getattr(bk, "subject_category", "") or "").strip()
+            bk_sub = (getattr(bk, "sub_subject", "") or "").strip()
+            bk_blob = f"{bk.book_title} {bk.subject} {bk_sub}".strip()
+            if bk_cat:
+                in_category = bk_cat == subject_category
+            else:
+                in_category = subject_category in bk_blob or any(tok in bk_blob for tok in cat_subject_tokens)
             if not in_category:
                 continue
             if allowed_scope_subjects is not None:
-                bk_subj_norm, bk_ok, _, _ = normalize_subject_2022(bk.subject, subject_category, cat_obj)
+                bk_subj_norm, bk_ok, _, _ = normalize_subject_2022(
+                    bk_sub or bk.subject, subject_category, cat_obj
+                )
                 if not bk_ok:
                     bk_subj_norm = _infer_target_subject_from_exam_name(bk_blob, entry)
                 is_grade1_book = "1" in (bk.grade or "")

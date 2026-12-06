@@ -11,6 +11,7 @@ from src.auth import (
     check_daily_shared_upload_quota,
     resolve_active_gemini_api_key,
 )
+from src.curriculum_2022.grade_subjects import MAJOR_SUBJECT_OPTIONS
 from src.models import infer_subject_category, normalize_exam_title_year
 from src.ui.common import (
     _ensure_token_quota,
@@ -330,7 +331,7 @@ def render_tab1(ctx: AppContext) -> None:
             with col_meta1:
                 subject_cat = st.selectbox(
                     "과목 (대분류)",
-                    options=["과학", "수학", "사회", "한국사", "국어", "영어"],
+                    options=list(MAJOR_SUBJECT_OPTIONS),
                     key="tab1_subject_cat",
                 )
             with col_meta2:

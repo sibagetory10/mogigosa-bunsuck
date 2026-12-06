@@ -90,6 +90,14 @@ class ConceptBookRecord(BaseModel):
     book_title: str = Field(..., description="교재명")
     subject: str = Field(..., description="과목 및 학년 표기")
     grade: str = Field(default="고1", description="학년 표기 (예: 고1)")
+    subject_category: str = Field(
+        default="",
+        description="과목 대분류 (국어/영어/수학/사회/과학/한국사)",
+    )
+    sub_subject: str = Field(
+        default="",
+        description="과목 소분류 (예: 통합과학2, 공통수학1, 대수)",
+    )
     page_ranges_spec: str = Field(default="", description="추출 시 입력한 개념 페이지 범위 (예: 12-25, 34-48)")
     units: list[ConceptUnit] = Field(default_factory=list, description="단원별 개념 목록")
     created_by: str = Field(default="", description="업로드한 사용자 아이디")
@@ -220,10 +228,13 @@ class RewrittenQuestionBlindVerdict(BaseModel):
         description="모호함·근거 누락·논리 모순·타 단원 억지 창작 사유 (문제 없으면 빈 문자열)",
     )
 class ConceptBookCoverMetadata(BaseModel):
-    """개념서·교과서 PDF 표지/앞부분에서 자동 추출한 교재명·과목 및 학년."""
+    """개념서·교과서 PDF 표지/앞부분에서 자동 추출한 교재명·학년·대분류·소분류."""
 
     book_title: str = Field(..., description="교재명 또는 교과서명 (예: '완자 통합과학', '개념원리 공통수학1', '비상 통합과학1')")
-    subject_and_grade: str = Field(..., description="과목 및 학년 (예: '고1 통합과학', '고2 물리학Ⅰ', '고1 공통수학1')")
+    grade: str = Field(default="", description="학년 ('고1', '고2', '고3' 중 1개)")
+    subject_category: str = Field(default="", description="과목 대분류 ('국어', '영어', '수학', '사회', '과학', '한국사' 중 1개)")
+    sub_subject: str = Field(default="", description="과목 소분류 (2022 개정 공식 과목명, 예: '통합과학2', '공통수학1', '대수')")
+    subject_and_grade: str = Field(default="", description="과목 및 학년 표기 (예: '고1 통합과학2', '고2 물리학', '고1 공통수학1')")
 def build_whitelist_from_concept_units(
     book_title: str,
     subject: str,

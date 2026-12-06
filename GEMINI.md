@@ -62,7 +62,7 @@
 
 ### 4.1 진입점 & UI 레이어 (`app.py`, `src/ui/`, `src/ui_styles.py`)
 - **`src/ui/navigation.py` (`app.py`)**: 아이스 펄 글래스모피즘(`css_base.py`·`css_components.py`·`.streamlit/config.toml`) 및 `st.navigation` 플로팅 사이드바.
-- **`src/ui/context.py`, `common.py`**: `AppContext`(`pages`), `init_session_defaults`, `get_cached_storage`, `create_lazy_tabs`/`expander`, 토큰 추적(`src.gemini.usage`), 시험지 자동 저장, 답안 정규화.
+- **`src/ui/context.py`, `common.py`, `subject_selector.py`**: `AppContext`(`pages`), `init_session_defaults`, `get_cached_storage`, `create_lazy_tabs`/`expander`, 토큰 추적(`src.gemini.usage`), 시험지 자동 저장, 답안 정규화, 학년·과목(대분류)·과목(소분류) 3단 연동 선택/필터 위젯.
 - **`src/ui/auth_sidebar.py`, `guest_landing.py`, `home_dashboard.py`, `payment_modal.py`**: OAuth·세션 복원(`resolve_auth_session`), 인증 폼(`render_auth_card_body`), 글래스 랜딩(`ADMIN` 미노출), 사이드바 `st.popover` 계정 패널, 벤토 홈 대시보드, `@st.dialog` 결제 신청 모달.
 - **`src/ui/exam_studio.py`, `tab2_quiz.py`, `tab2_quiz_actions.py` [실전 풀이·PDF]**: 상단 액션 바+뷰 전환(`웹 실전 풀이`/`PDF 상세 설정`), 문항 필터(`전체`/`미응답`/`오답`/`정답`), 국어 지문 보호, 문항 제외, 자동 채점·AI 해설·1:1 채팅·재변환.
 - **`src/ui/tab2_transform.py`(`tab2_study_material_panel.py`, `tab2_concept_extract.py`), `tab2_english.py`(`tab2_english_runner.py`), `tab2_english_analysis.py`, `tab2_korean.py`(`tab2_korean_runner.py`), `tab2_korean_analysis.py`**: 과목별 워크스페이스(`render_*_workspace_page`), 완료 시 자동 저장 후 `solve` 이동.
@@ -85,7 +85,7 @@
 - **`src/auth/` (`tokens.py`, `oauth.py`, `accounts.py`, `quota.py`, `payments.py`, `__init__.py`)**: PBKDF2 인증, 서명 세션 토큰, Google OAuth 2.0, 30일 유료 만료·환불 부채 상계·결제 승인 서비스, 등급·크레딧 쿼터 관리.
 - **`src/storage/` (`base.py` 상한 256 캐시, `media_opt.py` PNG/PDF 압축·중복 정리, `exam_store.py` 단일 저장 & `load_db_readonly`/`load_users_readonly`, `audit_store.py`, `study_material_store.py`, `user_exams_store.py`, `payment_store.py`, `english_pool_store.py`, `korean_pool_store.py`, `analysis_pool_store.py`, `vocab_store.py`, `__init__.py`)**: `StorageManager` — `threading.RLock`, `_atomic_write_text`/`_bytes`, `mtime_ns` 캐시, `get_db_summary_counts()` (`scripts/compact_exam_storage.py` 정리 지원).
 - **`src/tagging_audit/` (`__init__.py` PEP 562 지연 export, `permissions.py`, `fingerprint.py`, `rules_l1.py`, `rules_l1_checks.py`←`rules_l1_exam`/`rules_l1_question`, `autofix.py`, `ai_auditor.py`)**: `ADMIN` 전용 2단계 태깅 무결성 L1/L2 검사·자동 보정·Diff 반영 엔진.
-- **`src/curriculum_2022/` (`catalog.py`, `importers.py`, `seed_builder.py`, `grounding.py`, `__init__.py`)**: 2022/2015 교육과정 편제표·NCIC 성취기준 자동 시드 병합·파싱·검증.
+- **`src/curriculum_2022/` (`catalog.py`, `grade_subjects.py`, `importers.py`, `seed_builder.py`, `grounding.py`, `__init__.py`)**: 2022/2015 교육과정 편제표·학년×대분류×소분류 3단 매핑 및 자동 분류·NCIC 성취기준 자동 시드 병합·파싱·검증.
 - **`src/pdf_parser/` (`common.py`, `metadata_and_pairing.py`, `concept_slicer.py`, `study_material_parser.py`, `exam_cropper.py`←`exam_cropper_layout`, `english_pdf_layout.py`, `english_problem_extractor.py`, `english_translation_extractor.py`, `english_sentence_aligner.py`, `english_source_extractor.py`, `__init__.py`)**: PyMuPDF 문항 크롭, 2단 파싱, 개념서 슬라이싱, 학습지 파싱, 해설지 매칭, 영어 `[해석]` DP 정렬.
 - **`src/pdf/` (`styles.py`←`styles_exam`/`analysis`/`vocab`, `common.py`, `poetry_renderer.py`←`poetry_layout`, `korean_analysis_pdf.py`, `english_analysis_pdf.py`, `exam_pdf_blocks.py`, `exam_pdf.py`, `vocab_pdf.py`, `__init__.py`)**: 맞춤형 2단 시험지, 국어·영어 지문 분석지, 영단어장 PDF 렌더링.
 - **`src/diagram_renderer/` (`primitives.py`, `academic_charts.py`←`core`/`logic`, `literature_charts.py`, `card_layouts.py`←`compact_layouts`, `__init__.py`)**: Pillow 기반 국어·영어 지문 시각 구조도 PNG 렌더링.

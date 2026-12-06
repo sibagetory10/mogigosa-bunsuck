@@ -61,7 +61,9 @@ def extract_study_material_header_metadata(
     first_page_png_bytes: bytes | None = None,
     filename: str = "",
 ) -> StudyMaterialHeaderMetadata:
-    """학습지·수업자료 1쪽 텍스트/이미지와 파일명으로부터 자료명·과목·학년·학교 메타데이터를 추출한다."""
+    """학습지·수업자료 1쪽 텍스트/이미지와 파일명으로부터 자료명·과목·소분류·학년·학교 메타데이터를 추출한다."""
+    from src.curriculum_2022.grade_subjects import resolve_grade_category_sub_subject
+
     client = _build_client(api_key, timeout_seconds=45)
     eff_model = resolve_api_model_name(model_name)
 
@@ -69,7 +71,8 @@ def extract_study_material_header_metadata(
         "당신은 한국 고등학교 학교 학습지·수업 프린트·부교재 유인물의 1쪽을 보고 메타데이터를 정리하는 AI입니다.\n"
         "- material_title: 학습지·프린트 자료명 (파일명이 아닌 문서 본문 제목 우선, 없으면 파일명 정제)\n"
         "- subject_category: 반드시 '국어', '영어', '수학', '사회', '과학', '한국사' 중 하나\n"
-        "- grade: 반드시 '고1', '고2', '고3' 중 하나 (1쪽에 학년 표기가 없으면 과목명으로 추정: 통합사회·통합과학·공통수학·공통국어·공통영어·한국사는 '고1', 일반/진로선택 과목은 '고2' 또는 '고3', 불명확하면 '고1')\n"
+        "- grade: 반드시 '고1', '고2', '고3' 중 하나 (1쪽에 학년 표기가 없으면 과목명으로 추정: 통합사회·통합과학·공통수학·공통국어·공통영어·한국사는 '고1', 일반/진로/융합선택 과목은 '고2' 또는 '고3', 불명확하면 '고1')\n"
+        "- sub_subject: 2022 개정 교육과정 공식 과목 소분류명 (예: 고1 → '공통국어1'/'공통국어2'/'공통영어1'/'공통영어2'/'공통수학1'/'공통수학2'/'통합사회1'/'통합사회2'/'통합과학1'/'통합과학2'/'한국사1'/'한국사2', 고2·고3 → '대수', '미적분Ⅰ', '확률과 통계', '물리학', '화학', '생명과학', '지구과학', '현대사회와 윤리', '사회와 문화', '문학', '영어Ⅰ' 등)\n"
         "- school_or_source: 문서 상단·하단에 적힌 학교명 (예: 세화고, 서울고, 없으면 빈 문자열)"
     )
     prompt = (
@@ -89,7 +92,7 @@ def extract_study_material_header_metadata(
     else:
         contents = prompt
 
-    return _generate_structured_with_fallback(
+    meta = _generate_structured_with_fallback(
         client=client,
         model_name=eff_model,
         contents=contents,
@@ -102,6 +105,20 @@ def extract_study_material_header_metadata(
         fast_mode=True,
         schema_cls=StudyMaterialHeaderMetadata,
         max_parse_retries=2,
+    )
+    norm_grade, norm_cat, norm_sub = resolve_grade_category_sub_subject(
+        grade=meta.grade,
+        subject_category=meta.subject_category,
+        sub_subject=meta.sub_subject,
+        raw_text=f"{meta.material_title} {filename} {first_page_text[:400]}".strip(),
+        default_category=meta.subject_category if meta.subject_category else "과학",
+    )
+    return StudyMaterialHeaderMetadata(
+        material_title=meta.material_title.strip(),
+        subject_category=norm_cat,  # type: ignore[arg-type]
+        grade=norm_grade,  # type: ignore[arg-type]
+        sub_subject=norm_sub,
+        school_or_source=meta.school_or_source.strip(),
     )
 
 
