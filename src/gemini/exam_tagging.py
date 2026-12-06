@@ -116,6 +116,7 @@ def analyze_question_with_gemini(
     question_text_hint: str = "",
     solve_without_answer: bool | None = None,
     service_tier: str = "flex",
+    elective_track: str = "",
 ) -> QuestionExtractionOutput:
     """
     크롭된 문항 PNG, 해설지 정보(미첨부 시 직접 고해상도 풀이·검산), 2022 공식 기준표 및 개념서 DB를 Gemini에 전달해
@@ -138,6 +139,8 @@ def analyze_question_with_gemini(
         subject_category=subject_category,
         exam_name=exam_name,
         concept_books=concept_books,
+        elective_track=elective_track,
+        question_texts=[question_text_hint] if question_text_hint else None,
     )
 
     if is_self_solve:
@@ -256,6 +259,8 @@ def analyze_exam_pdf_batch_with_gemini(
     concept_books: Sequence[ConceptBookRecord] | None = None,
     grounding_context: str = "",
     service_tier: str = "flex",
+    elective_track: str = "",
+    question_texts: dict[int, str] | None = None,
 ) -> dict[int, BatchQuestionTagItem]:
     """
     전체 모의고사 문제지 PDF(및 해설지) + 2022 공식 기준표/개념서 DB를 한 번에 Gemini에 전달해
@@ -289,6 +294,12 @@ def analyze_exam_pdf_batch_with_gemini(
         subject_category=subject_category,
         exam_name=exam_name,
         concept_books=concept_books,
+        elective_track=elective_track,
+        question_texts=(
+            [question_texts[q] for q in ordered_q if question_texts.get(q)]
+            if question_texts
+            else None
+        ),
     )
 
     ans_rule_line = (

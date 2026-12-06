@@ -356,6 +356,7 @@ def pair_kice_zip_pdfs(
                 ans_bytes=slice_odd_type_pdf_if_bundled(a_bytes),
                 ans_filename=a_fname,
                 answer_kind="answer_key",
+                source_origin="kice",
             )
         )
     return pairs
@@ -464,5 +465,6 @@ def download_kice_item(
             ans_bytes=a_bytes,
             ans_filename=ans_tuple[1],
             answer_kind=a_kind,
+            source_origin="kice",
         )
     ]

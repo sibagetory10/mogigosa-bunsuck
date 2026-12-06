@@ -378,5 +378,6 @@ def download_ebsi_item(
             ans_bytes=ans_bytes,
             ans_filename=item.answer_filename or ans_name,
             answer_kind=item.answer_kind if item.answer_kind != "none" else "explanation",
+            source_origin="ebsi",
         )
     ]

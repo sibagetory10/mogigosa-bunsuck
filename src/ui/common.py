@@ -27,6 +27,7 @@ from src.auth import (
     resolve_model_for_user,
     settle_credit_reservation,
 )
+from src.exam_spec import sanitize_id_part
 from src.gemini.usage import TokenUsageRecord, bind_usage_tracker, has_active_usage_tracker
 from src.text_formatter.general import INT_TO_CIRCLED
 from src.ui.context import AppContext
@@ -52,11 +53,6 @@ def is_multiple_choice_question(q: QuestionRecord, rewritten: RewrittenQuestion 
     if rewritten and len(rewritten.rewritten_choices) >= 2:
         return True
     return normalize_answer(q.answer) in {"1", "2", "3", "4", "5"}
-
-
-def sanitize_id_part(text: str) -> str:
-    cleaned = re.sub(r"[^0-9A-Za-z가-힣_\-]", "_", text.strip())
-    return re.sub(r"_+", "_", cleaned).strip("_") or "exam"
 
 
 def _init_session_defaults() -> None:

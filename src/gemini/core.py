@@ -33,7 +33,12 @@ from src.gemini.usage import (  # noqa: F401
 )
 
 
-def _build_lang_ncic_grounding_section(subject_category: str, exam_name: str, max_standards: int = 25) -> tuple[str, str]:
+def _build_lang_ncic_grounding_section(
+    subject_category: str,
+    exam_name: str,
+    max_standards: int = 60,
+    elective_track: str = "",
+) -> tuple[str, str]:
     """국어/영어에 NCIC 성취기준이 등록된 경우에만 프롬프트용 기준표 섹션과 규칙 문구를 반환한다."""
     from src.curriculum_2022 import build_tagging_grounding_context, has_ncic_standards_for_category
 
@@ -43,6 +48,7 @@ def _build_lang_ncic_grounding_section(subject_category: str, exam_name: str, ma
         subject_category=subject_category,
         exam_name=exam_name,
         max_standards=max_standards,
+        elective_track=elective_track,
     )
     if not ctx:
         return "", ""

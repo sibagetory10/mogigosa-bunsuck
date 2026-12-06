@@ -1,12 +1,20 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-SubjectCategory = Literal["수학", "사회", "과학", "한국사", "국어", "영어"]
+from src.exam_spec import (
+    SUBJECT_CATEGORY_EXACT_PAIRS as _EXACT_SUBJECT_CATEGORY_PAIRS,
+    SubjectCategory,
+    extract_points_from_text,
+    normalize_elective_track,
+    normalize_exam_title_year,
+    normalize_exam_year,
+    parse_exam_structured_meta,
+    resolve_exam_spec,
+)
 
 ENGLISH_DEFAULT_EXCLUDED_Q_NUMS: frozenset[int] = frozenset({18, 19, 25, 26, 27, 28, 43, 44, 45})
 
@@ -157,6 +165,63 @@ class QuestionRecord(BaseModel):
     source_pdf: str = Field(default="", description="원본 문제지 PDF 파일명")
     answer_pdf: str = Field(default="", description="원본 해설지 PDF 파일명")
     created_at: str = Field(default="", description="생성 시각 (ISO 8601)")
+    exam_year: int = Field(default=0, ge=0, description="시행 연도 (예: 2025, 미상=0)")
+    exam_month: int = Field(default=0, ge=0, le=12, description="시행 월 (1~12, 미상=0)")
+    exam_grade: int = Field(default=0, ge=0, le=3, description="대상 학년 (1=고1, 2=고2, 3=고3, 미상=0)")
+    exam_agency: str = Field(default="", description="출제 기관 (예: 평가원, 서울교육청 등)")
+    elective_track: str = Field(default="", description="선택과목 트랙 (예: 화법과 작문, 언어와 매체, 확률과 통계, 미적분, 기하)")
+    points: float = Field(default=0.0, ge=0.0, description="문항 배점 (1.5/2.0/2.5/3.0/4.0, 미추출=0.0)")
+    curriculum_version: Literal["2015", "2022"] = Field(default="2022", description="적용 교육과정 버전")
+    source_origin: str = Field(default="", description="수집 출처 (ebsi | kice | url | upload)")
+    license_notice: str = Field(default="", description="저작권/출처 고지 문구")
+    difficulty_tier: str = Field(default="", description="난이도 등급 (미산출=빈 문자열)")
+
+
+def populate_question_exam_metadata(
+    rec: QuestionRecord,
+    *,
+    source_origin: str = "",
+    elective_track: str = "",
+) -> QuestionRecord:
+    """기존 문항 ID와 지문 해시를 보존한 채 구조화 시험 메타데이터(연월/학년/기관/배점/트랙 등)를 채운다."""
+    eff_origin = (source_origin or rec.source_origin or "").strip()
+    parsed = parse_exam_structured_meta(
+        rec.exam_name,
+        rec.subject_category,
+        source_origin=eff_origin,
+    )
+    eff_track = normalize_elective_track(
+        elective_track or rec.elective_track or parsed.get("elective_track", ""),
+        rec.subject_category,
+    )
+    eff_year = rec.exam_year or int(parsed.get("exam_year") or 0)
+    eff_month = rec.exam_month or int(parsed.get("exam_month") or 0)
+    eff_grade = rec.exam_grade or int(parsed.get("exam_grade") or 0)
+    spec = resolve_exam_spec(
+        rec.subject_category,
+        rec.exam_name,
+        exam_year=eff_year,
+        exam_month=eff_month,
+        exam_grade=eff_grade,
+    )
+    eff_points = (
+        rec.points
+        if rec.points > 0.0
+        else extract_points_from_text(rec.question_text, allowed_points=spec.allowed_points)
+    )
+    return rec.model_copy(
+        update={
+            "exam_year": eff_year,
+            "exam_month": eff_month,
+            "exam_grade": eff_grade,
+            "exam_agency": rec.exam_agency or str(parsed.get("exam_agency") or ""),
+            "elective_track": eff_track,
+            "points": eff_points,
+            "curriculum_version": parsed.get("curriculum_version") or rec.curriculum_version,
+            "source_origin": eff_origin,
+            "license_notice": rec.license_notice or str(parsed.get("license_notice") or ""),
+        }
+    )
 
 
 class QuestionExtractionOutput(BaseModel):
@@ -306,126 +371,6 @@ class MixedPdfClassificationOutput(BaseModel):
     items: list[MixedPdfRoleItem] = Field(default_factory=list)
 
 
-_EXACT_SUBJECT_CATEGORY_PAIRS: tuple[tuple[str, SubjectCategory], ...] = tuple(
-    sorted(
-        (
-            # 한국사
-            ("한국근현대사", "한국사"),
-            ("한국사1", "한국사"),
-            ("한국사2", "한국사"),
-            ("한국사", "한국사"),
-            # 국어 (2022 + 2015)
-            ("독서토론과글쓰기", "국어"),
-            ("직무의사소통", "국어"),
-            ("매체의사소통", "국어"),
-            ("언어생활탐구", "국어"),
-            ("주제탐구독서", "국어"),
-            ("화법과언어", "국어"),
-            ("독서와작문", "국어"),
-            ("화법과작문", "국어"),
-            ("언어와매체", "국어"),
-            ("문학과영상", "국어"),
-            ("공통국어1", "국어"),
-            ("공통국어2", "국어"),
-            ("국어", "국어"),
-            ("화작", "국어"),
-            ("언매", "국어"),
-            # 영어 (2022 + 2015) - '영미문학읽기', '세계문화와영어' 등이 '문학'/'문화'보다 우선
-            ("심화영어독해와작문", "영어"),
-            ("영어독해와작문", "영어"),
-            ("영어발표와토론", "영어"),
-            ("실생활영어회화", "영어"),
-            ("세계문화와영어", "영어"),
-            ("영미문학읽기", "영어"),
-            ("공통영어1", "영어"),
-            ("공통영어2", "영어"),
-            ("기본영어1", "영어"),
-            ("기본영어2", "영어"),
-            ("심화영어", "영어"),
-            ("직무영어", "영어"),
-            ("미디어영어", "영어"),
-            ("영어Ⅰ", "영어"),
-            ("영어Ⅱ", "영어"),
-            ("영어1", "영어"),
-            ("영어2", "영어"),
-            # 수학 (2022 + 2015) - '경제수학', '수학과문화' 등이 '경제'/'문화'보다 우선
-            ("인공지능수학", "수학"),
-            ("수학과제탐구", "수학"),
-            ("수학과문화", "수학"),
-            ("공통수학1", "수학"),
-            ("공통수학2", "수학"),
-            ("기본수학1", "수학"),
-            ("기본수학2", "수학"),
-            ("확률과통계", "수학"),
-            ("경제수학", "수학"),
-            ("직무수학", "수학"),
-            ("실용통계", "수학"),
-            ("미적분Ⅰ", "수학"),
-            ("미적분Ⅱ", "수학"),
-            ("미적분1", "수학"),
-            ("미적분2", "수학"),
-            ("미적분", "수학"),
-            ("대수", "수학"),
-            ("기하", "수학"),
-            # 과학 (2022 + 2015) - '과학의역사와문화' 등이 '역사'/'문화'보다 우선
-            ("기후변화와환경생태", "과학"),
-            ("과학의역사와문화", "과학"),
-            ("과학탐구실험1", "과학"),
-            ("과학탐구실험2", "과학"),
-            ("화학반응의세계", "과학"),
-            ("세포와물질대사", "과학"),
-            ("지구시스템과학", "과학"),
-            ("융합과학탐구", "과학"),
-            ("전자기와양자", "과학"),
-            ("행성우주과학", "과학"),
-            ("역학과에너지", "과학"),
-            ("물질과에너지", "과학"),
-            ("생물의유전", "과학"),
-            ("통합과학1", "과학"),
-            ("통합과학2", "과학"),
-            ("통합과학", "과학"),
-            ("생명과학", "과학"),
-            ("지구과학", "과학"),
-            ("물리학", "과학"),
-            ("물리", "과학"),
-            ("화학", "과학"),
-            # 사회 (2022 + 2015) - '인문학과윤리' 등이 '문학'보다 우선
-            ("기후변화와지속가능한세계", "사회"),
-            ("역사로탐구하는현대세계", "사회"),
-            ("동아시아역사기행", "사회"),
-            ("국제관계의이해", "사회"),
-            ("금융과경제생활", "사회"),
-            ("세계시민과지리", "사회"),
-            ("현대사회와윤리", "사회"),
-            ("도시의미래탐구", "사회"),
-            ("한국지리탐구", "사회"),
-            ("인문학과윤리", "사회"),
-            ("사회문제탐구", "사회"),
-            ("윤리문제탐구", "사회"),
-            ("생활과윤리", "사회"),
-            ("윤리와사상", "사회"),
-            ("사회와문화", "사회"),
-            ("사회·문화", "사회"),
-            ("사회문화", "사회"),
-            ("통합사회1", "사회"),
-            ("통합사회2", "사회"),
-            ("통합사회", "사회"),
-            ("동아시아사", "사회"),
-            ("한국지리", "사회"),
-            ("세계지리", "사회"),
-            ("정치와법", "사회"),
-            ("법과사회", "사회"),
-            ("세계사", "사회"),
-            ("여행지리", "사회"),
-            ("정치", "사회"),
-            ("경제", "사회"),
-        ),
-        key=lambda item: len(item[0]),
-        reverse=True,
-    )
-)
-
-
 def infer_subject_category(
     subject: str,
     exam_title: str = "",
@@ -462,112 +407,3 @@ def infer_subject_category(
         return "과학"
 
     return default
-
-
-def normalize_exam_year(
-    raw_year: str = "",
-    *,
-    text: str = "",
-    filename: str = "",
-    exam_title: str = "",
-    month: str = "",
-    grade: str = "",
-    current_year: int | None = None,
-) -> str:
-    """PDF 첫 페이지 텍스트·파일명·AI 추출 회차명에서 실제 시행 연도를 표준화한다.
-
-    규칙:
-    1. '예시문항'은 인쇄된 연도를 감산 없이 보존한다.
-    2. 고3 모의고사 중 6월/9월/수능이면서 명시적 '학년도' 표기가 있거나(또는 시행연도가 현재 연도보다 미래인 경우)에만 연도에 -1 한다.
-    3. 이미 'YYYY년'으로 정규화된 과거·현재 연도는 재감산하지 않는다.
-    """
-    combined = " ".join(str(x).strip() for x in (text, exam_title, filename) if str(x or "").strip())
-    c_nospace = combined.replace(" ", "")
-
-    # 기본 연도 추출: 원문 text에 명시된 연도를 최우선 사용 (이미 -1 보정된 raw_year의 이중 감산 방지)
-    base_year: int | None = None
-    text_str = str(text or "").strip()
-    if text_str:
-        tm = re.search(r"(20\d{2})\s*(?:학년도|년)", text_str) or re.search(
-            r"(?:^|[\s_\-.(])(20\d{2})(?:$|[\s_\-.)])", text_str
-        )
-        if tm:
-            base_year = int(tm.group(1))
-    if base_year is None and raw_year and re.fullmatch(r"20\d{2}", str(raw_year).strip()):
-        base_year = int(str(raw_year).strip())
-    if base_year is None:
-        ym = re.search(r"(20\d{2})\s*(?:학년도|년)", combined) or re.search(
-            r"(?:^|[\s_\-.(])(20\d{2})(?:$|[\s_\-.)])", combined
-        )
-        if ym:
-            base_year = int(ym.group(1))
-
-    if base_year is None:
-        return ""
-
-    if "예시문항" in c_nospace:
-        return str(base_year)
-
-    # 월·학년 추출 (인자 우선, 없으면 combined에서 추출)
-    eff_month = (month or "").strip()
-    if not eff_month:
-        mm = re.search(r"(?:^|[\s_\-.(])(1[0-2]|[1-9])\s*월", combined)
-        if mm:
-            eff_month = f"{int(mm.group(1))}월"
-
-    eff_grade = re.sub(r"\s+", "", (grade or "").strip())
-    if not eff_grade:
-        gm = re.search(r"(고\s*[123])", combined)
-        if gm:
-            eff_grade = gm.group(1).replace(" ", "")
-        elif "대학수학능력시험" in c_nospace or "모의평가" in c_nospace or "수능" in c_nospace:
-            eff_grade = "고3"
-
-    has_csat_full = "대학수학능력시험" in c_nospace
-    is_suneung = has_csat_full or "수능" in c_nospace
-    is_g3_target = eff_grade == "고3" and (
-        has_csat_full or eff_month in ("6월", "9월") or is_suneung
-    )
-
-    if is_g3_target:
-        eff_cur_yr = int(current_year) if current_year is not None else datetime.now().year
-        has_school_year = bool(re.search(rf"{base_year}\s*학년도", combined))
-        if has_school_year or base_year > eff_cur_yr:
-            return str(base_year - 1)
-    return str(base_year)
-
-
-def normalize_exam_title_year(
-    exam_title: str,
-    *,
-    text: str = "",
-    filename: str = "",
-    current_year: int | None = None,
-) -> str:
-    """회차명 문자열 내 연도(예: 2027학년도 / 미래 연도 2027년)를 실제 시행 연도로 보정한다."""
-    title = re.sub(r"\s+", " ", (exam_title or "").strip())
-    if not title:
-        return ""
-    title = re.sub(r"고\s+([123])", r"고\1", title)
-    if "예시문항" in title:
-        return title
-    ym = re.search(r"(20\d{2})\s*(학년도|년)", title)
-    if not ym:
-        return title
-    raw_yr = ym.group(1)
-    cur_yr = int(current_year) if current_year is not None else datetime.now().year
-    # 이미 'YYYY년'으로 저장된 정상 과거/현재 연도는 재호출 시 중복 -1 되지 않도록 보존
-    if ym.group(2) == "년" and int(raw_yr) <= cur_yr and not text:
-        return title
-    norm_yr = normalize_exam_year(
-        raw_yr,
-        text=text,
-        filename=filename,
-        exam_title=title,
-        current_year=cur_yr,
-    )
-    if not norm_yr:
-        return title
-    if ym.group(2) == "학년도" or norm_yr != raw_yr:
-        return f"{title[:ym.start()]}{norm_yr}년{title[ym.end():]}".strip()
-    return title

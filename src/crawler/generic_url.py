@@ -314,5 +314,6 @@ def download_generic_item(
             ans_bytes=slice_odd_type_pdf_if_bundled(ans_bytes),
             ans_filename=item.answer_filename or ans_name,
             answer_kind=eff_ans_kind,
+            source_origin="url",
         )
     ]

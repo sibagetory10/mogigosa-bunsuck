@@ -7,51 +7,8 @@ from typing import Sequence
 
 import pymupdf
 
-from src.models.question import normalize_exam_year
-
-_LOCAL_SUBJECT_CANDIDATES: tuple[str, ...] = (
-    "통합사회",
-    "통합과학",
-    "생활과 윤리",
-    "윤리와 사상",
-    "한국지리",
-    "세계지리",
-    "동아시아사",
-    "세계사",
-    "정치와 법",
-    "사회·문화",
-    "사회문화",
-    "물리학Ⅱ",
-    "물리학Ⅰ",
-    "물리학2",
-    "물리학1",
-    "물리학",
-    "화학Ⅱ",
-    "화학Ⅰ",
-    "화학2",
-    "화학1",
-    "생명과학Ⅱ",
-    "생명과학Ⅰ",
-    "생명과학2",
-    "생명과학1",
-    "생명과학",
-    "지구과학Ⅱ",
-    "지구과학Ⅰ",
-    "지구과학2",
-    "지구과학1",
-    "지구과학",
-    "공통수학1",
-    "공통수학2",
-    "확률과 통계",
-    "미적분",
-    "기하",
-    "한국사",
-    "경제",
-    "화학",
-    "수학",
-    "국어",
-    "영어",
-)
+from src.exam_spec import LOCAL_SUBJECT_CANDIDATES as _LOCAL_SUBJECT_CANDIDATES
+from src.exam_spec import normalize_exam_year
 
 
 _KNOWN_LOCAL_SUBJECT_KEYS: frozenset[str] = frozenset(

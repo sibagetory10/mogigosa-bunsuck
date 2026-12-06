@@ -88,6 +88,7 @@ class DownloadedExamPair:
     ans_bytes: bytes
     ans_filename: str
     answer_kind: AnswerKind
+    source_origin: str = ""
 
 
 @dataclass

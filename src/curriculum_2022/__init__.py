@@ -51,6 +51,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "_collect_lower_grade_allowed_vocab",
         "_infer_target_subject_from_exam_name",
         "build_tagging_grounding_context",
+        "infer_candidate_subjects_for_grounding",
         "validate_and_normalize_extracted_tag",
         "validate_standards_only",
     ),

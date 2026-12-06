@@ -45,6 +45,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "normalize_exam_title_year",
         "normalize_exam_year",
         "normalize_korean_group_id",
+        "populate_question_exam_metadata",
     ),
     "src.models.concept": (
         "AutoConceptPageDetectionOutput",

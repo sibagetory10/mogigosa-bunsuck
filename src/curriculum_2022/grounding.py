@@ -9,9 +9,14 @@ from src.curriculum_2022.catalog import (
     normalize_standard_code,
     normalize_subject_2022,
 )
+from src.exam_spec import normalize_elective_track, parse_exam_structured_meta
 
 if TYPE_CHECKING:
     from src.models import ConceptBookRecord, QuestionExtractionOutput
+
+_FOUNDATIONAL_EXCLUDE_SUBJECTS: frozenset[str] = frozenset(
+    {"기본수학1", "기본수학2", "기본영어1", "기본영어2"}
+)
 
 _EVERYDAY_TERM_STOPWORDS = frozenset(
     {
@@ -118,7 +123,6 @@ def _infer_target_subject_from_exam_name(exam_name: str, cat_entry: dict[str, An
             ck = _canon_subject_key(alias)
             if ck:
                 candidates.append((ck, official_name))
-    # 긴 과목/별칭 우선 매칭 ('미적분2'가 '미적분'보다 우선)
     candidates.sort(key=lambda x: len(x[0]), reverse=True)
     for key, official_name in candidates:
         if key and key in canon_exam:
@@ -126,17 +130,198 @@ def _infer_target_subject_from_exam_name(exam_name: str, cat_entry: dict[str, An
     return ""
 
 
+def _score_inquiry_candidates_from_texts(
+    cat_entry: dict[str, Any],
+    question_texts: Sequence[str],
+    common_subjects: set[str],
+) -> list[str]:
+    blob = " ".join(str(t or "") for t in question_texts).strip()
+    if not blob:
+        return []
+    canon_blob = _canon_subject_key(blob)
+    core_units = cat_entry.get("core_units") or {}
+    scored: list[tuple[int, str]] = []
+    for subj in cat_entry.get("subjects") or []:
+        name = (subj.get("name") or "").strip()
+        if not name or name in common_subjects or name in _FOUNDATIONAL_EXCLUDE_SUBJECTS:
+            continue
+        score = 0
+        if _canon_subject_key(name) in canon_blob:
+            score += 4
+        for alias in subj.get("aliases") or []:
+            ca = _canon_subject_key(alias)
+            if ca and len(ca) >= 2 and ca in canon_blob:
+                score += 3
+        for unit_str in core_units.get(name) or []:
+            for tok in re.split(r"[\s·,()/]+", str(unit_str)):
+                clean_tok = tok.strip()
+                if len(clean_tok) >= 2 and clean_tok in blob:
+                    score += 1
+        if score > 0:
+            scored.append((score, name))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [name for _, name in scored[:3]]
+
+
+def infer_candidate_subjects_for_grounding(
+    subject_category: str,
+    exam_name: str = "",
+    *,
+    elective_track: str = "",
+    exam_grade: int = 0,
+    question_texts: Sequence[str] | None = None,
+    catalog: dict[str, Any] | None = None,
+) -> list[str]:
+    """시험 회차·학년·선택트랙·문항 텍스트를 바탕으로 NCIC 그라운딩 후보 2022 과목 목록을 추론한다."""
+    cat_obj = catalog or _load_curriculum_2022_catalog_readonly()
+    entry = cat_obj.get("categories", {}).get(subject_category)
+    if not entry:
+        return []
+
+    parsed_meta = parse_exam_structured_meta(exam_name, subject_category)
+    eff_grade = int(exam_grade or parsed_meta.get("exam_grade") or 0)
+    eff_track = normalize_elective_track(
+        elective_track or parsed_meta.get("elective_track", ""),
+        subject_category,
+    )
+    common_subjects = [
+        (s.get("name") or "").strip()
+        for s in (entry.get("subjects") or [])
+        if s.get("track") == "공통" and s.get("name") and s.get("name") not in _FOUNDATIONAL_EXCLUDE_SUBJECTS
+    ]
+    common_set = set(common_subjects)
+
+    if subject_category == "수학":
+        if eff_track == "확률과 통계":
+            return ["대수", "미적분Ⅰ", "확률과 통계"]
+        if eff_track == "미적분":
+            return ["대수", "미적분Ⅰ", "미적분Ⅱ"]
+        if eff_track == "기하":
+            return ["대수", "미적분Ⅰ", "기하"]
+
+    if subject_category == "국어" and eff_track in ("화법과 작문", "언어와 매체"):
+        base_kor = ["독서와 작문", "문학", "화법과 언어"]
+        if eff_track == "언어와 매체":
+            base_kor.append("매체 의사소통")
+        return base_kor
+
+    target_subject = _infer_target_subject_from_exam_name(exam_name, entry)
+    if target_subject:
+        if target_subject in ("통합사회1", "통합사회2"):
+            return ["통합사회1", "통합사회2"]
+        if target_subject in ("통합과학1", "통합과학2"):
+            return ["통합과학1", "통합과학2"]
+        out = [target_subject]
+        for cs in common_subjects:
+            if cs not in out and not cs.startswith("과학탐구실험"):
+                out.append(cs)
+        return out
+
+    if subject_category == "수학":
+        if eff_grade == 1:
+            return ["공통수학1", "공통수학2"]
+        if eff_grade == 2:
+            return ["대수", "미적분Ⅰ", "확률과 통계", "공통수학1", "공통수학2"]
+        return ["대수", "미적분Ⅰ", "확률과 통계", "미적분Ⅱ", "기하"]
+
+    if subject_category == "국어":
+        if eff_grade == 1:
+            return ["공통국어1", "공통국어2"]
+        return ["독서와 작문", "문학", "화법과 언어", "공통국어1", "공통국어2"]
+
+    if subject_category == "영어":
+        if eff_grade == 1:
+            return ["공통영어1", "공통영어2"]
+        return ["영어Ⅰ", "영어Ⅱ", "영어 독해와 작문", "공통영어1", "공통영어2"]
+
+    if subject_category == "한국사":
+        return ["한국사1", "한국사2"]
+
+    if subject_category in ("사회", "과학"):
+        if eff_grade != 1 and question_texts:
+            matched = _score_inquiry_candidates_from_texts(entry, question_texts, common_set)
+            if matched:
+                for cs in common_subjects:
+                    if cs not in matched and not cs.startswith("과학탐구실험"):
+                        matched.append(cs)
+                return matched
+        return [cs for cs in common_subjects if not cs.startswith("과학탐구실험")] or common_subjects
+
+    return [
+        (s.get("name") or "").strip()
+        for s in (entry.get("subjects") or [])
+        if s.get("name") and s.get("name") not in _FOUNDATIONAL_EXCLUDE_SUBJECTS
+    ]
+
+
+def _round_robin_select_standards(
+    candidate_subjects: Sequence[str],
+    standards: Sequence[dict[str, Any]],
+    subject_category: str,
+    cat_obj: dict[str, Any],
+    common_subjects: set[str],
+    max_standards: int,
+) -> list[dict[str, Any]]:
+    ordered_subjs = list(dict.fromkeys(s for s in candidate_subjects if s))
+    buckets: dict[str, list[dict[str, Any]]] = {s: [] for s in ordered_subjs}
+    other_common: list[dict[str, Any]] = []
+    fallback: list[dict[str, Any]] = []
+
+    for st_item in standards:
+        raw_st_subj = st_item.get("subject", "")
+        norm_st_subj, _, _, _ = normalize_subject_2022(raw_st_subj, subject_category, cat_obj)
+        eff_st_subj = norm_st_subj or raw_st_subj
+        if eff_st_subj in buckets:
+            buckets[eff_st_subj].append(st_item)
+        elif eff_st_subj in common_subjects or st_item.get("min_grade") == 1:
+            if eff_st_subj not in _FOUNDATIONAL_EXCLUDE_SUBJECTS:
+                other_common.append(st_item)
+        elif not ordered_subjs:
+            fallback.append(st_item)
+
+    chosen: list[dict[str, Any]] = []
+    idx_map = {s: 0 for s in ordered_subjs}
+    while len(chosen) < max_standards:
+        progressed = False
+        for subj_name in ordered_subjs:
+            b_list = buckets[subj_name]
+            pos = idx_map[subj_name]
+            if pos < len(b_list):
+                chosen.append(b_list[pos])
+                idx_map[subj_name] = pos + 1
+                progressed = True
+                if len(chosen) >= max_standards:
+                    break
+        if not progressed:
+            break
+
+    if len(chosen) < max_standards:
+        seen_codes = {s.get("code") for s in chosen}
+        for extra in [*other_common, *fallback]:
+            if extra.get("code") in seen_codes:
+                continue
+            chosen.append(extra)
+            seen_codes.add(extra.get("code"))
+            if len(chosen) >= max_standards:
+                break
+    return chosen[:max_standards]
+
+
 def build_tagging_grounding_context(
     subject_category: str,
     exam_name: str = "",
     concept_books: Sequence[ConceptBookRecord] | None = None,
-    max_standards: int = 45,
+    max_standards: int = 80,
     max_book_units: int = 28,
     catalog: dict[str, Any] | None = None,
+    *,
+    elective_track: str = "",
+    question_texts: Sequence[str] | None = None,
+    target_subjects: Sequence[str] | None = None,
 ) -> str:
     """
     Tab 1 태깅 프롬프트에 주입할 2022 개정 공식 기준표 + NCIC 성취기준 + 공용 개념서 DB 요약 컨텍스트를 조립한다.
-    현재 시험지의 과목이 판별되면 해당 과목과 고1 공통과목만 동적 필터링해 프롬프트 토큰을 절감한다.
+    후보 과목군(고2~3 선택과목 포함)을 우선 추론해 과목별 균형·전량 주입한다.
     """
     cat_obj = catalog or _load_curriculum_2022_catalog_readonly()
     cat_data = cat_obj.get("categories", {})
@@ -150,13 +335,28 @@ def build_tagging_grounding_context(
         for s in (entry.get("subjects") or [])
         if s.get("track") == "공통" and s.get("name")
     }
+    candidate_subjects = (
+        list(dict.fromkeys(s for s in target_subjects if s))
+        if target_subjects
+        else infer_candidate_subjects_for_grounding(
+            subject_category,
+            exam_name,
+            elective_track=elective_track,
+            question_texts=question_texts,
+            catalog=cat_obj,
+        )
+    )
     allowed_scope_subjects: set[str] | None = (
-        ({target_subject} | common_subjects) if target_subject else None
+        ({target_subject} | common_subjects)
+        if target_subject
+        else ((set(candidate_subjects) | common_subjects) if candidate_subjects else None)
     )
 
     header = f"[2022 개정 교육과정 공식 기준표 — 대분류: {subject_category}"
     if target_subject:
         header += f" · 시험 과목 필터: {target_subject}"
+    elif candidate_subjects:
+        header += f" · 후보 과목: {', '.join(candidate_subjects[:4])}"
     header += "]"
     blocks: list[str] = [header]
 
@@ -177,7 +377,7 @@ def build_tagging_grounding_context(
         for note in shifts[:5]:
             blocks.append(f"- {note}")
 
-    # 3) 과목별 핵심 단원 개요 (대상 과목이 판별되면 해당 과목 + 고1 공통만 포함)
+    # 3) 과목별 핵심 단원 개요 (대상 과목·후보 과목 + 고1 공통만 포함)
     core_units = entry.get("core_units") or {}
     if core_units:
         filtered_units = {
@@ -190,28 +390,21 @@ def build_tagging_grounding_context(
             for s_name, u_list in filtered_units.items():
                 blocks.append(f"- {s_name}: {', '.join(u_list)}")
 
-    # 4) NCIC 공식 고시 PDF에서 파싱된 성취기준 (신규 태깅 프롬프트는 2022 개정만 주입 + 과목 필터링)
+    # 4) NCIC 공식 고시 PDF에서 파싱된 성취기준 (2022 개정만 주입 + 과목별 균형 선택)
     standards = [
         s
         for s in (entry.get("standards") or [])
         if (s.get("curriculum") or "2022") != "2015"
     ]
     if standards:
-        primary_stds: list[dict[str, Any]] = []
-        common_stds: list[dict[str, Any]] = []
-        fallback_stds: list[dict[str, Any]] = []
-        for st_item in standards:
-            raw_st_subj = st_item.get("subject", "")
-            norm_st_subj, _, _, _ = normalize_subject_2022(raw_st_subj, subject_category, cat_obj)
-            eff_st_subj = norm_st_subj or raw_st_subj
-            if target_subject and eff_st_subj == target_subject:
-                primary_stds.append(st_item)
-            elif eff_st_subj in common_subjects or st_item.get("min_grade") == 1:
-                common_stds.append(st_item)
-            elif allowed_scope_subjects is None:
-                fallback_stds.append(st_item)
-
-        chosen = (primary_stds + common_stds + fallback_stds)[:max_standards]
+        chosen = _round_robin_select_standards(
+            candidate_subjects,
+            standards,
+            subject_category,
+            cat_obj,
+            common_subjects,
+            max_standards,
+        )
         if chosen:
             blocks.append(f"\n[NCIC 공식 고시 성취기준 발췌 ({len(chosen)}/{len(standards)}개 · 과목 필터링 적용)]")
             for st_item in chosen:
