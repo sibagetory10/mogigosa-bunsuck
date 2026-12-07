@@ -21,6 +21,7 @@ from src.models import (
 )
 from src.text_formatter import (
     find_forbidden_terms_in_text,
+    find_placeholder_text_issues,
     format_chemical_scripts,
     format_explanation_text,
     has_visual_reference,
@@ -204,6 +205,15 @@ def rewrite_question_for_pdf(
                 f"개조 지문/선지에 범위 외 금지 용어 {residuals}가 여전히 남아 있습니다. "
                 "발문, <자료>, <보기>, 선지에서 단 한 글자도 남기지 말고 개념서 허용 용어(pdf_vocabulary)로 100% 치환하세요."
             )
+        issues.extend(
+            find_placeholder_text_issues(
+                [
+                    rw_obj.rewritten_stem,
+                    *(rw_obj.rewritten_choices or []),
+                    rw_obj.pdf_grounded_explanation,
+                ]
+            )
+        )
         if is_mc_expected:
             choices_clean = [c.strip() for c in (rw_obj.rewritten_choices or []) if c.strip()]
             if len(choices_clean) != 5:

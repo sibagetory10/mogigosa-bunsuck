@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Sequence
+from collections.abc import Sequence
+from typing import Any
 
 CIRCLED_NUMS: tuple[str, ...] = ("①", "②", "③", "④", "⑤")
 CIRCLED_TO_INT: dict[str, int] = {c: i + 1 for i, c in enumerate(CIRCLED_NUMS)}
@@ -369,14 +370,26 @@ def split_stem_blocks(text: str) -> list[tuple[str, Any]]:
                 if buf_lines and buf_lines[-1] != "":
                     buf_lines.append("")
                 continue
-            if _QUESTION_END_RE.search(ln) and (
-                "이에 대한" in ln or "고른 것" in ln or "옳은 것" in ln or len(buf_lines) >= 1
+            if (
+                _QUESTION_END_RE.search(ln)
+                and (
+                    "이에 대한" in ln
+                    or "고른 것" in ln
+                    or "옳은 것" in ln
+                    or len(buf_lines) >= 1
+                )
+                and len(ln) <= 105
+                and (
+                    "설명" in ln
+                    or "고른 것" in ln
+                    or "옳은 것" in ln
+                    or ln.endswith("?")
+                )
             ):
-                if len(ln) <= 105 and ("설명" in ln or "고른 것" in ln or "옳은 것" in ln or ln.endswith("?")):
-                    _flush()
-                    mode = "text"
-                    buf_lines.append(ln)
-                    continue
+                _flush()
+                mode = "text"
+                buf_lines.append(ln)
+                continue
             buf_lines.append(ln)
         else:
             if not ln:
@@ -409,7 +422,13 @@ def _is_term_in_text(term: str, text: str) -> bool:
 
     if re.fullmatch(r"[A-Za-z]+", clean_t):
         esc = re.escape(clean_t)
-        return bool(re.search(rf"(?<![A-Za-z]){esc}(?![A-Za-z])|(?<=\d){esc}(?![A-Za-z])", text, re.I))
+        return bool(
+            re.search(
+                rf"(?<![A-Za-z]){esc}(?![A-Za-z])|(?<=\d){esc}(?![A-Za-z])",
+                text,
+                re.IGNORECASE,
+            )
+        )
 
     # 한글/혼합 용어는 내부 공백 차이를 허용(예: '몰 농도' == '몰농도')
     parts = [re.escape(p) for p in re.split(r"\s+", clean_t) if p]
@@ -420,7 +439,7 @@ def _is_term_in_text(term: str, text: str) -> bool:
         pattern = r"(?<![A-Za-z])" + pattern
     if re.search(r"[A-Za-z]$", clean_t):
         pattern = pattern + r"(?![A-Za-z])"
-    return bool(re.search(pattern, text, re.I))
+    return bool(re.search(pattern, text, re.IGNORECASE))
 
 
 def find_forbidden_terms_in_text(
@@ -472,4 +491,69 @@ def find_forbidden_terms_in_text(
                 seen_found.add(fk)
                 found.append(term)
     return found
+
+
+_CHOICE_LABEL_PREFIX_RE = re.compile(
+    r"^(?:[①②③④⑤][.)]?\s*|[1-5](?:\)\s*|\.(?!\d)\s*))"
+)
+
+
+def strip_choice_label_prefix(choice: str) -> str:
+    """선지 앞 원문자(①~⑤) 또는 번호 표지(1), 1. )만 제거하고 소수(1.5, 3.14 등)는 보존한다."""
+    return _CHOICE_LABEL_PREFIX_RE.sub("", (choice or "").strip()).strip()
+
+
+_PLACEHOLDER_INLINE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"오답\s*선지\s*대체(?:\s*텍스트)?", re.IGNORECASE), "오답 선지 대체 텍스트"),
+    (re.compile(r"(?:(?:오답|정답)\s*)?대체\s*선지", re.IGNORECASE), "대체 선지"),
+    (re.compile(r"(?:선지|정답|오답|보기)\s*대체\s*텍스트", re.IGNORECASE), "선지/보기 대체 텍스트"),
+    (re.compile(r"대체\s*텍스트", re.IGNORECASE), "대체 텍스트"),
+    (re.compile(r"(?:더미|임시)\s*(?:선지|텍스트|보기|내용|문항)", re.IGNORECASE), "더미/임시 문구"),
+    (re.compile(r"여기에\s*(?:선지|내용|텍스트|문항|정답|오답).*입력", re.IGNORECASE), "입력 안내 문구"),
+    (re.compile(r"(?:작성\s*예정|추후\s*작성|미작성|내용\s*입력|선지\s*입력)", re.IGNORECASE), "미작성 안내 문구"),
+    (re.compile(r"\b(?:TODO|FIXME|TBD|PLACEHOLDER|DUMMY|LOREM\s+IPSUM)\b", re.IGNORECASE), "영문 플레이스홀더"),
+    (
+        re.compile(
+            r"\[\s*(?:오답\s*선지|정답\s*선지|대체\s*선지|선지\s*내용|보기\s*내용|선지\s*입력|내용\s*입력|대체\s*텍스트|더미)\s*\]",
+            re.IGNORECASE,
+        ),
+        "대괄호 플레이스홀더",
+    ),
+)
+
+_PLACEHOLDER_WHOLE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^\s*(?:오답|정답)\s*선지(?:\s*[1-5])?\s*$", re.IGNORECASE), "미작성 정답/오답 선지"),
+    (re.compile(r"^\s*(?:선지|보기)\s*내용\s*$", re.IGNORECASE), "미작성 선지/보기 내용"),
+    (re.compile(r"^\s*[.?·…\-_]{3,}\s*$"), "기호 더미 선지"),
+)
+
+
+def find_placeholder_text_issues(texts: Sequence[str]) -> list[str]:
+    """문항 발문·선지·해설에서 미완성 플레이스홀더/더미 텍스트가 노출되었는지 검사해 사유 목록을 반환한다."""
+    issues: list[str] = []
+    seen: set[str] = set()
+    for raw in texts:
+        txt = (raw or "").strip()
+        if not txt:
+            continue
+        for pat, label in _PLACEHOLDER_INLINE_PATTERNS:
+            m = pat.search(txt)
+            if m:
+                msg = f"플레이스홀더/더미 텍스트 감지({label}: '{m.group(0).strip()}')"
+                if msg not in seen:
+                    seen.add(msg)
+                    issues.append(msg)
+        stripped = strip_choice_label_prefix(txt)
+        for pat, label in _PLACEHOLDER_WHOLE_PATTERNS:
+            if pat.fullmatch(stripped):
+                msg = f"플레이스홀더/더미 텍스트 감지({label}: '{stripped}')"
+                if msg not in seen:
+                    seen.add(msg)
+                    issues.append(msg)
+    return issues
+
+
+def has_placeholder_text(text: str) -> bool:
+    """단일 문자열에 플레이스홀더/더미 텍스트가 포함되어 있으면 True를 반환한다."""
+    return bool(find_placeholder_text_issues([text]))
 

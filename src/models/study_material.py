@@ -192,7 +192,49 @@ class StudyMaterialBlindVerdict(BaseModel):
         description="문항 조건이 완결되어 단일 정답을 명확히 도출할 수 있으면 True",
     )
     solved_answer: str = Field(..., description="독립 풀이로 도출한 정답 번호 ('1'~'5')")
+    has_structural_or_quality_defect: bool = Field(
+        default=False,
+        description="플레이스홀더 더미, 발문-자료-보기 구조 불일치, 단순 복붙 독해 결함이 있으면 True",
+    )
     defect_reason: str = Field(default="", description="모호함·오류·조건 누락 사유 (문제 없으면 빈 문자열)")
+
+
+class StudyMaterialQuestionSlot(BaseModel):
+    """전체 모의고사 내 개별 문항에 배정되는 비중복 출제 설계 슬롯(Blueprint)."""
+
+    slot_index: int = Field(..., ge=1, description="문항 슬롯 순번 (1-based)")
+    unit_name: str = Field(default="", description="소속 학습지 단원명")
+    sub_topic: str = Field(..., description="타 문항과 겹치지 않는 세부 개념·사상가·사례·제도 소주제")
+    focus_concepts: list[str] = Field(
+        default_factory=list,
+        description="이 문항이 전담하여 다루는 핵심 개념/원리 리스트",
+    )
+    key_entities_or_cases: list[str] = Field(
+        default_factory=list,
+        description="이 문항에서 반드시 활용할 구체적 사상가·사례·제도·자료 명칭",
+    )
+    question_format: str = Field(default="", description="배정된 문항 유형")
+    scenario_design: str = Field(
+        default="",
+        description="사례·대화·제시문·표·비판 상황 등 구체적 문항 구성 설계",
+    )
+    distractor_trap_hint: str = Field(
+        default="",
+        description="인접 개념 혼동 기반 고변별 오답 함정 설계 힌트",
+    )
+    relevant_pages: list[int] = Field(
+        default_factory=list,
+        description="이 세부 개념이 수록된 학습지 실제 페이지 번호(1-based) 목록",
+    )
+
+
+class StudyMaterialBlueprintOutput(BaseModel):
+    """학습지 전체 범위를 서로 겹치지 않는 문항별 출제 슬롯으로 분할한 기획 결과."""
+
+    slots: list[StudyMaterialQuestionSlot] = Field(
+        default_factory=list,
+        description="문항별 세부 주제·포맷·페이지 매핑 슬롯 목록",
+    )
 
 
 def build_whitelist_from_study_materials(
@@ -278,7 +320,7 @@ def build_whitelist_from_study_materials(
                 _add_unique(concepts, eq.core_principles)
                 _add_unique(vocab, eq.required_terms)
             if mat.raw_excerpt.strip():
-                context_blocks.append(f"[{mat.material_title} 원문 발췌]\n{mat.raw_excerpt.strip()[:2500]}")
+                context_blocks.append(f"[{mat.material_title} 원문 발췌]\n{mat.raw_excerpt.strip()[:24000]}")
 
     first = materials[0]
     if len(materials) == 1:

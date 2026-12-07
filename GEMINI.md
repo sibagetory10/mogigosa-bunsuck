@@ -77,7 +77,7 @@
 - **`src/gemini/english_tagging.py`, `english_transform.py`, `english_validators/`(`passage_utils.py`, `exam_text_cleanup.py`, `exam_context.py`, `analysis_validate.py`), `english.py`(지연 파사드)**: 영어 문항 태깅(텍스트+델타·스캔 시 비전·Flex 50%)·문맥 복원·분석지 PDF(`generate_english_passage_analysis`) 전용; 변형·해설·채팅은 `src/english_v3/pipeline.py` 연결.
 - **`src/gemini/korean/` (`__init__.py` PEP 562 지연 export, `tagging.py`, `validators.py`, `transform.py`, `analysis.py`)**: 국어 지문 노이즈 정제, 세트 지문 동기화, 문학 작품 웹 브리프 조회, 지문 심층 분석·교열, 시각 다이어그램, 2-Gate(하드규칙+Blind Solver) 세트 문항 재구성 및 정답 분산·모드 B 해설/채팅/단일 재출제.
 - **`src/gemini/dictionary.py`**: 영단어 Gemini 사전 조회(`lookup_english_word_with_gemini`).
-- **`src/gemini/study_material.py`**: 학습지 1쪽 메타데이터 추출, 전 과목 학습자료 구조화(단원·수록문항·지문), 수·사·과·한 쌍둥이/개념 5지선다 변형 출제(2-Gate Blind Solver 검증).
+- **`src/gemini/study_material*.py` (`study_material.py`, `study_material_extract.py`, `study_material_planner.py`, `study_material_answers.py`, `study_material_validators.py`)**: 학습지 메타데이터·구조화 추출(`extract_study_material_structured`), 세부 개념 Blueprint 슬롯 분배·유형 다양화(`plan_study_material_blueprint`), 선지·합답형 정렬·균형 정답 분산(`study_material_answers.py`), 구조·플레이스홀더·복붙·중복 검증(`study_material_validators.py`), 수·사·과·한 쌍둥이·신규 5지선다 변형 출제(2-Gate Blind Solver · 중복 재출제 · 탈락 보충).
 - **하위 호환 지연 파사드**: `src/gemini/__init__.py` (`_SUBMODULE_EXPORTS`), `src/gemini_service.py`, `src/korean_gemini_service.py`.
 
 ### 4.3 코어 스키마 · 인증 · 저장소 · PDF · 교육과정 엔진 (`src/`)

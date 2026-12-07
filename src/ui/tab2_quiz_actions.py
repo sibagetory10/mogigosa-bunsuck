@@ -68,7 +68,7 @@ def _handle_ai_explanation_click(
                         source_reference=concept_ref_str,
                     )
                 st.session_state["ai_explanations"][q.id] = exp_md
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 refund_daily_free_ai_quota(ctx.storage, uname_quiz)
                 st.error(f"영어 AI 해설 생성 실패: {exc}")
         return
@@ -93,7 +93,7 @@ def _handle_ai_explanation_click(
                         source_reference=concept_ref_str,
                     )
                 st.session_state["ai_explanations"][q.id] = exp_md
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 refund_daily_free_ai_quota(ctx.storage, uname_quiz)
                 st.error(f"국어 AI 해설 생성 실패: {exc}")
         return
@@ -128,7 +128,7 @@ def _handle_ai_explanation_click(
                     concept_reference=concept_ref_str,
                 )
             st.session_state["ai_explanations"][q.id] = exp_md
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             refund_daily_free_ai_quota(ctx.storage, uname_quiz)
             st.error(f"AI 해설 생성 실패: {exc}")
 
@@ -246,6 +246,11 @@ def _handle_regen_question_click(
                     if sm_meta.get("seed_unit")
                     else None
                 )
+                sibling_topics = [
+                    f"{it['question'].unit_name}: {', '.join(it['question'].core_principles[:2])}"
+                    for k_i, it in enumerate(st.session_state.get("matched_items") or [])
+                    if k_i != (seq_num - 1) and it.get("question") is not None
+                ]
                 with _usage_scope(ctx):
                     new_rw = regenerate_study_material_variant_question(
                         api_key=active_gemini_key,
@@ -260,13 +265,15 @@ def _handle_regen_question_click(
                         crop_png_bytes=crop_b,
                         keep_original_figure=bool(sm_meta.get("keep_original_figure", True)),
                         previous_attempt=rw,
+                        difficulty=str(sm_meta.get("difficulty") or "표준"),
+                        question_format=str(sm_meta.get("question_format") or ""),
+                        avoid_topics=sibling_topics,
                     )
                 st.session_state["matched_items"][seq_num - 1]["question"] = q.model_copy(
                     update={
                         "answer": new_rw.preserved_answer,
                         "official_explanation": new_rw.pdf_grounded_explanation,
                         "question_text": new_rw.rewritten_stem,
-                        "choices": list(new_rw.rewritten_choices),
                     }
                 )
         else:
@@ -303,7 +310,7 @@ def _handle_regen_question_click(
     except RewriteValidationError as rexc:
         actual_regen_c = 0
         st.warning(f"⛔ 재변환 논리·정답 검증을 통과하지 못해 반영하지 않았습니다 (크레딧 자동 환불): {rexc}")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         actual_regen_c = 0
         st.error(f"문항 재변환 실패 (크레딧 자동 환불): {exc}")
     finally:
@@ -493,7 +500,7 @@ def render_question_ai_actions_and_chat(
             q_chat_history.append({"role": "assistant", "content": reply})
             st.session_state["ai_chats"][q.id] = q_chat_history
             st.rerun(scope="fragment")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             q_chat_history.pop()
             refund_daily_free_ai_quota(ctx.storage, uname_quiz)
             st.error(f"답변 생성 오류: {exc}")

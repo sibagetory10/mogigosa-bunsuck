@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from google.genai import types
 
@@ -19,9 +20,8 @@ from src.models import (
     QuestionRecord,
     RewrittenQuestion,
 )
-from src.text_formatter import format_explanation_text
+from src.text_formatter import find_placeholder_text_issues, format_explanation_text
 from src.text_formatter.general import CIRCLED_NUMS
-
 
 _CIRCLED_NUMS: tuple[str, ...] = CIRCLED_NUMS
 _KOR_MARKER_TOKEN_RE = re.compile(r"[\u3260-\u327b\u24d0-\u24e9]|\[[A-E]\]|\([가나다라]\)")
@@ -101,9 +101,7 @@ def _split_inline_bogi_from_stem(stem: str, existing_bogi: str) -> tuple[str, st
             not stem_tail
             and re.search(r"(?:윗글|위\s*글|<보기>|〈보기〉|적절한\s*것은|알맞은\s*것은|고른\s*것은)", ln)
             and re.search(r"(?:것은\s*\??|고르시오\.?)$", ln)
-        ):
-            stem_tail.append(ln)
-        elif stem_tail:
+        ) or stem_tail:
             stem_tail.append(ln)
         else:
             bogi_lines.append(ln)
@@ -168,7 +166,9 @@ def _validate_and_sanitize_korean_question(
         }
     )
 
-    errors: list[str] = []
+    errors: list[str] = find_placeholder_text_issues(
+        [clean_stem, clean_bogi, *clean_choices, clean_exp]
+    )
     if len(clean_choices) != 5:
         errors.append(f"선지 개수 오류({len(clean_choices)}개)")
     else:
@@ -361,9 +361,7 @@ def _is_fixed_order_korean_choices(choices: Sequence[str]) -> bool:
         return True
     if all(re.fullmatch(r"[ㄱㄴㄷㄹㅁ](?:\s*,\s*[ㄱㄴㄷㄹㅁ])*", c) for c in cleaned):
         return True
-    if sum(1 for c in cleaned if "(A)" in c and "(B)" in c) >= 4:
-        return True
-    return False
+    return sum(1 for c in cleaned if "(A)" in c and "(B)" in c) >= 4
 
 
 def _parse_choice_explanations_from_text(exp_text: str) -> tuple[str, list[str]]:

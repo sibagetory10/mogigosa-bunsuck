@@ -16,11 +16,14 @@ from src.text_formatter.general import (
     INT_TO_CIRCLED,
     _unescape_newlines,
     find_forbidden_terms_in_text,
+    find_placeholder_text_issues,
     format_chemical_scripts,
     format_explanation_text,
+    has_placeholder_text,
     has_visual_reference,
     normalize_exam_layout_text,
     split_stem_blocks,
+    strip_choice_label_prefix,
     unicode_scripts_to_html_tags,
 )
 from src.text_formatter.korean import (
@@ -42,8 +45,10 @@ __all__ = [
     "_unescape_newlines_english",
     "clean_korean_exam_passage",
     "find_forbidden_terms_in_text",
+    "find_placeholder_text_issues",
     "format_chemical_scripts",
     "format_explanation_text",
+    "has_placeholder_text",
     "has_visual_reference",
     "join_korean_wrapped_line",
     "normalize_english_exam_text",
@@ -54,6 +59,7 @@ __all__ = [
     "split_english_stem_blocks",
     "split_korean_passage_units",
     "split_stem_blocks",
+    "strip_choice_label_prefix",
     "strip_english_embedded_choices",
     "unicode_scripts_to_html_tags",
 ]

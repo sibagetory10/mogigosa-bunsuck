@@ -106,13 +106,15 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                     if cached and cached.get("sig") == sm_sig:
                         sm_pdf_bytes = cached.get("pdf_bytes")
                     else:
-                        from src.pdf_parser.study_material_parser import images_to_merged_pdf_bytes
+                        from src.pdf_parser.study_material_parser import (
+                            images_to_merged_pdf_bytes,
+                        )
 
                         try:
                             with st.spinner(f"🖼️ 이미지 {len(raw_img_items)}장을 단일 학습지 PDF로 자동 병합 중..."):
                                 sm_pdf_bytes = images_to_merged_pdf_bytes(raw_img_items)
                             st.session_state[cache_key] = {"sig": sm_sig, "pdf_bytes": sm_pdf_bytes}
-                        except Exception as exc:
+                        except Exception as exc:  # noqa: BLE001
                             st.error(f"이미지 PDF 병합 실패: {exc}")
                             sm_pdf_bytes = None
 
@@ -130,8 +132,13 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
             meta_parsed_ok = False
             if ctx.active_gemini_key and _ensure_token_quota(ctx, show_error=False):
                 try:
-                    from src.gemini.study_material import extract_study_material_header_metadata
-                    from src.pdf_parser import extract_first_page_for_metadata, render_pdf_page_png
+                    from src.gemini.study_material import (
+                        extract_study_material_header_metadata,
+                    )
+                    from src.pdf_parser import (
+                        extract_first_page_for_metadata,
+                        render_pdf_page_png,
+                    )
 
                     with st.spinner("🔍 학습지 1쪽(자료명 · 학년 · 과목 대분류/소분류 · 학교) 자동 인식 중..."):
                         p1_txt, p1_png = extract_first_page_for_metadata(sm_pdf_bytes, dpi=140)
@@ -158,7 +165,7 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                         if meta.school_or_source:
                             auto_school = meta.school_or_source.strip()
                         meta_parsed_ok = True
-                except Exception:
+                except Exception:  # noqa: BLE001, S110
                     pass
             st.session_state[f"{key_prefix}_title"] = auto_title
             set_grade_subject_selector_state(
@@ -232,7 +239,11 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
             )
 
         if sm_pdf_bytes is not None:
-            from src.pdf_parser import get_pdf_page_count, parse_page_ranges_spec, render_pdf_page_png
+            from src.pdf_parser import (
+                get_pdf_page_count,
+                parse_page_ranges_spec,
+                render_pdf_page_png,
+            )
 
             tot_pages = get_pdf_page_count(sm_pdf_bytes)
             st.caption(f"📄 준비된 학습자료: 총 **{tot_pages}쪽** ({'이미지 병합 PDF' if is_image_mode else sm_filename})")
@@ -312,7 +323,9 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                         status_box.info(
                             f"2단계: {model_disp}로 단원 개념 · 수록 문항 · 지문을 과목 맞춤 구조화 추출 중..."
                         )
-                        from src.gemini.study_material import extract_study_material_structured
+                        from src.gemini.study_material import (
+                            extract_study_material_structured,
+                        )
 
                         subj_grade_label = format_subject_grade_display(grade_in, subj_cat_in, sub_subj_in)
                         with _usage_scope(ctx):
@@ -362,7 +375,7 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                             units=extracted.units,
                             embedded_questions=extracted.embedded_questions,
                             passages=extracted.passages,
-                            raw_excerpt=mapped_text[:12000],
+                            raw_excerpt=mapped_text[:40000],
                             created_by=ctx.current_user.username,
                             created_at=datetime.now().isoformat(timespec="seconds"),
                         )
@@ -377,7 +390,7 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                                 f"🎉 공용 학습지 DB 저장 완료! (`{rec.material_title}` · "
                                 f"단원 {len(rec.units)}개 · 수록문항 {len(rec.embedded_questions)}개 · 지문 {len(rec.passages)}개)"
                             )
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001
                         status_box.empty()
                         st.error(f"학습자료 구조화 추출 실패: {exc}")
 
@@ -489,16 +502,15 @@ def render_study_material_builder_section(ctx: AppContext, key_prefix: str = "ta
                     width="stretch",
                 )
             with c4:
-                if can_admin_shared_db(ctx.current_user):
-                    if st.button(
-                        "🗑️ 삭제",
-                        key=f"{key_prefix}_del_{m_idx}_{mat.id}",
-                        width="stretch",
-                    ):
-                        del_err = ctx.storage.delete_study_material(mat.id)
-                        if del_err:
-                            st.warning(del_err)
-                        st.rerun()
+                if can_admin_shared_db(ctx.current_user) and st.button(
+                    "🗑️ 삭제",
+                    key=f"{key_prefix}_del_{m_idx}_{mat.id}",
+                    width="stretch",
+                ):
+                    del_err = ctx.storage.delete_study_material(mat.id)
+                    if del_err:
+                        st.warning(del_err)
+                    st.rerun()
 
             detail_exp = create_lazy_expander(
                 f"📋 `{mat.material_title}` 구조화 내용 상세 보기 "

@@ -281,7 +281,6 @@ class StudyMaterialFeatureTests(unittest.TestCase):
             answer="3",
             official_explanation="1. 전자는 아연에서 구리 이온으로 이동한다.",
             question_text="다음은 수용액 반응 실험이다.",
-            choices=["ㄱ", "ㄴ", "ㄷ", "ㄱ, ㄴ", "ㄴ, ㄷ"],
         )
         rw = RewrittenQuestion(
             rewritten_stem="다음은 수용액 반응에 대한 자료이다.\n\n<자료>\n아연판을 넣었더니 수용액의 색이 옅어졌다.",

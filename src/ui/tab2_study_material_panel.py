@@ -18,6 +18,7 @@ from src.auth import (
 from src.config import EXAM_TAGGING_MODEL
 from src.models import (
     ConceptUnit,
+    StudyMaterialQuestionSlot,
     StudyMaterialRecord,
     build_whitelist_from_study_materials,
 )
@@ -35,6 +36,210 @@ from src.ui.common import (
 )
 from src.ui.context import AppContext
 from src.ui.navigation import navigate_to
+
+
+def _build_study_material_item_meta(
+    job: dict[str, Any],
+    unique_q: Any,
+    rw_obj: Any,
+    sm_diff_val: str,
+) -> dict[str, Any]:
+    """재변환·PDF 렌더링용 study_material_meta 사전을 슬롯 맞춤 발췌와 함께 조립한다."""
+    from src.gemini.study_material_planner import build_slot_context_excerpt
+    from src.gemini.study_material_validators import (
+        BOGI_COMBO_FORMAT,
+        is_bogi_combo_choices,
+    )
+
+    if job.get("seed_kind") == "twin":
+        saved_fmt = (
+            BOGI_COMBO_FORMAT
+            if (rw_obj.target_question_type == BOGI_COMBO_FORMAT or is_bogi_combo_choices(rw_obj.rewritten_choices))
+            else ""
+        )
+    else:
+        saved_fmt = rw_obj.target_question_type
+
+    raw_full = str(job.get("full_raw_excerpt") or job.get("raw_excerpt") or "")
+    seed_q_obj = job.get("seed_question")
+    page_num = int(getattr(seed_q_obj, "page_num", 0) or 0) if seed_q_obj is not None else 0
+    rel_pages = [page_num] if page_num >= 1 else []
+    target_units = job.get("target_units") or []
+    q_u_name = (unique_q.unit_name or "").strip()
+    q_u_norm = re.sub(r"\s+", "", q_u_name).lower()
+    eff_unit = (
+        next((u for u in target_units if (getattr(u, "unit_name", "") or "").strip() == q_u_name), None)
+        or next(
+            (u for u in target_units if re.sub(r"\s+", "", getattr(u, "unit_name", "") or "").lower() == q_u_norm),
+            None,
+        )
+        or job.get("seed_unit")
+    )
+    slot_for_excerpt = StudyMaterialQuestionSlot(
+        slot_index=1,
+        unit_name=unique_q.unit_name,
+        sub_topic=(unique_q.core_principles[0] if unique_q.core_principles else unique_q.unit_name),
+        focus_concepts=list(unique_q.core_principles),
+        relevant_pages=rel_pages,
+    )
+    targeted_excerpt = build_slot_context_excerpt(
+        raw_full, slot_plan=slot_for_excerpt, seed_unit=eff_unit, max_chars=6000
+    )
+    is_twin = job.get("seed_kind") == "twin"
+    return {
+        "seed_kind": job["seed_kind"],
+        "material_id": job["material_id"],
+        "material_title": job["material_title"],
+        "difficulty": job.get("difficulty") or sm_diff_val,
+        "question_format": saved_fmt,
+        "seed_question": seed_q_obj.model_dump() if seed_q_obj is not None else None,
+        "seed_unit": None if is_twin else (eff_unit.model_dump() if eff_unit is not None else None),
+        "crop_filename": job.get("crop_filename") or "",
+        "keep_original_figure": bool(job.get("keep_original_figure", True)),
+        "whitelist_snapshot": job["whitelist_snapshot"],
+        "material_excerpt": targeted_excerpt,
+    }
+
+
+def _assemble_and_save_study_material_variants(
+    ctx: AppContext,
+    sm_jobs: list[dict[str, Any]],
+    wl_sm: Any,
+    ctx_txt_sm: str,
+    sm_diff_val: str,
+) -> None:
+    """학습지 변형 출제 배치를 실행하고 결과 시험지를 저장·이동한다."""
+    sm_api_key, sm_key_label = resolve_active_gemini_api_key(
+        ctx.current_user, ctx.creds.gemini_api_key, model_name=EXAM_TAGGING_MODEL
+    )
+    if not sm_api_key:
+        st.error(f"사용 가능한 Gemini API 키({sm_key_label})가 설정되지 않았습니다.")
+        return
+
+    planned_sm_c = len(sm_jobs) * CREDIT_COST_STUDY_MATERIAL_VARIANT
+    ok_res, res_obj = try_reserve_credits(
+        ctx, planned_sm_c, f"학습지 자체 변형·신규 출제 ({len(sm_jobs)}문항)"
+    )
+    if not (ok_res and res_obj is not None):
+        return
+
+    actual_sm_c = 0
+    assembled_sm: list[dict[str, Any]] = []
+    prog = st.progress(0.0)
+    stat = st.empty()
+    stat.info(f"✨ 학습지 변형·신규 문제 {len(sm_jobs)}문항 출제 및 Blind Solver 검수 중...")
+    try:
+        from src.gemini.study_material import generate_study_material_variants_batch
+
+        def _on_sm_prog(done_c: int, tot_c: int) -> None:
+            prog.progress(min(1.0, done_c / max(1, tot_c)))
+            stat.info(f"✨ 학습지 변형·신규 문제 출제·검수 중 ({done_c}/{tot_c})...")
+
+        with _usage_scope(ctx):
+            res_map, err_map = generate_study_material_variants_batch(
+                api_key=sm_api_key,
+                model_name=EXAM_TAGGING_MODEL,
+                jobs=sm_jobs,
+                max_workers=min(4, len(sm_jobs)),
+                progress_callback=_on_sm_prog,
+            )
+
+        for j_idx, err_str in sorted(err_map.items()):
+            st.error(f"❌ {j_idx + 1}번 작업 출제 실패: {err_str}")
+
+        concept_seq = 0
+        for j_idx, job in enumerate(sm_jobs):
+            pair = res_map.get(j_idx)
+            if pair is None:
+                continue
+            q_obj, rw_obj = pair
+            if job["seed_kind"] == "concept":
+                concept_seq += 1
+                unique_q = q_obj.model_copy(
+                    update={"id": f"{q_obj.id}_{j_idx + 1:02d}", "q_num": concept_seq}
+                )
+            else:
+                unique_q = q_obj.model_copy(update={"id": f"{q_obj.id}_{j_idx + 1:02d}"})
+            sm_meta = _build_study_material_item_meta(job, unique_q, rw_obj, sm_diff_val)
+            assembled_sm.append(
+                {
+                    "question": unique_q,
+                    "judgment": None,
+                    "crop_png_bytes": job.get("crop_png_bytes"),
+                    "rewritten": rw_obj,
+                    "concept_reference": f"📝 참고 학습지: {job['material_title']} ({unique_q.unit_name})",
+                    "study_material_meta": sm_meta,
+                }
+            )
+        actual_sm_c = len(assembled_sm) * CREDIT_COST_STUDY_MATERIAL_VARIANT
+    finally:
+        settle_credits(
+            ctx,
+            res_obj,
+            actual_sm_c,
+            detail_note=f"학습지 자체 변형 출제 ({len(assembled_sm)}/{len(sm_jobs)}문항 · {actual_sm_c:,}C)",
+        )
+    prog.progress(1.0)
+    stat.empty()
+
+    if not assembled_sm:
+        st.warning("생성된 변형 문항이 없습니다. (선예치 크레딧 전액 자동 환불됨)")
+        return
+    if len(assembled_sm) < len(sm_jobs):
+        st.warning(
+            f"⚠️ 요청한 {len(sm_jobs)}문항 중 {len(assembled_sm)}문항만 품질 검수를 통과하여 출제되었습니다. "
+            "미출제 문항 크레딧은 자동 환불됩니다."
+        )
+    consume_extraction_quota(ctx.storage, ctx.current_user.username, len(assembled_sm))
+    src_lbl = f"학습지: {wl_sm.book_title}"
+    st.session_state["concept_whitelist"] = wl_sm
+    st.session_state["concept_sliced_text"] = ctx_txt_sm
+    st.session_state["concept_source_label"] = src_lbl
+    st.session_state["matched_items"] = assembled_sm
+    st.session_state["match_diagnostics"] = []
+    st.session_state["generated_exam_pdf"] = None
+    st.session_state["generated_exam_pdf_sig"] = ""
+    st.session_state["user_answers"] = {}
+    st.session_state["graded"] = False
+    st.session_state["ai_explanations"] = {}
+    st.session_state["ai_chats"] = {}
+    reset_exam_studio_pdf_widgets()
+    try:
+        from src.pdf.exam_pdf import generate_custom_exam_pdf
+
+        def_title = f"{wl_sm.book_title} 맞춤형 변형 모의고사"
+        def_sig = compute_exam_pdf_sig(assembled_sm, def_title, "2단", True)
+        pre_pdf = generate_custom_exam_pdf(
+            items=assembled_sm,
+            exam_title=def_title,
+            source_label=src_lbl,
+            whitelist=wl_sm,
+            two_column=True,
+            include_original_for_rewritten=True,
+        )
+        st.session_state["generated_exam_pdf"] = pre_pdf
+        st.session_state["generated_exam_pdf_sig"] = def_sig
+        st.session_state["studio_pdf_title_in"] = def_title
+        _auto_save_current_exam(
+            ctx,
+            assembled_sm,
+            title=def_title,
+            pdf_bytes=pre_pdf,
+            sig=_build_exam_sig(assembled_sm),
+        )
+    except Exception:  # noqa: BLE001, S110
+        pass
+    bal_msg = format_credit_balance_inline(
+        ctx.storage,
+        ctx.current_user.username if ctx.current_user is not None else "",
+        charged=actual_sm_c,
+    )
+    done_msg = f"🎯 총 {len(assembled_sm)}문항의 학습지 변형 문제 출제가 완료되었습니다!{bal_msg}"
+    if ctx.pages and "solve" in ctx.pages:
+        st.session_state["solve_flash_banner"] = done_msg
+        navigate_to(ctx, "solve")
+    else:
+        st.success(done_msg)
 
 
 def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
@@ -229,17 +434,30 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                             twin_mult = 1
                             keep_orig_fig = True
 
-                        st.markdown("**📘 2) 학습지 개념·탐구 기반 신규 5지선다 출제 문항 수**")
-                        concept_new_n = int(
-                            st.number_input(
-                                "신규 5지선다 출제 수 (0이면 선택 수록 문항 쌍둥이 변형만 실행)",
-                                min_value=0,
-                                max_value=20,
-                                value=3 if not embedded_entries else 0,
-                                step=1,
-                                key="tab2_sm_concept_new_n",
+                        st.markdown("**📘 2) 학습지 개념·탐구 기반 신규 5지선다 출제 문항 수 및 난이도**")
+                        cn_c1, cn_c2 = st.columns([1.4, 1.0])
+                        with cn_c1:
+                            concept_new_n = int(
+                                st.number_input(
+                                    "신규 5지선다 출제 수 (0이면 선택 수록 문항 쌍둥이 변형만 실행)",
+                                    min_value=0,
+                                    max_value=20,
+                                    value=3 if not embedded_entries else 0,
+                                    step=1,
+                                    key="tab2_sm_concept_new_n",
+                                )
                             )
-                        )
+                        with cn_c2:
+                            sm_diff_lbl = st.selectbox(
+                                "출제 난이도",
+                                options=[
+                                    "표준 (내신 기본·변별형)",
+                                    "심화 (내신 1등급·수능형)",
+                                ],
+                                index=0,
+                                key="tab2_sm_difficulty",
+                            )
+                        sm_diff_val = "심화" if "심화" in str(sm_diff_lbl) else "표준"
                         cap_hint = f"최대 {user_max_jobs}문항" if user_max_jobs is not None else "제한 없음"
                         st.caption(f"📊 현재 등급 1회 최대 출제: **{cap_hint}** · 문항당 {CREDIT_COST_STUDY_MATERIAL_VARIANT}C")
                         run_sm_var_btn = st.form_submit_button(
@@ -260,6 +478,18 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                         else:
                             sm_jobs: list[dict[str, Any]] = []
                             wl_snap = wl_sm.model_dump()
+                            full_raw_excerpt = (
+                                "\n\n".join(m.raw_excerpt.strip() for m in selected_mats if m.raw_excerpt.strip())
+                                or ctx_txt_sm
+                            )
+                            unit_pool = list(wl_sm.units) or [
+                                ConceptUnit(
+                                    unit_name=selected_mats[0].material_title,
+                                    page_range=selected_mats[0].page_ranges_spec or "p.1",
+                                    core_concepts=list(wl_sm.pdf_concepts),
+                                    allowed_terms_and_units=list(wl_sm.pdf_vocabulary),
+                                )
+                            ]
 
                             for m, eq in selected_twins:
                                 crop_b = (
@@ -278,6 +508,9 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                                             "whitelist": wl_sm,
                                             "whitelist_snapshot": wl_snap,
                                             "raw_excerpt": m.raw_excerpt or ctx_txt_sm,
+                                            "full_raw_excerpt": full_raw_excerpt,
+                                            "target_units": list(unit_pool),
+                                            "difficulty": sm_diff_val,
                                             "seed_question": eq,
                                             "seed_unit": None,
                                             "crop_png_bytes": crop_b,
@@ -288,14 +521,6 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                                     )
 
                             if concept_new_n > 0:
-                                unit_pool = list(wl_sm.units) or [
-                                    ConceptUnit(
-                                        unit_name=selected_mats[0].material_title,
-                                        page_range=selected_mats[0].page_ranges_spec or "p.1",
-                                        core_concepts=list(wl_sm.pdf_concepts),
-                                        allowed_terms_and_units=list(wl_sm.pdf_vocabulary),
-                                    )
-                                ]
                                 primary_mat = selected_mats[0]
                                 for c_i in range(concept_new_n):
                                     target_u = unit_pool[c_i % len(unit_pool)]
@@ -308,7 +533,10 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                                             "curriculum_subject": primary_mat.subject or primary_mat.subject_category,
                                             "whitelist": wl_sm,
                                             "whitelist_snapshot": wl_snap,
-                                            "raw_excerpt": ctx_txt_sm or primary_mat.raw_excerpt,
+                                            "raw_excerpt": full_raw_excerpt or primary_mat.raw_excerpt,
+                                            "full_raw_excerpt": full_raw_excerpt,
+                                            "target_units": list(unit_pool),
+                                            "difficulty": sm_diff_val,
                                             "seed_question": None,
                                             "seed_unit": target_u,
                                             "crop_png_bytes": None,
@@ -325,148 +553,9 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                                 )
                                 sm_jobs = sm_jobs[:user_max_jobs]
 
-                            sm_api_key, sm_key_label = resolve_active_gemini_api_key(
-                                ctx.current_user, ctx.creds.gemini_api_key, model_name=EXAM_TAGGING_MODEL
+                            _assemble_and_save_study_material_variants(
+                                ctx, sm_jobs, wl_sm, ctx_txt_sm, sm_diff_val
                             )
-                            if not sm_api_key:
-                                st.error(f"사용 가능한 Gemini API 키({sm_key_label})가 설정되지 않았습니다.")
-                            else:
-                                planned_sm_c = len(sm_jobs) * CREDIT_COST_STUDY_MATERIAL_VARIANT
-                                ok_res, res_obj = try_reserve_credits(
-                                    ctx,
-                                    planned_sm_c,
-                                    f"학습지 자체 변형·신규 출제 ({len(sm_jobs)}문항)",
-                                )
-                                if ok_res and res_obj is not None:
-                                    actual_sm_c = 0
-                                    assembled_sm: list[dict[str, Any]] = []
-                                    prog = st.progress(0.0)
-                                    stat = st.empty()
-                                    stat.info(f"✨ 학습지 변형·신규 문제 {len(sm_jobs)}문항 출제 및 Blind Solver 검수 중...")
-                                    try:
-                                        from src.gemini.study_material import generate_study_material_variants_batch
-
-                                        def _on_sm_prog(done_c: int, tot_c: int) -> None:
-                                            prog.progress(min(1.0, done_c / max(1, tot_c)))
-                                            stat.info(f"✨ 학습지 변형·신규 문제 출제·검수 중 ({done_c}/{tot_c})...")
-
-                                        with _usage_scope(ctx):
-                                            res_map, err_map = generate_study_material_variants_batch(
-                                                api_key=sm_api_key,
-                                                model_name=EXAM_TAGGING_MODEL,
-                                                jobs=sm_jobs,
-                                                max_workers=min(4, len(sm_jobs)),
-                                                progress_callback=_on_sm_prog,
-                                            )
-
-                                        for j_idx, err_str in sorted(err_map.items()):
-                                            st.error(f"❌ {j_idx + 1}번 작업 출제 실패: {err_str}")
-
-                                        for j_idx, job in enumerate(sm_jobs):
-                                            pair = res_map.get(j_idx)
-                                            if pair is None:
-                                                continue
-                                            q_obj, rw_obj = pair
-                                            unique_q = q_obj.model_copy(
-                                                update={"id": f"{q_obj.id}_{j_idx + 1:02d}"}
-                                            )
-                                            sm_meta = {
-                                                "seed_kind": job["seed_kind"],
-                                                "material_id": job["material_id"],
-                                                "material_title": job["material_title"],
-                                                "seed_question": (
-                                                    job["seed_question"].model_dump()
-                                                    if job.get("seed_question") is not None
-                                                    else None
-                                                ),
-                                                "seed_unit": (
-                                                    job["seed_unit"].model_dump()
-                                                    if job.get("seed_unit") is not None
-                                                    else None
-                                                ),
-                                                "crop_filename": job.get("crop_filename") or "",
-                                                "keep_original_figure": bool(job.get("keep_original_figure", True)),
-                                                "whitelist_snapshot": job["whitelist_snapshot"],
-                                                "material_excerpt": (job.get("raw_excerpt") or "")[:4500],
-                                            }
-                                            assembled_sm.append(
-                                                {
-                                                    "question": unique_q,
-                                                    "judgment": None,
-                                                    "crop_png_bytes": job.get("crop_png_bytes"),
-                                                    "rewritten": rw_obj,
-                                                    "concept_reference": f"📝 참고 학습지: {job['material_title']} ({unique_q.unit_name})",
-                                                    "study_material_meta": sm_meta,
-                                                }
-                                            )
-                                        actual_sm_c = len(assembled_sm) * CREDIT_COST_STUDY_MATERIAL_VARIANT
-                                    finally:
-                                        settle_credits(
-                                            ctx,
-                                            res_obj,
-                                            actual_sm_c,
-                                            detail_note=f"학습지 자체 변형 출제 ({len(assembled_sm)}/{len(sm_jobs)}문항 · {actual_sm_c:,}C)",
-                                        )
-                                    prog.progress(1.0)
-                                    stat.empty()
-
-                                    if not assembled_sm:
-                                        st.warning("생성된 변형 문항이 없습니다. (선예치 크레딧 전액 자동 환불됨)")
-                                    else:
-                                        consume_extraction_quota(
-                                            ctx.storage, ctx.current_user.username, len(assembled_sm)
-                                        )
-                                        src_lbl = f"학습지: {wl_sm.book_title}"
-                                        st.session_state["concept_whitelist"] = wl_sm
-                                        st.session_state["concept_sliced_text"] = ctx_txt_sm
-                                        st.session_state["concept_source_label"] = src_lbl
-                                        st.session_state["matched_items"] = assembled_sm
-                                        st.session_state["match_diagnostics"] = []
-                                        st.session_state["generated_exam_pdf"] = None
-                                        st.session_state["generated_exam_pdf_sig"] = ""
-                                        st.session_state["user_answers"] = {}
-                                        st.session_state["graded"] = False
-                                        st.session_state["ai_explanations"] = {}
-                                        st.session_state["ai_chats"] = {}
-                                        reset_exam_studio_pdf_widgets()
-                                        try:
-                                            from src.pdf.exam_pdf import generate_custom_exam_pdf
-
-                                            def_title = f"{wl_sm.book_title} 맞춤형 변형 모의고사"
-                                            def_sig = compute_exam_pdf_sig(assembled_sm, def_title, "2단", True)
-                                            pre_pdf = generate_custom_exam_pdf(
-                                                items=assembled_sm,
-                                                exam_title=def_title,
-                                                source_label=src_lbl,
-                                                whitelist=wl_sm,
-                                                two_column=True,
-                                                include_original_for_rewritten=True,
-                                            )
-                                            st.session_state["generated_exam_pdf"] = pre_pdf
-                                            st.session_state["generated_exam_pdf_sig"] = def_sig
-                                            st.session_state["studio_pdf_title_in"] = def_title
-                                            _auto_save_current_exam(
-                                                ctx,
-                                                assembled_sm,
-                                                title=def_title,
-                                                pdf_bytes=pre_pdf,
-                                                sig=_build_exam_sig(assembled_sm),
-                                            )
-                                        except Exception:
-                                            pass
-                                        bal_msg = format_credit_balance_inline(
-                                            ctx.storage,
-                                            ctx.current_user.username if ctx.current_user is not None else "",
-                                            charged=actual_sm_c,
-                                        )
-                                        done_msg = (
-                                            f"🎯 총 {len(assembled_sm)}문항의 학습지 변형 문제 출제가 완료되었습니다!{bal_msg}"
-                                        )
-                                        if ctx.pages and "solve" in ctx.pages:
-                                            st.session_state["solve_flash_banner"] = done_msg
-                                            navigate_to(ctx, "solve")
-                                        else:
-                                            st.success(done_msg)
 
     sm_inline_exp = create_lazy_expander(
         "➕ 새 학습지·수업자료(PDF·촬영 이미지)를 공용 DB에 바로 추가하기",

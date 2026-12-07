@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import html
 import io
-import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pymupdf
 from PIL import Image
 
 from src.models import ConceptWhitelist
+
+if TYPE_CHECKING:
+    from src.models import QuestionRecord, RewrittenQuestion
 from src.pdf.exam_pdf_blocks import (
     CIRCLED_NUMS,
     _build_choices_html,
@@ -312,6 +314,14 @@ def _render_answer_and_explanation_pages(
             elif is_kor_item:
                 exp_body = render_korean_inline_html(exp_txt)
                 badge = getattr(rewritten, "target_question_type", "") or "수능형 국어 변형"
+            elif item.get("study_material_meta"):
+                sm_m = item["study_material_meta"]
+                exp_body = _esc_pdf(exp_txt)
+                t_type = (getattr(rewritten, "target_question_type", "") or "").strip()
+                if isinstance(sm_m, dict) and sm_m.get("seed_kind") == "twin":
+                    badge = "학습지 쌍둥이 변형"
+                else:
+                    badge = f"학습지 변형 · {t_type}" if t_type else "학습지 변형"
             else:
                 exp_body = _esc_pdf(exp_txt)
                 badge = "PDF 맞춤 개조"
@@ -331,6 +341,12 @@ def _render_answer_and_explanation_pages(
             src_meta_str = _format_english_source_text(q)
         elif is_kor_item:
             src_meta_str = _format_korean_source_text(q, item)
+        elif item.get("study_material_meta"):
+            sm_m = item["study_material_meta"]
+            if isinstance(sm_m, dict) and sm_m.get("seed_kind") == "twin":
+                src_meta_str = f"{q.exam_name} Q{q.q_num}"
+            else:
+                src_meta_str = f"{q.exam_name}"
         else:
             src_meta_str = f"{q.exam_name} {q.q_num}번"
         exp_html = f"""
@@ -736,6 +752,15 @@ def generate_custom_exam_pdf(
                 sec_tag = f"{sec_disp}({sub_disp})" if sub_disp and sub_disp not in sec_disp else sec_disp
                 badge_lbl = f"수능형 변형 · {html.escape(t_type)}"
                 meta_lbl = f"{html.escape(sec_tag)} · {html.escape(_format_korean_source_text(q, item))}"
+            elif item.get("study_material_meta"):
+                sm_m = item["study_material_meta"]
+                t_type = (getattr(rewritten, "target_question_type", "") or "").strip()
+                if isinstance(sm_m, dict) and sm_m.get("seed_kind") == "twin":
+                    badge_lbl = "학습지 쌍둥이 변형"
+                    meta_lbl = f"{html.escape(q.curriculum_subject)} · {html.escape(q.exam_name)} Q{q.q_num}"
+                else:
+                    badge_lbl = f"학습지 변형 · {html.escape(t_type)}" if t_type else "학습지 변형"
+                    meta_lbl = f"{html.escape(q.curriculum_subject)} · {html.escape(q.exam_name)}"
             else:
                 badge_lbl = "PDF 맞춤 개조"
                 meta_lbl = f"{html.escape(q.curriculum_subject)} · 원본 {html.escape(q.exam_name)} {q.q_num}번"
@@ -916,7 +941,7 @@ def generate_custom_exam_pdf(
 
     try:
         doc.subset_fonts()
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
     out_bytes = doc.tobytes(deflate=True, garbage=3)
     doc.close()
