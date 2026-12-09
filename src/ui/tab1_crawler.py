@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
-from typing import Sequence
 
 import streamlit as st
 
@@ -15,8 +15,8 @@ from src.auth import (
 from src.crawler import (
     EBSI_ALL_MONTHS,
     SUPPORTED_SUBJECT_CATEGORIES,
-    CrawlSearchResult,
     CrawledExamItem,
+    CrawlSearchResult,
     crawl_generic_exam_url,
     search_ebsi_exams,
     search_kice_exams,
@@ -25,6 +25,10 @@ from src.ingest_queue import get_ingest_queue_manager, inspect_exam_completeness
 from src.models import QuestionRecord
 from src.ui.common import _ensure_token_quota
 from src.ui.context import AppContext
+from src.ui.tab1_crawler_results import (
+    render_crawl_result_list,
+    reset_result_view_state,
+)
 from src.ui.tab1_crawler_runner import (
     is_crawled_item_in_active_queue,
     lookup_crawled_item_completeness,
@@ -34,12 +38,9 @@ from src.ui.tab1_crawler_runner import (
 
 def _store_search_result(res: CrawlSearchResult) -> None:
     st.session_state["tab1_crawler_last_result"] = res
-    st.session_state["tab1_crawler_selected_ids"] = set()
     st.session_state.pop("tab1_crawl_pending_clear_ids", None)
-    # 기존 체크박스 위젯 키 정리
-    for k in list(st.session_state.keys()):
-        if str(k).startswith("tab1_crawl_chk_"):
-            st.session_state.pop(k, None)
+    # 새 조회 결과 기준으로 선택 · 결과 내 검색어 · 체크박스 위젯 키를 정리
+    reset_result_view_state()
 
 
 def _render_ebsi_search_panel() -> None:
@@ -214,9 +215,6 @@ def _render_results_and_runner(
 ) -> None:
     comp_by_name, comp_by_id = inspect_exam_completeness(db_records)
     pending_clear_ids = st.session_state.pop("tab1_crawl_pending_clear_ids", None)
-    if pending_clear_ids:
-        for cid in pending_clear_ids:
-            st.session_state[f"tab1_crawl_chk_{cid}"] = False
     mgr = get_ingest_queue_manager(ctx.storage, api_key=ctx.creds.gemini_api_key)
     active_names, active_ids = mgr.get_active_identity_sets()
     allow_overwrite = False
@@ -275,68 +273,13 @@ def _render_results_and_runner(
         f"DB 완전 등록 **{registered_cnt}건** · 정답·해설 없음 **{no_answer_cnt}건**"
     )
 
-    btn_c1, btn_c2, _ = st.columns([1.1, 0.9, 2.0])
-    with btn_c1:
-        if st.button("✅ 수집 가능 항목 모두 선택", key="crawl_select_all_btn", width="stretch"):
-            for eid in eligible_ids:
-                st.session_state[f"tab1_crawl_chk_{eid}"] = True
-            st.rerun()
-    with btn_c2:
-        if st.button("🧹 선택 전체 해제", key="crawl_clear_all_btn", width="stretch"):
-            for it in items:
-                st.session_state[f"tab1_crawl_chk_{it.item_id}"] = False
-            st.rerun()
-
-    selected_items: list[CrawledExamItem] = []
-    visible_items: list[CrawledExamItem] = []
-    for it in items:
-        in_db_complete, _in_partial, _in_q, selectable, _comp = item_flags[it.item_id]
-        chk_key = f"tab1_crawl_chk_{it.item_id}"
-        if not selectable and st.session_state.get(chk_key):
-            st.session_state[chk_key] = False
-        if hide_registered and not allow_overwrite and in_db_complete:
-            continue
-        visible_items.append(it)
-
-    if not visible_items and hide_registered and not allow_overwrite:
-        st.info("검색된 항목이 모두 이미 DB에 완전 등록되어 있습니다.")
-    else:
-        with st.container(border=True):
-            for it in visible_items:
-                in_db_complete, in_db_partial, in_queue, selectable, comp_info = item_flags[it.item_id]
-                badges: list[str] = []
-                if it.is_zip_bundle:
-                    badges.append("📦 과목별 ZIP")
-                if it.answer_kind == "explanation":
-                    badges.append("해설지 포함")
-                elif it.answer_kind == "answer_key":
-                    badges.append("정답표 포함")
-                else:
-                    badges.append("⚠️ 정답·해설 없음(자동 제외)")
-                if in_queue:
-                    badges.append("⏳ 수집 대기/진행 중")
-                elif in_db_partial and comp_info is not None:
-                    badges.append(
-                        f"⚠️ 일부 누락 ({comp_info.saved_count}/{comp_info.expected_count}문항 · 전체 재태깅)"
-                    )
-                elif in_db_complete:
-                    badges.append("✅ DB 등록됨")
-                if it.is_even_type:
-                    badges.append("짝수형")
-
-                title_disp = it.title
-                if it.year and it.year not in (title_disp or ""):
-                    title_disp = f"[{it.year}년] {title_disp}"
-
-                label = f"**{title_disp}** · `{it.subject_category}` · " + " · ".join(badges)
-                chk_key = f"tab1_crawl_chk_{it.item_id}"
-                checked = st.checkbox(
-                    label,
-                    key=chk_key,
-                    disabled=not selectable,
-                )
-                if checked and selectable:
-                    selected_items.append(it)
+    selected_items = render_crawl_result_list(
+        items,
+        item_flags,
+        hide_registered=bool(hide_registered),
+        allow_overwrite=bool(allow_overwrite),
+        pending_clear_ids=pending_clear_ids,
+    )
 
     run_btn = st.button(
         f"🚀 선택한 {len(selected_items)}개 모의고사 백그라운드 수집 대기열에 등록 (창 닫아도 자동 진행)",
