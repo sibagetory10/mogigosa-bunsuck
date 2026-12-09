@@ -9,6 +9,7 @@ from src.config import (
 )
 from src.fx_rate import start_daily_midnight_fx_scheduler
 from src.ingest_queue import start_ingest_queue_worker
+from src.lessons import start_lesson_worker
 from src.ui.auth_sidebar import render_sidebar_account_panel, resolve_auth_session
 from src.ui.common import get_cached_storage, init_session_defaults
 from src.ui.navigation import build_sidebar_navigation
@@ -33,6 +34,7 @@ start_daily_midnight_fx_scheduler(
     storage=storage,
 )
 start_ingest_queue_worker(storage=storage, api_key=creds.gemini_api_key)
+start_lesson_worker(storage=storage, api_key=creds.gemini_api_key)
 
 google_login_cfg = resolve_google_login_config()
 ctx = resolve_auth_session(storage, creds, google_login_cfg)

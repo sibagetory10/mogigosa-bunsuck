@@ -14,6 +14,7 @@ NAV_ICONS: dict[str, str] = {
     "solve": ":material/edit_document:",
     "my_exams": ":material/folder_special:",
     "vocab": ":material/dictionary:",
+    "lessons": ":material/mic:",
     "exam_db": ":material/inventory_2:",
     "material_db": ":material/library_books:",
     "admin": ":material/shield_person:",
@@ -74,6 +75,11 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
 
         render_tab4(ctx)
 
+    def _page_lessons() -> None:
+        from src.ui.lessons_page import render_lessons_page
+
+        render_lessons_page(ctx)
+
     def _page_exam_db() -> None:
         from src.ui.tab1_upload import render_tab1
 
@@ -127,6 +133,12 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
         icon=NAV_ICONS["vocab"],
         url_path="vocab",
     )
+    p_lessons = st.Page(
+        _page_lessons,
+        title="수업 기록",
+        icon=NAV_ICONS["lessons"],
+        url_path="lessons",
+    )
     from src.ingest_queue import get_active_ingest_count
 
     active_ingest_cnt = (
@@ -156,13 +168,14 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
         "solve": p_solve,
         "my_exams": p_my_exams,
         "vocab": p_vocab,
+        "lessons": p_lessons,
         "exam_db": p_exam_db,
         "material_db": p_material_db,
     }
 
     nav_groups: dict[str, list[Any]] = {
         "출제 · 풀이": [p_home, p_concept, p_english, p_korean, p_solve],
-        "보관함": [p_my_exams, p_vocab],
+        "보관함": [p_my_exams, p_vocab, p_lessons],
         "자료 DB": [p_exam_db, p_material_db],
     }
 

@@ -13,6 +13,8 @@ __pycache__/
 
 # Local database & sensitive key JSON files
 exam_db/
+exam_db/lesson_records/
+exam_db/lesson_audio/
 concept_db/
 *.json
 !data/curriculum_2022.json

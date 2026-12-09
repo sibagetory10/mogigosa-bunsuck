@@ -45,6 +45,10 @@ class CreditReservation:
     reserved_from_bonus: int
     reason: str
     settled: bool = False
+    # False면 계정당 1건 활성 락(_ACTIVE_CREDIT_USERS)을 잡지 않는 장시간 백그라운드 예약(수업 기록 등)이다.
+    holds_active_lock: bool = True
+    # 예약(선차감)한 KST 월(YYYY-MM). 다른 달에 환불하면 이미 초기화된 기본분은 돌려주지 않는다.
+    reserved_month: str = ""
 
 
 def resolve_active_gemini_api_key(
@@ -204,10 +208,14 @@ def acquire_credit_reservation(
     username: str,
     reserve_credits: int,
     reason: str = "",
+    *,
+    hold_active_lock: bool = True,
 ) -> tuple[bool, CreditReservation | None, str]:
     """
     동일 계정의 동시 유료 실행을 차단하고, 가용 크레딧을 원자적으로 선예치(선차감)한다.
     반드시 settle_credit_reservation()으로 짝을 맞춰 종료/환불해야 한다.
+    hold_active_lock=False면 계정당 1건 활성 락을 확인·보유하지 않고 잔액 확인·차감·원장 기록만
+    저장소 락 안에서 원자적으로 수행한다(수 분 이상 걸리는 백그라운드 작업이 다른 유료 기능을 막지 않도록).
     """
     norm_id = normalize_username(username)
     if not norm_id:
@@ -216,14 +224,22 @@ def acquire_credit_reservation(
     need = max(0, int(reserve_credits or 0))
     clean_reason = (reason or "").strip() or "크레딧 사용"
 
-    with _ACTIVE_JOB_LOCK:
-        if norm_id in _ACTIVE_CREDIT_USERS:
-            return (
-                False,
-                None,
-                "⏳ 현재 계정의 이전 출제·분석 작업이 진행 중입니다. 완료될 때까지 잠시만 기다려 주세요.",
-            )
-        _ACTIVE_CREDIT_USERS.add(norm_id)
+    hold = bool(hold_active_lock)
+
+    def _release_active() -> None:
+        if hold:
+            with _ACTIVE_JOB_LOCK:
+                _ACTIVE_CREDIT_USERS.discard(norm_id)
+
+    if hold:
+        with _ACTIVE_JOB_LOCK:
+            if norm_id in _ACTIVE_CREDIT_USERS:
+                return (
+                    False,
+                    None,
+                    "⏳ 현재 계정의 이전 출제·분석 작업이 진행 중입니다. 완료될 때까지 잠시만 기다려 주세요.",
+                )
+            _ACTIVE_CREDIT_USERS.add(norm_id)
 
     try:
         with _storage_lock(storage):
@@ -246,7 +262,7 @@ def acquire_credit_reservation(
                 if changed:
                     storage.save_users(users)
                     _flush_ledger_events(storage, expired_events)
-                _ACTIVE_CREDIT_USERS.discard(norm_id)
+                _release_active()
                 return False, None, "로그인 계정 정보를 확인할 수 없습니다. 다시 로그인해 주세요."
 
             if target.tier == "ADMIN" or need == 0:
@@ -262,6 +278,8 @@ def acquire_credit_reservation(
                         reserved_from_base=0,
                         reserved_from_bonus=0,
                         reason=clean_reason,
+                        holds_active_lock=hold,
+                        reserved_month=get_kst_month_str(),
                     ),
                     "",
                 )
@@ -283,8 +301,7 @@ def acquire_credit_reservation(
                     hint = "매월 1일(KST) 초기화되며, ULTRA(월 2,400C) 업그레이드 또는 보너스 크레딧을 이용해 주세요."
                 else:
                     hint = "매월 1일(KST) 자동 초기화됩니다. 관리자에게 보너스 크레딧 지급을 요청해 주세요."
-                with _ACTIVE_JOB_LOCK:
-                    _ACTIVE_CREDIT_USERS.discard(norm_id)
+                _release_active()
                 return (
                     False,
                     None,
@@ -326,12 +343,13 @@ def acquire_credit_reservation(
                     reserved_from_base=from_base,
                     reserved_from_bonus=from_bonus,
                     reason=clean_reason,
+                    holds_active_lock=hold,
+                    reserved_month=get_kst_month_str(),
                 ),
                 "",
             )
     except Exception:
-        with _ACTIVE_JOB_LOCK:
-            _ACTIVE_CREDIT_USERS.discard(norm_id)
+        _release_active()
         raise
 
 
@@ -395,6 +413,16 @@ def settle_credit_reservation(
                     _sync_user_state(u, today, admin_names, expired_events_out=expired_events)
                     refund_to_bonus = min(refund, reservation.reserved_from_bonus)
                     refund_to_base = refund - refund_to_bonus
+                    cur_month = get_kst_month_str()
+                    month_note = ""
+                    if reservation.reserved_month and reservation.reserved_month != cur_month and refund_to_base > 0:
+                        # 예약한 달의 기본 크레딧은 이미 월 초기화로 소멸 → 새 달 기본분을 늘리지 않도록 보너스분만 환불
+                        month_note = (
+                            f" · 월 경계({reservation.reserved_month}→{cur_month})로 "
+                            f"기본분 {refund_to_base:,}C는 환불하지 않음"
+                        )
+                        refund_to_base = 0
+                        refund = refund_to_bonus
                     u.bonus_credits = max(0, int(getattr(u, "bonus_credits", 0) or 0)) + refund_to_bonus
                     u.monthly_used_credits = max(
                         0, int(getattr(u, "monthly_used_credits", 0) or 0) - refund_to_base
@@ -416,7 +444,8 @@ def settle_credit_reservation(
                             "username": reservation.username,
                             "event": "REFUND",
                             "delta": refund,
-                            "reason": detail_note or f"{reservation.reason} 미성공분 자동 환불 ({actual:,}C 확정)",
+                            "reason": (detail_note or f"{reservation.reason} 미성공분 자동 환불 ({actual:,}C 확정)")
+                            + month_note,
                             "base_used_after": u.monthly_used_credits,
                             "bonus_after": u.bonus_credits,
                             "avail_after": avail_after,
@@ -425,8 +454,9 @@ def settle_credit_reservation(
                     )
                     break
     finally:
-        with _ACTIVE_JOB_LOCK:
-            _ACTIVE_CREDIT_USERS.discard(reservation.username)
+        if getattr(reservation, "holds_active_lock", True):
+            with _ACTIVE_JOB_LOCK:
+                _ACTIVE_CREDIT_USERS.discard(reservation.username)
 
 
 def consume_daily_free_ai_quota(

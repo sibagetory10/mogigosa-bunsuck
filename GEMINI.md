@@ -51,7 +51,7 @@
 | `ADMIN` | 최고 관리자 | 무제한 | 무제한 | 무제한 | 기본 관리자 `sibagetory10`, 공용 DB 수정·삭제·NCIC 관리 단독 권한 |
 
 - **단일 서버 키 & `CUSTOM` 폐지**: 레거시 `CUSTOM`/`BYOK` 계정은 로드 시 `FREE`로 자동 이관되며 `custom_api_key`도 공백으로 파기된다.
-- **정액 크레딧 단가 (신규 생성 · 캐시 풀 히트 동일)**: 영어 변형 `2C/문항`, 영어 분석지 `4C/지문`, 국어 세트 변형·분석지 각 `10C/세트`, 수·사·과·한 `개조 3C / 무개조 1C`, **수·사·과·한 학습지 자체 변형(쌍둥이·개념 신규) `3C/문항`**, 개인 개념서 PDF 추출 `3C/회`, 개별 재변환 `영어 2C / 수·사·과·한·학습지 3C`. AI 해설·1:1 채팅·영단어 사전은 `0C` 무료(단, 시드/캐시 히트 외 신규 AI 호출 시 일일 무료 한도 차감).
+- **정액 크레딧 단가 (신규 생성 · 캐시 풀 히트 동일)**: 영어 변형 `2C/문항`, 영어 분석지 `4C/지문`, 국어 세트 변형·분석지 각 `10C/세트`, 수·사·과·한 `개조 3C / 무개조 1C`, **수·사·과·한 학습지 자체 변형(쌍둥이·개념 신규) `3C/문항`**, 개인 개념서 PDF 추출 `3C/회`, 개별 재변환 `영어 2C / 수·사·과·한·학습지 3C`, 수업 기록 `4C/녹음 10분`(PRO 이상). AI 해설·1:1 채팅·영단어 사전은 `0C` 무료(단, 시드/캐시 히트 외 신규 AI 호출 시 일일 무료 한도 차감).
 - **원자적 선예치·환불 & 원장**: `acquire_credit_reservation` / `settle_credit_reservation`으로 동시 실행 차단 및 월간 기본 크레딧 우선 차감 후 `bonus_credits` 차감·미성공분 자동 환불을 수행하며 모든 변동은 `exam_db/credit_ledger.jsonl`에 기록된다.
 - **무통장입금·송금 링크 결제 수명주기 (`src/auth/payments.py`)**: 사업자등록 전 단계 계좌이체/카카오·토스 링크 안내 → 회원 입금 확인 신청(`PENDING`, 중복 차단 및 연속 신청 방지: 3분 쿨다운 · 일 3회 · 일 2회 반려 시 당일 잠금) → Discord 웹훅 실시간 알림 → 관리자 원클릭 승인(`APPROVED` · 당월 `0C` 리셋 · 동일 등급 `+30일` 합산 연장 / 타 등급 `승인일+30일`) 및 반려(`REJECTED`). 만료 시각(`tier_expires_at`) 도래 시 `get_effective_tier()` 0초 즉시 `FREE` 판정 + 60초·자정 자동 스윕(`maybe_sweep_expired_users`)으로 강등. 승인 건 환불(`REFUNDED`) 시 직전 구독 복원 및 승인 전후 소비량 역산(`refund_credit_debt` 상계)으로 크레딧 이중 수령을 원천 차단하며, 관리자 표 수동 승급(지인·테스터)은 무기한 유지 및 실매출 집계에서 제외한다.
 - **인증 방식**: 로컬 ID/PW 로그인(PBKDF2-HMAC-SHA256 + 서명된 세션 토큰 유지) 및 Google OAuth 2.0 웹 로그인(`src/auth/oauth.py`) 동시 지원.
@@ -67,6 +67,7 @@
 - **`src/ui/exam_studio.py`, `tab2_quiz.py`, `tab2_quiz_actions.py` [실전 풀이·PDF]**: 상단 액션 바+뷰 전환(`웹 실전 풀이`/`PDF 상세 설정`), 문항 필터(`전체`/`미응답`/`오답`/`정답`), 국어 지문 보호, 문항 제외, 자동 채점·AI 해설·1:1 채팅·재변환.
 - **`src/ui/tab2_transform.py`(`tab2_study_material_panel.py`, `tab2_concept_extract.py`), `tab2_english.py`(`tab2_english_runner.py`), `tab2_english_analysis.py`, `tab2_korean.py`(`tab2_korean_runner.py`), `tab2_korean_analysis.py`**: 과목별 워크스페이스(`render_*_workspace_page`), 완료 시 자동 저장 후 `solve` 이동.
 - **`src/ui/tab1_upload.py`~`tab1_db_explorer.py`(`tab1_db_cards.py`, `tab1_crawler.py`, `tab1_crawler_runner.py`, `tab1_ingest_monitor.py`), `tab3_concept.py`, `tab3_study_material.py`, `tab4_dictionary.py`~`tab4_vocab_quiz.py`, `my_exams_tab.py`, `admin_tab.py`~`admin_pools.py`, `admin_tagging_audit.py`, `admin_tagging_audit_detail.py`**: 기출 수집(크롤러·2-워커 큐·모니터), 개념서·학습지 DB, 영단어·퀴즈, 보관함, 관리자 콘솔.
+- **`src/ui/lessons_page.py`(`lessons_upload.py`, `lessons_records.py`, `lessons_record_detail.py`) [수업 기록 `lessons`]**: 수업 CRUD, 녹음 업로드·크레딧 미리보기, `st.fragment` 상태 갱신, 요약·전사·.md/.txt.
 
 ### 4.2 Gemini AI 도메인 서비스 (`src/gemini/` & 파사드)
 - **`src/gemini/usage.py` & `src/gemini/core.py`**: 경량 토큰 추적(`bind_usage_tracker`, `submit_with_usage_context`, `ForbiddenTermRemainingError`, `RewriteValidationError`)과 GenAI 클라이언트·재시도·폴백·비전 최적화·구조화 파싱 분리.
@@ -76,14 +77,15 @@
 - **`src/english_v3/` (`__init__.py` PEP 562 지연 export, `routing.py`, `schemas.py`, `preprocessor.py`, `discourse.py`, `transport.py`, `assembler.py`, `rules_gate.py`, `blind_validator.py`, `pipeline.py`, `batch_runner.py`)**: 백지 재설계 수능 영어 11종 변형 엔진 v3 (초경량 좌표/델타 스키마, `순서`/`삽입` 담화 0토큰 조립 + 단일 Blind Solver 통합 검수, 파이썬 하드규칙 Gate 1, 8종 Blind Solver Gate 2, `thinking_level` 차등 라우팅, Standard/Flex/Batch 50% 할인).
 - **`src/gemini/english_tagging.py`, `english_transform.py`, `english_validators/`(`passage_utils.py`, `exam_text_cleanup.py`, `exam_context.py`, `analysis_validate.py`), `english.py`(지연 파사드)**: 영어 문항 태깅(텍스트+델타·스캔 시 비전·Flex 50%)·문맥 복원·분석지 PDF(`generate_english_passage_analysis`) 전용; 변형·해설·채팅은 `src/english_v3/pipeline.py` 연결.
 - **`src/gemini/korean/` (`__init__.py` PEP 562 지연 export, `tagging.py`, `validators.py`, `transform.py`, `analysis.py`)**: 국어 지문 노이즈 정제, 세트 지문 동기화, 문학 작품 웹 브리프 조회, 지문 심층 분석·교열, 시각 다이어그램, 2-Gate(하드규칙+Blind Solver) 세트 문항 재구성 및 정답 분산·모드 B 해설/채팅/단일 재출제.
+- **`src/gemini/lesson_audio.py`**: 수업 녹음 File API 업로드·ACTIVE 폴링, 60분 이하 단일 패스 전사(초과·`MAX_TOKENS` 시 20분 구간+Context Cache, 실패 시 일반 분할), 텍스트 요약, 원격 파일·캐시 정리.
 - **`src/gemini/dictionary.py`**: 영단어 Gemini 사전 조회(`lookup_english_word_with_gemini`).
 - **`src/gemini/study_material*.py` (`study_material.py`, `study_material_extract.py`, `study_material_planner.py`, `study_material_answers.py`, `study_material_validators.py`)**: 학습지 메타데이터·구조화 추출(`extract_study_material_structured`), 세부 개념 Blueprint 슬롯 분배·유형 다양화(`plan_study_material_blueprint`), 선지·합답형 정렬·균형 정답 분산(`study_material_answers.py`), 구조·플레이스홀더·복붙·중복 검증(`study_material_validators.py`), 수·사·과·한 쌍둥이·신규 5지선다 변형 출제(2-Gate Blind Solver · 중복 재출제 · 탈락 보충).
 - **하위 호환 지연 파사드**: `src/gemini/__init__.py` (`_SUBMODULE_EXPORTS`), `src/gemini_service.py`, `src/korean_gemini_service.py`.
 
 ### 4.3 코어 스키마 · 인증 · 저장소 · PDF · 교육과정 엔진 (`src/`)
-- **`src/models/` (`question.py`, `concept.py`, `study_material.py`, `korean.py`, `english.py`, `user.py`, `payment.py`, `vocab.py`, `tagging_audit.py`, `__init__.py`)**: PEP 562 지연 export 기반 Pydantic v2 스키마 패키지(연관 기출 추천 `find_related_exam_passages_for_material` 포함).
+- **`src/models/` (`question.py`, `concept.py`, `study_material.py`, `korean.py`, `english.py`, `user.py`, `payment.py`, `vocab.py`, `tagging_audit.py`, `lesson.py`, `__init__.py`)**: PEP 562 지연 export 기반 Pydantic v2 스키마 패키지(연관 기출 추천 `find_related_exam_passages_for_material` 포함).
 - **`src/auth/` (`tokens.py`, `oauth.py`, `accounts.py`, `quota.py`, `payments.py`, `__init__.py`)**: PBKDF2 인증, 서명 세션 토큰, Google OAuth 2.0, 30일 유료 만료·환불 부채 상계·결제 승인 서비스, 등급·크레딧 쿼터 관리.
-- **`src/storage/` (`base.py` 상한 256 캐시, `media_opt.py` PNG/PDF 압축·중복 정리, `exam_store.py` 단일 저장 & `load_db_readonly`/`load_users_readonly`, `audit_store.py`, `study_material_store.py`, `user_exams_store.py`, `payment_store.py`, `english_pool_store.py`, `korean_pool_store.py`, `analysis_pool_store.py`, `vocab_store.py`, `__init__.py`)**: `StorageManager` — `threading.RLock`, `_atomic_write_text`/`_bytes`, `mtime_ns` 캐시, `get_db_summary_counts()` (`scripts/compact_exam_storage.py` 정리 지원).
+- **`src/storage/` (`base.py` 상한 256 캐시, `media_opt.py` PNG/PDF 압축·중복 정리, `exam_store.py` 단일 저장 & `load_db_readonly`/`load_users_readonly`, `audit_store.py`, `study_material_store.py`, `user_exams_store.py`, `payment_store.py`, `lesson_store.py`, `english_pool_store.py`, `korean_pool_store.py`, `analysis_pool_store.py`, `vocab_store.py`, `__init__.py`)**: `StorageManager` — `threading.RLock`, `_atomic_write_text`/`_bytes`, `mtime_ns` 캐시, `get_db_summary_counts()` (`scripts/compact_exam_storage.py` 정리 지원).
 - **`src/tagging_audit/` (`__init__.py` PEP 562 지연 export, `permissions.py`, `fingerprint.py`, `rules_l1.py`, `rules_l1_checks.py`←`rules_l1_exam`/`rules_l1_question`, `autofix.py`, `ai_auditor.py`)**: `ADMIN` 전용 2단계 태깅 무결성 L1/L2 검사·자동 보정·Diff 반영 엔진.
 - **`src/curriculum_2022/` (`catalog.py`, `grade_subjects.py`, `importers.py`, `seed_builder.py`, `grounding.py`, `__init__.py`)**: 2022/2015 교육과정 편제표·학년×대분류×소분류 3단 매핑 및 자동 분류·NCIC 성취기준 자동 시드 병합·파싱·검증.
 - **`src/pdf_parser/` (`common.py`, `metadata_and_pairing.py`, `concept_slicer.py`, `study_material_parser.py`, `exam_cropper.py`←`exam_cropper_layout`, `english_pdf_layout.py`, `english_problem_extractor.py`, `english_translation_extractor.py`, `english_sentence_aligner.py`, `english_source_extractor.py`, `__init__.py`)**: PyMuPDF 문항 크롭, 2단 파싱, 개념서 슬라이싱, 학습지 파싱, 해설지 매칭, 영어 `[해석]` DP 정렬.
@@ -91,6 +93,7 @@
 - **`src/diagram_renderer/` (`primitives.py`, `academic_charts.py`←`core`/`logic`, `literature_charts.py`, `card_layouts.py`←`compact_layouts`, `__init__.py`)**: Pillow 기반 국어·영어 지문 시각 구조도 PNG 렌더링.
 - **`src/crawler/` (`__init__.py` PEP 562 지연 export, `models.py`, `http_utils.py`, `ebsi.py`, `kice.py`, `generic_url.py`)**: SSRF 방어 · 홀/짝 합본 슬라이싱 · 내용 기반 PDF 분류 및 EBSi·평가원(KICE, 탐구 ZIP 자동 분해 포함)·임의 웹페이지 URL 공개 모의고사 크롤러.
 - **`src/ingest_queue/` (`__init__.py` PEP 562 지연 export, `models.py`, `completeness.py`, `store.py`, `processor.py`, `manager.py`)**: 브라우저 이탈/새로고침에도 중단 없는 2-워커 영구 백그라운드 수집 큐(크롤링·배치·단일2단계·누락복구), 부팅 자동 복구, 부분 태깅 회차 탐지 및 전체 원자적 교체 재태깅, `.update_pending` 안전 업데이트 드레인 연동.
+- **`src/lessons/` (`audio_probe.py`, `billing.py`, `service.py`, `maintenance.py`, `export.py`)**: 수업 기록 — 확장자+매직바이트 검증·순수 파이썬 길이 파서(실패 시 보수 추정), 무락(`hold_active_lock=False`) 선예치·멱등 정산, 2-워커·사용자당 1건, 부팅 복구·7일/고아 오디오 스윕.
 - **`src/text_formatter/` (`general.py`, `english.py`, `korean.py`, `__init__.py`), `src/ui_styles.py`(`ui/css_base`, `ui/css_components`), `src/exporters.py`**: 화학/수식 첨자 및 영어/국어 블록 포매팅, 반응형 CSS, JSONL/HTML/MD 내보내기.
 
 ---
@@ -109,6 +112,7 @@
   - `exam_db/fx_rate_cache.json`: 일일 USD→KRW 환율 캐시
   - `exam_db/english_question_pool.json`, `english_analysis_pool.json`, `english_analysis_pdfs/`, `user_english_history.json`, `english_dict_cache.json`, `user_vocab/`
   - `exam_db/korean_question_pool.json`, `user_korean_history.json`, `korean_analysis_pool.json`, `korean_analysis_pdfs/`
+  - `exam_db/lesson_records/<user>.json`, `lesson_audio/<user>/<id>.<ext>`: 수업 기록(수업·회차) 및 원본 녹음(성공 즉시·실패 7일 후 삭제)
   - `exam_db/saved_exams/`: 사용자별 자동 저장된 맞춤형 시험지 및 PDF
   - `exam_db/ncic_standards.json`: 런타임에 추가된 NCIC 성취기준 (자동 업데이트 시 `data/curriculum_2022.json` 충돌 방지를 위해 우선 이관됨)
   - `concept_db/concept_books.json`: 공용 개념서·교과서 단원 및 화이트리스트 DB
