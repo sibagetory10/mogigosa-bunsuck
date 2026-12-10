@@ -28,10 +28,15 @@ from src.models.concept import RewrittenQuestion
 # 연대("1930년대")는 연도 숫자가 아니라 DECADE_RE로 참조 사건과 대조한다.
 FOUR_DIGIT_YEAR_RE = re.compile(r"(?<![\d.])(1\d{3}|20\d{2})(?!\d)(?!\s*년대)")
 DECADE_RE = re.compile(r"(?<!\d)(\d{4})\s*년대")
-_KO_NUM = r"한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|몇|수|[일이삼사오육칠팔구]?십[일이삼사오육칠팔구]?|[일이삼사오육칠팔구]"
-_REL_SUFFIX = r"\s*(여\s*)?(?:년|해)\s*(?:후|뒤|전|만에|이후|이전|가\s*(?:지나|흐른|흘러)|지나)"
+# 고유어 수사(한·두·…)는 '년'·'해' 모두, 한자어 수사(일·이·삼·…십)는 '년'과만 어울린다.
+# '이 해', '이 해 이후'의 '이'는 지시어이므로 '해' 앞 한자어 수사는 상대 연도로 보지 않는다.
+_KO_NATIVE_NUM = r"한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|몇|수"
+_KO_SINO_NUM = r"[일이삼사오육칠팔구]?십[일이삼사오육칠팔구]?|[일이삼사오육칠팔구]"
+_REL_TAIL = r"\s*(?:후|뒤|전|만에|이후|이전|가\s*(?:지나|흐른|흘러)|지나)"
+_REL_SUFFIX = rf"\s*(여\s*)?(?:년|해){_REL_TAIL}"
 RELATIVE_YEAR_RE = re.compile(
-    rf"(?:(?<![\d.])(?P<num>\d{{1,3}})|(?<![\d.가-힣])(?P<ko>{_KO_NUM})){_REL_SUFFIX}"
+    rf"(?:(?<![\d.])(?P<num>\d{{1,3}})|(?<![\d.가-힣])(?P<ko>{_KO_NATIVE_NUM})){_REL_SUFFIX}"
+    rf"|(?<![\d.가-힣])(?P<sino>{_KO_SINO_NUM})\s*(?:여\s*)?년{_REL_TAIL}"
     r"|(?P<next>(?<![가-힣])(?:그\s*)?(?:이듬해|다음\s*해))"
 )
 _LEADING_LABEL_RE = re.compile(r"^\s*\((?:가|나|다|라|마)\)\s*")
@@ -53,7 +58,10 @@ _KNOWN_TYPOS: tuple[tuple[str, str], ...] = (
     (r"금새", "금세"),
     (r"어떻해", "어떻게 해"),
 )
-_REPEATED_WORD_RE = re.compile(r"(?<![가-힣])([가-힣]{2,})\s+\1")
+# 두 번째 낱말 뒤에도 낱말 경계를 둔다: '조선 조선총독부'·'독립 독립군'처럼 복합어 앞부분이 겹친 것은 반복이 아니다.
+# 다만 바로 뒤에 조사·용언 어미(되·하·이·가·을·를·은·는·의·에·도·로·만)가 붙은 '추진 추진되었다'·'우리 우리는'은 반복으로 본다.
+_REPEAT_TAIL_OK = r"(?:[되하이가을를은는의에도로만]|(?![가-힣]))"
+_REPEATED_WORD_RE = re.compile(rf"(?<![가-힣])([가-힣]{{2,}})\s+\1(?={_REPEAT_TAIL_OK})")
 
 
 def relative_year_value(m: re.Match[str]) -> int | None:
@@ -64,7 +72,7 @@ def relative_year_value(m: re.Match[str]) -> int | None:
         return None
     if m.group("num"):
         return int(m.group("num"))
-    ko = m.group("ko") or ""
+    ko = m.group("ko") or m.group("sino") or ""
     if ko in ("몇", "수"):
         return None
     if ko in _KO_NATIVE:
@@ -92,6 +100,21 @@ def check_text_quality(text: str, where: str) -> list[str]:
 
 def is_quality_only(violations: list[str]) -> bool:
     return bool(violations) and all("문장 품질" in v for v in violations)
+
+
+_BLOCK_PREFIX_RE = re.compile(r"^(?:자료|선지)\[[^\]]+\]:|^해설:")
+
+
+def is_keyword_leak(violation: str) -> bool:
+    """자료 사건명 유출 또는 선지의 숨긴 사건명 노출 위반인지."""
+    return "사건명 유출" in violation or "자료에 숨긴 사건명" in violation
+
+
+def is_template_fallback_eligible(violations: list[str]) -> bool:
+    """모든 위반이 블록 단위 '문장 품질'·'키워드 유출'이면 해당 블록만 연표 템플릿 문구로 바꿀 수 있다."""
+    return bool(violations) and all(
+        _BLOCK_PREFIX_RE.match(v) and ("문장 품질" in v or is_keyword_leak(v)) for v in violations
+    )
 
 
 def strip_leading_label(text: str) -> str:

@@ -20,7 +20,12 @@ from src.history_v1.assembler import (
 )
 from src.history_v1.blind_validator import run_history_blind_solver_gate
 from src.history_v1.routing import get_history_routing_rule
-from src.history_v1.rules_gate import is_quality_only, strip_leading_label, validate_history_question
+from src.history_v1.rules_gate import (
+    is_keyword_leak,
+    is_template_fallback_eligible,
+    strip_leading_label,
+    validate_history_question,
+)
 from src.history_v1.schemas import HistoryTextBlock, HistoryWordingSpec
 from src.history_v1.selector import HistoryPlanError, QuestionPlan, build_question_plan
 from src.history_v1.timeline import HistoryTimeline, load_timeline
@@ -44,8 +49,11 @@ _FORMAT_GUIDE: dict[str, str] = {
 _CHOICE_PREFIX_RE = re.compile(r"^\s*(?:[①②③④⑤]|\(?[1-5][.)])\s*")
 
 
-def apply_quality_fallback(tl: HistoryTimeline, plan: QuestionPlan, wording: HistoryWordingSpec, violations: list[str]) -> HistoryWordingSpec:
-    """'문장 품질' 위반이 난 자료·선지·해설 블록만 연표 템플릿 문구로 바꾼다 (재호출 없이 폴백)."""
+def apply_template_fallback(tl: HistoryTimeline, plan: QuestionPlan, wording: HistoryWordingSpec, violations: list[str]) -> HistoryWordingSpec:
+    """'문장 품질'·'키워드 유출' 위반이 난 자료·선지·해설 블록만 연표 템플릿 문구(clue·statement)로 바꾼다 (재호출 없이 폴백).
+
+    폴백 결과는 호출자가 Gate 1 전체 재검증과 Blind Solver를 다시 거치게 한다.
+    """
     bad = {v.split(":", 1)[0].strip() for v in violations}
     tpl = build_template_wording(tl, plan)
     tpl_mat = {b.event_id: b.text for b in tpl.materials}
@@ -62,17 +70,22 @@ def apply_quality_fallback(tl: HistoryTimeline, plan: QuestionPlan, wording: His
     return HistoryWordingSpec(materials=mats, choices=chs, explanation_ko=expl)
 
 
+# 하위 호환 이름 (Gate 1 감사 1라운드에서 쓰던 이름)
+apply_quality_fallback = apply_template_fallback
+
+
 class HistoryGenerationError(ValueError):
     """품질 검수(Gate 1·2) 재시도 후에도 문항을 확정하지 못했을 때 발생한다 (통계 포함)."""
 
     def __init__(
         self, message: str, *, gate1_rejections: int = 0, blind_failures: int = 0, attempts: int = 0,
-        gate1_reasons: list[str] | None = None, quality_fallbacks: int = 0,
+        gate1_reasons: list[str] | None = None, quality_fallbacks: int = 0, leak_fallbacks: int = 0,
     ) -> None:
         super().__init__(message)
         self.gate1_rejections = gate1_rejections
         self.gate1_reasons = list(gate1_reasons or [])
         self.quality_fallbacks = quality_fallbacks
+        self.leak_fallbacks = leak_fallbacks
         self.blind_failures = blind_failures
         self.attempts = attempts
 
@@ -89,6 +102,7 @@ class HistoryGenerationResult:
     notes: list[str] = field(default_factory=list)
     gate1_reasons: list[str] = field(default_factory=list)
     quality_fallbacks: int = 0
+    leak_fallbacks: int = 0
 
 
 def plan_history_job(
@@ -238,6 +252,7 @@ def generate_history_question(
     gate1_rej = 0
     gate1_reasons: list[str] = []
     quality_fb = 0
+    leak_fb = 0
     blind_fail = 0
     last_error = "품질 기준 미달"
     for attempt in range(max(1, int(max_attempts))):
@@ -266,15 +281,20 @@ def generate_history_question(
             failure, last_error = [str(exc)[:200]], str(exc)
             continue
         viol = validate_history_question(tl, eff_plan, wording, rw)
-        if is_quality_only(viol):
-            fixed = apply_quality_fallback(tl, eff_plan, wording, viol)
+        if is_template_fallback_eligible(viol):
+            has_leak = any(is_keyword_leak(v) for v in viol)
+            has_quality = any("문장 품질" in v for v in viol)
+            tags = [t for t, on in (("quality_fallback=template", has_quality), ("leak_fallback=template", has_leak)) if on]
+            fixed = apply_template_fallback(tl, eff_plan, wording, viol)
             try:
-                fixed_rw = assemble_history_question(tl, eff_plan, fixed, self_note=f"{note} | quality_fallback=template")
+                fixed_rw = assemble_history_question(tl, eff_plan, fixed, self_note=f"{note} | {' | '.join(tags)}")
             except HistoryAssemblyError:
                 fixed_rw = None
+            # 폴백 문구도 Gate 1 전체를 다시 통과해야 하며, 아래 Blind Solver도 그대로 거친다.
             if fixed_rw is not None and not validate_history_question(tl, eff_plan, fixed, fixed_rw):
                 wording, rw, viol = fixed, fixed_rw, []
-                quality_fb += 1
+                quality_fb += int(has_quality)
+                leak_fb += int(has_leak)
         if viol:
             gate1_rej += 1
             gate1_reasons += viol
@@ -301,6 +321,7 @@ def generate_history_question(
             attempts=attempt + 1,
             gate1_reasons=gate1_reasons,
             quality_fallbacks=quality_fb,
+            leak_fallbacks=leak_fb,
         )
     raise HistoryGenerationError(
         f"품질 검수 {max_attempts}회 시도 후 보류됨: {last_error}",
@@ -309,6 +330,7 @@ def generate_history_question(
         attempts=max_attempts,
         gate1_reasons=gate1_reasons,
         quality_fallbacks=quality_fb,
+        leak_fallbacks=leak_fb,
     )
 
 

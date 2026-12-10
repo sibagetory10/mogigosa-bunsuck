@@ -106,13 +106,17 @@ def _build_stem_blocks_html(
     stem_text: str,
     is_english: bool = False,
     is_korean: bool = False,
+    is_history: bool = False,
 ) -> str:
     if is_english:
         return _build_english_stem_blocks_html(stem_text)
-    from src.history_v1.render import build_history_stem_html, is_history_stem
+    # 한국사 연표 변형(subject_domain='한국사' 또는 history_meta) 문항만 전용 렌더러를 탄다.
+    # 예전 수·사·과·한 경로의 한국사·사회 개조 문항도 '</자료>'를 쓸 수 있으므로 stem 모양만으로 분기하지 않는다.
+    if is_history:
+        from src.history_v1.render import build_history_stem_html, is_history_stem
 
-    if is_history_stem(stem_text):
-        return build_history_stem_html(stem_text, pdf=True)
+        if is_history_stem(stem_text):
+            return build_history_stem_html(stem_text, pdf=True)
     fmt = (lambda s: render_korean_inline_html(s, bold_to_underline=False)) if is_korean else _esc_pdf
     blocks = split_stem_blocks(stem_text)
     parts: list[str] = []
@@ -341,8 +345,9 @@ def _is_korean_item_dict(item: dict[str, Any]) -> bool:
 
 
 def _is_history_item_dict(item: dict[str, Any]) -> bool:
+    """한국사 연표 엔진(src/history_v1/) 결과만 True. 예전 경로의 한국사 개조(subject_domain='')는 False."""
     rw = item.get("rewritten")
-    return getattr(rw, "subject_domain", "") == "한국사" or bool(item.get("history_meta"))
+    return rw is not None and (getattr(rw, "subject_domain", "") == "한국사" or bool(item.get("history_meta")))
 
 
 def _format_english_source_text(q: QuestionRecord) -> str:

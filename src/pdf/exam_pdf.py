@@ -596,6 +596,7 @@ def generate_custom_exam_pdf(
         *,
         is_eng_item: bool,
         is_kor_item: bool,
+        is_hist_item: bool = False,
         crop_bytes: bytes | None = None,
         img_draw_w: float = 0.0,
         img_draw_h: float = 0.0,
@@ -617,7 +618,7 @@ def generate_custom_exam_pdf(
                 chunks.extend(eng_chunks[1:])
             else:
                 chunks.append(hdr_html)
-        elif is_history_stem(stem_txt):
+        elif is_hist_item and is_history_stem(stem_txt):
             hist_chunks = build_history_stem_chunks(stem_txt)
             chunks.append(hdr_html + (hist_chunks[0] if hist_chunks else ""))
             chunks.extend(hist_chunks[1:])
@@ -730,6 +731,7 @@ def generate_custom_exam_pdf(
         rewritten: RewrittenQuestion | None = item.get("rewritten")
         is_eng_item = _is_english_item_dict(item)
         is_kor_item = _is_korean_item_dict(item)
+        is_hist_item = _is_history_item_dict(item)
         concept_ref: str = str(item.get("concept_reference") or "").strip()
         ref_html = (
             f"<div class='ref-note'>{html.escape(concept_ref)}</div>"
@@ -746,7 +748,7 @@ def generate_custom_exam_pdf(
             if is_kor_item:
                 _, _, _, stem_for_render, _ = _resolve_korean_item_passage_info(item)
             stem_body_html = _build_stem_blocks_html(
-                stem_for_render, is_english=is_eng_item, is_korean=is_kor_item
+                stem_for_render, is_english=is_eng_item, is_korean=is_kor_item, is_history=is_hist_item
             )
             choices_html = _build_choices_html(
                 rewritten.rewritten_choices, is_english=is_eng_item, is_korean=is_kor_item
@@ -763,7 +765,7 @@ def generate_custom_exam_pdf(
                 sec_tag = f"{sec_disp}({sub_disp})" if sub_disp and sub_disp not in sec_disp else sec_disp
                 badge_lbl = f"수능형 변형 · {html.escape(t_type)}"
                 meta_lbl = f"{html.escape(sec_tag)} · {html.escape(_format_korean_source_text(q, item))}"
-            elif _is_history_item_dict(item):
+            elif is_hist_item:
                 t_type = (getattr(rewritten, "target_question_type", "") or "").strip()
                 badge_lbl = f"한국사 연표 변형 · {html.escape(t_type)}" if t_type else "한국사 연표 변형"
                 meta_lbl = html.escape(q.exam_name)
@@ -838,6 +840,7 @@ def generate_custom_exam_pdf(
                     ref_html,
                     is_eng_item=is_eng_item,
                     is_kor_item=is_kor_item,
+                    is_hist_item=is_hist_item,
                     crop_bytes=crop_bytes if img_draw_h > 0 else None,
                     img_draw_w=img_draw_w,
                     img_draw_h=img_draw_h,
