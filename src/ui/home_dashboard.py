@@ -26,7 +26,8 @@ from src.ui.context import AppContext
 from src.ui.navigation import navigate_to
 
 _QUICK_SEARCH_ROUTES: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
-    ("concept", "수·사·과·한", ":material/calculate:", ("수사과한", "수학", "과학", "사회", "한국사", "개념", "학습지")),
+    ("concept", "수·사·과", ":material/calculate:", ("수사과", "수학", "과학", "사회", "개념", "학습지")),
+    ("history", "한국사", ":material/history_edu:", ("한국사", "연표", "시대", "근현대")),
     ("english", "영어", ":material/translate:", ("영어", "독해", "변형", "분석지")),
     ("korean", "국어", ":material/menu_book:", ("국어", "문학", "비문학", "독서", "화작", "언매")),
     ("solve", "풀이 · PDF", ":material/edit_document:", ("풀이", "실전", "pdf", "omr", "채점")),
@@ -294,7 +295,7 @@ def render_home_dashboard_page(ctx: AppContext) -> None:
             st.markdown("<div class='glass-section-title'>빠른 실행</div>", unsafe_allow_html=True)
             q_cols = st.columns(4, gap="small")
             quick_cards = [
-                ("concept", "∑", "glass-icon-blue", "수·사·과·한", "개념서·학습지 출제"),
+                ("concept", "∑", "glass-icon-blue", "수·사·과", "개념서·학습지 출제"),
                 ("english", "Aa", "glass-icon-indigo", "영어", "수능 변형 · 분석지"),
                 ("korean", "가", "glass-icon-sky", "국어", "세트 변형 · 분석지"),
                 ("vocab", "Az", "glass-icon-teal", "영단어장", "사전 · 단어장 · 퀴즈"),

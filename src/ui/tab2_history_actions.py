@@ -12,6 +12,20 @@ from src.ui.common import _usage_scope, settle_credits, try_reserve_credits
 from src.ui.context import AppContext
 
 
+def history_regen_avoid_ids(items: list[Any], seq_idx: int) -> set[str]:
+    """개별 재생성 때 피할 사건: 바꿀 문항의 정답·자료 사건과 같은 시험지 다른 문항들의 정답 사건."""
+    avoid: set[str] = set()
+    for i, it in enumerate(items or []):
+        plan = ((it or {}).get("history_meta") or {}).get("plan") if isinstance(it, dict) else None
+        if not isinstance(plan, dict):
+            continue
+        if plan.get("correct_id"):
+            avoid.add(str(plan["correct_id"]))
+        if i == seq_idx:
+            avoid.update(str(m) for m in plan.get("material_ids") or [] if m)
+    return avoid
+
+
 def handle_history_explanation(
     ctx: AppContext, q: QuestionRecord, rw: RewrittenQuestion, api_key: str, uname: str
 ) -> None:
@@ -60,6 +74,7 @@ def handle_history_regen(
         from src.ui.tab2_history_runner import build_history_item
 
         prev_plan = QuestionPlan.from_dict(meta.get("plan") or {}) if meta.get("plan") else None
+        avoid = history_regen_avoid_ids(list(st.session_state.get("matched_items") or []), seq_num - 1)
         with st.spinner(f"'{t_type}' 유형으로 새 사건 조합을 골라 다시 출제 중..."):
             with _usage_scope(ctx):
                 res = generate_history_question(
@@ -71,9 +86,11 @@ def handle_history_regen(
                     storage=ctx.storage,
                     use_cache=False,
                     username=uname,
+                    avoid_ids=avoid,
                 )
         if prev_plan is not None and res.plan.correct_id == prev_plan.correct_id:
-            st.caption("같은 정답 사건이 다시 선택되었지만 자료·선지 구성은 새로 만들었습니다.")
+            # avoid_ids로 피하지만, 선택 시대에 다른 후보가 없을 때만 같은 사건이 다시 나올 수 있다.
+            st.caption("선택한 시대에 다른 후보 사건이 부족해 같은 정답 사건이 다시 선택되었습니다. 자료·선지 구성은 새로 만들었습니다.")
         new_item = build_history_item(seq_num - 1, res.rw, res.plan)
         new_item["question"] = new_item["question"].model_copy(update={"id": q.id})
         st.session_state["matched_items"][seq_num - 1] = new_item

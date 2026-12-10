@@ -105,7 +105,7 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
     )
     p_concept = st.Page(
         _page_concept,
-        title="수·사·과·한",
+        title="수·사·과",
         icon=NAV_ICONS["concept"],
         url_path="concept",
     )

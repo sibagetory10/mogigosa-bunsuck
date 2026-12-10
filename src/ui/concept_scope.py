@@ -1,4 +1,4 @@
-"""[수·사·과·한] 워크스페이스 과목 범위 순수 함수 (Streamlit 비의존 · 회귀 테스트 대상).
+"""[수·사·과] 워크스페이스 과목 범위 순수 함수 (Streamlit 비의존 · 회귀 테스트 대상).
 
 한국사는 연표 기반 전용 엔진([한국사] 페이지, `src/history_v1/`)으로 이관되어 이 경로의 과목 선택지·후보에서 제외한다.
 기출 태깅·교육과정·크롤러의 한국사 분류(한국사1/2)는 그대로 유지한다.
@@ -42,7 +42,7 @@ def filter_concept_extract_candidates(
     filter_grade: str = "전체",
     only_single: bool = False,
 ) -> list[Any]:
-    """기출 DB에서 수·사·과·한(수학·사회·과학) 매칭 후보만 1차 메타데이터 필터링한다."""
+    """기출 DB에서 수·사·과(수학·사회·과학) 매칭 후보만 1차 메타데이터 필터링한다."""
     out: list[Any] = []
     for r in records:
         subj = getattr(r, "subject_category", "")
@@ -62,7 +62,7 @@ def filter_concept_extract_candidates(
 
 
 def is_concept_workspace_material(mat: Any) -> bool:
-    """학습지 DB 자료 중 수·사·과·한 경로에서 다룰 자료(수학·사회·과학, 한국사 제외)이면 True."""
+    """학습지 DB 자료 중 수·사·과 경로에서 다룰 자료(수학·사회·과학, 한국사 제외)이면 True."""
     return getattr(mat, "subject_category", "") in CONCEPT_WORKSPACE_SUBJECTS and not is_korean_history_record(mat)
 
 

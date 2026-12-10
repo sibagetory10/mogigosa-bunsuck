@@ -1,4 +1,4 @@
-"""수·사·과·한 허용 개념 화이트리스트 표시 및 기출 매칭·개조 실행 패널."""
+"""수·사·과 허용 개념 화이트리스트 표시 및 기출 매칭·개조 실행 패널."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ from src.ui_styles import render_chips
 
 
 def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
-    """수·사·과·한 기준 범위 설정 후 화이트리스트 표시 및 기출 매칭·개조 실행 섹션을 렌더링한다."""
+    """수·사·과 기준 범위 설정 후 화이트리스트 표시 및 기출 매칭·개조 실행 섹션을 렌더링한다."""
     from src.ui.tab2_transform import _render_tab2_concept_source_tabs
 
     _render_tab2_concept_source_tabs(ctx)
@@ -163,7 +163,7 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                 )
                 if not match_api_key:
                     st.error(f"사용 가능한 Gemini API 키({match_key_label})가 설정되지 않았습니다.")
-                elif not ensure_credit_quota(ctx, CREDIT_COST_CONCEPT_MATCH_ORIG, "수·사·과·한 문제 추출·개조"):
+                elif not ensure_credit_quota(ctx, CREDIT_COST_CONCEPT_MATCH_ORIG, "수·사·과 문제 추출·개조"):
                     pass
                 elif not db_list:
                     st.warning("저장된 기출 DB가 비어 있습니다. [기출 DB]에서 모의고사를 먼저 수집해 주세요.")
@@ -283,7 +283,7 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                                 ok_ext_res, ext_reservation = try_reserve_credits(
                                     ctx,
                                     planned_c,
-                                    f"수·사·과·한 문제 추출·개조 ({len(selected_pairs)}문항)",
+                                    f"수·사·과 문제 추출·개조 ({len(selected_pairs)}문항)",
                                 )
                                 if ok_ext_res and ext_reservation is not None:
                                     actual_ext_c = 0
@@ -402,7 +402,7 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                                             ctx,
                                             ext_reservation,
                                             actual_ext_c,
-                                            detail_note=f"수·사·과·한 추출·개조 ({len(assembled)}문항 확정 · {actual_ext_c:,}C)",
+                                            detail_note=f"수·사·과 추출·개조 ({len(assembled)}문항 확정 · {actual_ext_c:,}C)",
                                         )
 
                         last_sum = st.session_state.pop("_tab2_last_extract_summary", None)

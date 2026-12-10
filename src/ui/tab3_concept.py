@@ -185,7 +185,7 @@ def _render_concept_book_builder_section(ctx: AppContext, key_prefix: str = "tab
         st.warning(
             "🔒 **공용 개념서·교과서 DB 구축 및 공유 기능은 Pro(VIP) · ADMIN 등급 전용입니다.**\n\n"
             f"현재 로그인 등급: **{TIER_LABELS.get(ctx.current_user.tier, ctx.current_user.tier)} ({ctx.current_user.tier})** — "
-            "멤버십을 업그레이드하시거나, **[수·사·과·한 맞춤 출제 → 개념서 · 학습지 PDF 직접 업로드]** 기능을 이용해 주세요."
+            "멤버십을 업그레이드하시거나, **[수·사·과 맞춤 출제 → 개념서 · 학습지 PDF 직접 업로드]** 기능을 이용해 주세요."
         )
         return
 

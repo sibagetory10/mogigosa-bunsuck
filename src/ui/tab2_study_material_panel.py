@@ -1,4 +1,4 @@
-"""수·사·과·한 공용 학습지·수업자료 선택 및 변형 출제 패널."""
+"""수·사·과 공용 학습지·수업자료 선택 및 변형 출제 패널."""
 
 from __future__ import annotations
 
@@ -244,7 +244,7 @@ def _assemble_and_save_study_material_variants(
 
 
 def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
-    """수·사·과·한 공용 학습지 복수 선택 → 기출 DB 매칭·개조 또는 학습지 자체 쌍둥이/개념 변형 출제."""
+    """수·사·과 공용 학습지 복수 선택 → 기출 DB 매칭·개조 또는 학습지 자체 쌍둥이/개념 변형 출제."""
     has_access = can_access_shared_concept_db(ctx.current_user)
     all_sm = [
         m
@@ -261,7 +261,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
 
     if not all_sm:
         st.info(
-            "아직 공용 DB에 등록된 수·사·과·한 학습자료가 없습니다. "
+            "아직 공용 DB에 등록된 수·사·과 학습자료가 없습니다. "
             "**[개념서 · 학습자료 DB]** 메뉴 또는 아래 패널에서 학습지 PDF/촬영 이미지를 등록해 주세요."
         )
     else:

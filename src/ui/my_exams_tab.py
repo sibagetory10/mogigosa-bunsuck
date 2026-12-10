@@ -25,7 +25,7 @@ def _render_my_exams_tab(ctx: AppContext) -> None:
             st.caption("문제를 생성하거나 채점하면 자동으로 저장됩니다.")
             b1, b2, b3 = st.columns(3)
             with b1:
-                if st.button("수·사·과·한", icon=":material/calculate:", key="myex_go_concept", width="stretch"):
+                if st.button("수·사·과", icon=":material/calculate:", key="myex_go_concept", width="stretch"):
                     navigate_to(ctx, "concept")
             with b2:
                 if st.button("영어", icon=":material/translate:", key="myex_go_eng", width="stretch"):

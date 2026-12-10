@@ -168,7 +168,7 @@ class StudyMaterialRecord(BaseModel):
 
 
 class StudyMaterialVariantDraft(BaseModel):
-    """수·사·과·한 학습지 수록 문항 쌍둥이 변형 또는 개념 기반 신규 5지선다 출제 초안."""
+    """수·사·과 학습지 수록 문항 쌍둥이 변형 또는 개념 기반 신규 5지선다 출제 초안."""
 
     question_type_label: str = Field(default="", description="문항 유형 라벨 (예: 쌍둥이 변형, <보기> 합답형)")
     unit_name: str = Field(default="", description="관련 학습지 단원/소주제명")

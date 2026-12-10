@@ -1,4 +1,4 @@
-"""수·사·과·한 워크스페이스 진입점 및 기준 범위 선택 탭."""
+"""수·사·과 워크스페이스 진입점 및 기준 범위 선택 탭."""
 
 from __future__ import annotations
 
@@ -337,9 +337,9 @@ def _render_tab2_direct_pdf_panel(ctx: AppContext) -> None:
 
 
 def render_concept_workspace_page(ctx: AppContext) -> None:
-    """전용 [수·사·과·한] 워크스페이스 페이지를 렌더링한다."""
+    """전용 [수·사·과] 워크스페이스 페이지를 렌더링한다."""
     render_page_header(
-        "수·사·과·한",
+        "수·사·과",
         "개념서·학습지 범위로 기출을 개조하거나 변형 문제를 만듭니다.",
     )
     st.info(HISTORY_MOVED_NOTICE, icon=":material/history_edu:")

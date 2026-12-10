@@ -1,4 +1,4 @@
-"""회귀: [수·사·과·한] 경로는 수학·사회·과학을 그대로 다루고, 한국사는 더 이상 제공하지 않는다."""
+"""회귀: [수·사·과] 경로는 수학·사회·과학을 그대로 다루고, 한국사는 더 이상 제공하지 않는다."""
 
 from __future__ import annotations
 
@@ -101,7 +101,7 @@ class ConceptScopeRegressionTests(unittest.TestCase):
         self.assertTrue(any(f in _SOCIAL_NON_BOGI_FORMATS for f in soc))
         self.assertFalse(any(f in _SOCIAL_NON_BOGI_FORMATS for f in sci if f not in _GENERAL_NON_BOGI_FORMATS))
         hist = select_format_sequence(6, "한국사", rng=random.Random(1))
-        self.assertEqual(hist, sci, "한국사는 수·사·과·한 학습지 변형에서 사회 전용 형식을 더 이상 쓰지 않는다")
+        self.assertEqual(hist, sci, "한국사는 수·사·과 학습지 변형에서 사회 전용 형식을 더 이상 쓰지 않는다")
 
     def test_study_material_generator_rejects_history(self) -> None:
         from src.gemini.study_material import generate_study_material_variant_question

@@ -164,7 +164,7 @@ def render_exam_studio_page(ctx: AppContext) -> None:
             st.caption("과목별 출제 화면에서 만들거나 내 시험지에서 불러오세요.")
             e1, e2, e3, e4 = st.columns(4)
             with e1:
-                if st.button("수·사·과·한", icon=":material/calculate:", key="empty_go_concept", width="stretch"):
+                if st.button("수·사·과", icon=":material/calculate:", key="empty_go_concept", width="stretch"):
                     navigate_to(ctx, "concept")
             with e2:
                 if st.button("영어", icon=":material/translate:", key="empty_go_eng", width="stretch"):

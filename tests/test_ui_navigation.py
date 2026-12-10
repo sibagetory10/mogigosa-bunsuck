@@ -354,7 +354,7 @@ class UINavigationTests(unittest.TestCase):
                 self.assertNotIn("studio_pdf_layout_in", fake_state)
                 self.assertNotIn("studio_pdf_fig_in", fake_state)
 
-                # 3) 수·사·과·한 출제 후 같은 세션에서 영어/국어 출제 시 이전 concept_whitelist/sliced_text가 저장본으로 누수되지 않아야 함
+                # 3) 수·사·과 출제 후 같은 세션에서 영어/국어 출제 시 이전 concept_whitelist/sliced_text가 저장본으로 누수되지 않아야 함
                 from src.ui.common import clear_concept_session_context
 
                 clear_concept_session_context()
