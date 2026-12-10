@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 from src.english_v3.schemas import BlindSolverVerdict
+from src.history_v1.blind_validator import HistoryBlindSolverVerdict
 from src.history_v1.assembler import assemble_history_question, build_template_wording
 from src.history_v1.pipeline import apply_quality_fallback, generate_history_question
 from src.history_v1.rules_gate import (
@@ -178,7 +179,7 @@ class _TypoLLM:
         self.gen_calls = 0
 
     def __call__(self, client: Any, *, route: Any, user_prompt: str, schema_cls: type, **_: Any) -> Any:
-        if schema_cls is BlindSolverVerdict:
+        if schema_cls in (BlindSolverVerdict, HistoryBlindSolverVerdict):
             return BlindSolverVerdict(selected_answer=re.search(r"ANS=(\d)", user_prompt).group(1), confidence="high")
         self.gen_calls += 1
 

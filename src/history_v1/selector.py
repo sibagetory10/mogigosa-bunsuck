@@ -182,22 +182,22 @@ def _plan_before_after(tl: HistoryTimeline, pool: list[HistoryEvent], plan: Ques
 
 
 def _interval_bounds_for(
-    pool: list[HistoryEvent], x: HistoryEvent, k: int, gap: int, rng: random.Random, tries: int = 40
+    pool: list[HistoryEvent], target: HistoryEvent, slot: int, gap: int, rng: random.Random, tries: int = 40
 ) -> list[HistoryEvent] | None:
-    """사건 x가 k번째 구간((가)=0)에 들어가도록 연표 경계 6개를 고른다. 못 고르면 None."""
-    befores = [e for e in pool if e.id != x.id and e.last.y < x.start.y]
-    afters = [e for e in pool if e.id != x.id and e.start.y > x.last.y]
-    if len(befores) < k + 1 or len(afters) < 5 - k:
+    """사건 target이 slot번째 구간((가)=0)에 들어가도록 연표 경계 6개를 고른다. 못 고르면 None."""
+    befores = [e for e in pool if e.id != target.id and e.last.y < target.start.y]
+    afters = [e for e in pool if e.id != target.id and e.start.y > target.last.y]
+    if len(befores) < slot + 1 or len(afters) < 5 - slot:
         return None
     for _ in range(tries):
-        lo = sorted(rng.sample(befores, k + 1), key=lambda e: (e.start.y, e.start.m or 0))
-        hi = sorted(rng.sample(afters, 5 - k), key=lambda e: (e.start.y, e.start.m or 0))
+        lo = sorted(rng.sample(befores, slot + 1), key=lambda e: (e.start.y, e.start.m or 0))
+        hi = sorted(rng.sample(afters, 5 - slot), key=lambda e: (e.start.y, e.start.m or 0))
         bounds = [*lo, *hi]
         if not all(event_year_before(a, b, gap) for a, b in zip(bounds, bounds[1:])):
             continue
-        if not _distinct_names([*bounds, x]):
+        if not _distinct_names([*bounds, target]):
             continue
-        if not (bounds[k].last.y < x.start.y and x.last.y < bounds[k + 1].start.y):
+        if not (bounds[slot].last.y < target.start.y and target.last.y < bounds[slot + 1].start.y):
             continue
         return bounds
     return None
@@ -210,20 +210,20 @@ def _plan_interval(tl: HistoryTimeline, pool: list[HistoryEvent], plan: Question
     """
     gap = 2 if is_advanced_difficulty(plan.difficulty) else 3
     targets = [e for e in pool if e.id not in avoid] or list(pool)
-    first_k = rng.randrange(len(INTERVAL_LABELS))
-    rest = [k for k in range(len(INTERVAL_LABELS)) if k != first_k]
+    first_slot = rng.randrange(len(INTERVAL_LABELS))
+    rest = [slot for slot in range(len(INTERVAL_LABELS)) if slot != first_slot]
     rng.shuffle(rest)
-    for k in (first_k, *rest):
+    for slot in (first_slot, *rest):
         order = list(targets)
         rng.shuffle(order)
-        for x in order:
-            bounds = _interval_bounds_for(pool, x, k, gap, rng)
+        for target in order:
+            bounds = _interval_bounds_for(pool, target, slot, gap, rng)
             if bounds is None:
                 continue
-            plan.material_ids = [x.id]
-            plan.correct_id = x.id
+            plan.material_ids = [target.id]
+            plan.correct_id = target.id
             plan.timeline_ids = [b.id for b in bounds]
-            plan.interval_index = k
+            plan.interval_index = slot
             return
     raise HistoryPlanError("연표 경계 6개와 그 사이에 확실히 들어가는 사건을 고르지 못했습니다.")
 

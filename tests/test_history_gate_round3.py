@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 from src.english_v3.schemas import BlindSolverVerdict
+from src.history_v1.blind_validator import HistoryBlindSolverVerdict
 from src.history_v1.assembler import assemble_history_question, build_template_wording
 from src.history_v1.pipeline import apply_template_fallback, generate_history_question
 from src.history_v1.rules_gate import (
@@ -164,7 +165,7 @@ class _LeakLLM:
         self.blind_calls = 0
 
     def __call__(self, client: Any, *, route: Any, user_prompt: str, schema_cls: type, **_: Any) -> Any:
-        if schema_cls is BlindSolverVerdict:
+        if schema_cls in (BlindSolverVerdict, HistoryBlindSolverVerdict):
             self.blind_calls += 1
             return BlindSolverVerdict(selected_answer=re.search(r"ANS=(\d)", user_prompt).group(1), confidence="high")
         self.gen_calls += 1
@@ -218,7 +219,9 @@ class KeywordLeakFallbackPipelineTests(unittest.TestCase):
         ):
             with self.assertRaises(HistoryGenerationError) as cm:
                 generate_history_question("k", eras=["colonial"], target_type=T_BEFORE_AFTER, seed=11, use_cache=False)
-        self.assertEqual(fake.blind_calls, 2)
+        # 시도마다 1차 풀이 + 불일치 재확인(독립 풀이) 1회 → 2회 시도 × 2 호출
+        self.assertEqual(fake.blind_calls, 4)
+        self.assertEqual(cm.exception.blind_rechecks, 2)
         self.assertEqual(cm.exception.leak_fallbacks, 2)
         self.assertEqual(cm.exception.blind_failures, 2)
 

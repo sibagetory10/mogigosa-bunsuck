@@ -18,7 +18,13 @@ from src.history_v1.assembler import (
     build_template_wording,
     regime_underline_target,
 )
-from src.history_v1.blind_validator import run_history_blind_solver_gate
+from src.history_v1.blind_validator import (
+    BlindSolverUnavailable,
+    call_with_backoff,
+    is_fatal_api_error,
+    is_transient_api_error,
+    run_history_blind_check,
+)
 from src.history_v1.routing import get_history_routing_rule
 from src.history_v1.rules_gate import (
     is_keyword_leak,
@@ -55,9 +61,9 @@ def apply_template_fallback(tl: HistoryTimeline, plan: QuestionPlan, wording: Hi
     폴백 결과는 호출자가 Gate 1 전체 재검증과 Blind Solver를 다시 거치게 한다.
     """
     bad = {v.split(":", 1)[0].strip() for v in violations}
-    tpl = build_template_wording(tl, plan)
-    tpl_mat = {b.event_id: b.text for b in tpl.materials}
-    tpl_ch = {b.event_id: b.text for b in tpl.choices}
+    template_wording = build_template_wording(tl, plan)
+    tpl_mat = {b.event_id: b.text for b in template_wording.materials}
+    tpl_ch = {b.event_id: b.text for b in template_wording.choices}
     mats = [
         HistoryTextBlock(event_id=b.event_id, text=tpl_mat.get(b.event_id, b.text)) if f"자료[{b.event_id}]" in bad else b
         for b in wording.materials
@@ -66,7 +72,7 @@ def apply_template_fallback(tl: HistoryTimeline, plan: QuestionPlan, wording: Hi
         HistoryTextBlock(event_id=b.event_id, text=tpl_ch.get(b.event_id, b.text)) if f"선지[{b.event_id}]" in bad else b
         for b in wording.choices
     ]
-    expl = tpl.explanation_ko if "해설" in bad else wording.explanation_ko
+    expl = template_wording.explanation_ko if "해설" in bad else wording.explanation_ko
     return HistoryWordingSpec(materials=mats, choices=chs, explanation_ko=expl)
 
 
@@ -74,20 +80,38 @@ def apply_template_fallback(tl: HistoryTimeline, plan: QuestionPlan, wording: Hi
 apply_quality_fallback = apply_template_fallback
 
 
+# 검수 모델·생성 모델 호출 오류로 확정하지 못한 문항(문항 결함 아님)의 오류 문구 머리말
+HELD_PREFIX = "[검수 보류]"
+
+
+def is_held_error_message(msg: str) -> bool:
+    return str(msg or "").startswith(HELD_PREFIX)
+
+
 class HistoryGenerationError(ValueError):
-    """품질 검수(Gate 1·2) 재시도 후에도 문항을 확정하지 못했을 때 발생한다 (통계 포함)."""
+    """품질 검수(Gate 1·2) 재시도 후에도 문항을 확정하지 못했을 때 발생한다 (통계 포함).
+
+    held=True면 Blind Solver 오판·Gate 1 위반이 아니라 호출 오류(429/503/파싱 실패 등)로 검수하지 못한 '보류'다.
+    """
 
     def __init__(
         self, message: str, *, gate1_rejections: int = 0, blind_failures: int = 0, attempts: int = 0,
         gate1_reasons: list[str] | None = None, quality_fallbacks: int = 0, leak_fallbacks: int = 0,
+        held: bool = False, api_retries: int = 0, blind_rechecks: int = 0, blind_recheck_passes: int = 0,
+        blind_runs: int = 0,
     ) -> None:
-        super().__init__(message)
+        super().__init__(f"{HELD_PREFIX} {message}" if held and not message.startswith(HELD_PREFIX) else message)
         self.gate1_rejections = gate1_rejections
         self.gate1_reasons = list(gate1_reasons or [])
         self.quality_fallbacks = quality_fallbacks
         self.leak_fallbacks = leak_fallbacks
         self.blind_failures = blind_failures
         self.attempts = attempts
+        self.held = held
+        self.api_retries = api_retries
+        self.blind_rechecks = blind_rechecks
+        self.blind_recheck_passes = blind_recheck_passes
+        self.blind_runs = blind_runs
 
 
 @dataclass
@@ -103,6 +127,10 @@ class HistoryGenerationResult:
     gate1_reasons: list[str] = field(default_factory=list)
     quality_fallbacks: int = 0
     leak_fallbacks: int = 0
+    api_retries: int = 0
+    blind_rechecks: int = 0
+    blind_recheck_passes: int = 0
+    blind_runs: int = 0
 
 
 def plan_history_job(
@@ -133,11 +161,11 @@ def plan_history_job(
         except HistoryPlanError as exc:
             last_err = str(exc)
             continue
-        tpl = build_template_wording(tl, plan)
-        viol = validate_history_question(tl, plan, tpl, assemble_history_question(tl, plan, tpl))
-        if not viol:
+        template_wording = build_template_wording(tl, plan)
+        violations = validate_history_question(tl, plan, template_wording, assemble_history_question(tl, plan, template_wording))
+        if not violations:
             return plan
-        last_err = " / ".join(viol[:3])
+        last_err = " / ".join(violations[:3])
     raise HistoryPlanError(last_err)
 
 
@@ -225,112 +253,152 @@ def generate_history_question(
     require_blind_solver: bool = True,
     client: Any = None,
     max_attempts: int = 2,
+    avoid_ids: set[str] | None = None,
     _service_tier: ExecutionTier = "standard",
+    _sleep: Callable[[float], None] | None = None,
 ) -> HistoryGenerationResult:
     """한국사 연표 변형 1문항을 생성한다. 연도·정답은 연표 정본으로만 결정한다."""
     tl = load_timeline()
-    eff_plan = plan or plan_history_job(
-        tl, eras=eras, target_type=target_type, difficulty=difficulty, material_format=material_format, seed=seed
+    active_plan = plan or plan_history_job(
+        tl, eras=eras, target_type=target_type, difficulty=difficulty, material_format=material_format, seed=seed,
+        avoid_ids=avoid_ids,
     )
-    scope_key, cache_key = pool_keys_for_plan(eff_plan)
+    scope_key, cache_key = pool_keys_for_plan(active_plan)
     if use_cache and storage is not None and hasattr(storage, "get_cached_history_question"):
         hit = storage.get_cached_history_question(cache_key, username=username)
         if hit is not None:
             return HistoryGenerationResult(rw=hit[0], plan=QuestionPlan.from_dict(hit[1]), from_cache=True)
 
     if not use_llm:
-        tpl = build_template_wording(tl, eff_plan)
-        rw = assemble_history_question(tl, eff_plan, tpl, self_note="history_v1 | gen=template:0tok | Gate 1 Passed")
-        viol = validate_history_question(tl, eff_plan, tpl, rw)
-        if viol:
-            raise HistoryGenerationError(" / ".join(viol), gate1_rejections=1, attempts=1)
-        return HistoryGenerationResult(rw=rw, plan=eff_plan, attempts=1)
+        template_wording = build_template_wording(tl, active_plan)
+        rw = assemble_history_question(tl, active_plan, template_wording, self_note="history_v1 | gen=template:0tok | Gate 1 Passed")
+        violations = validate_history_question(tl, active_plan, template_wording, rw)
+        if violations:
+            raise HistoryGenerationError(" / ".join(violations), gate1_rejections=1, attempts=1)
+        return HistoryGenerationResult(rw=rw, plan=active_plan, attempts=1)
 
-    rule = get_history_routing_rule(eff_plan.target_type)
+    rule = get_history_routing_rule(active_plan.target_type)
     eff_client = client if client is not None else build_v3_client(api_key, timeout_seconds=45)
     failure: list[str] = []
-    gate1_rej = 0
+    gate1_rejections = 0
     gate1_reasons: list[str] = []
-    quality_fb = 0
-    leak_fb = 0
-    blind_fail = 0
+    quality_fallbacks = 0
+    leak_fallbacks = 0
+    blind_failures = 0
+    blind_runs = 0
+    rechecks = 0
+    recheck_passes = 0
+    retries = [0]
     last_error = "품질 기준 미달"
+    last_was_api_error = False
+
+    def _count_retry(_: BaseException) -> None:
+        retries[0] += 1
+
+    def _stats() -> dict[str, Any]:
+        return {
+            "gate1_rejections": gate1_rejections, "blind_failures": blind_failures, "gate1_reasons": gate1_reasons,
+            "quality_fallbacks": quality_fallbacks, "leak_fallbacks": leak_fallbacks, "api_retries": retries[0],
+            "blind_rechecks": rechecks, "blind_recheck_passes": recheck_passes, "blind_runs": blind_runs,
+        }
+
     for attempt in range(max(1, int(max_attempts))):
         route = rule.retry_generate if attempt >= 1 else rule.generate
+        prompt = build_wording_prompt(tl, active_plan, failure or None)
         try:
-            spec = call_structured_v3(
-                eff_client,
-                route=route,
-                user_prompt=build_wording_prompt(tl, eff_plan, failure or None),
-                schema_cls=HistoryWordingSpec,
-                service_tier=_service_tier,
-                system_instruction_override=HISTORY_GEN_SYSTEM_PROMPT,
+            spec = call_with_backoff(
+                lambda: call_structured_v3(
+                    eff_client,
+                    route=route,
+                    user_prompt=prompt,
+                    schema_cls=HistoryWordingSpec,
+                    service_tier=_service_tier,
+                    system_instruction_override=HISTORY_GEN_SYSTEM_PROMPT,
+                ),
+                sleep=_sleep,
+                on_retry=_count_retry,
             )
-            wording = normalize_wording(spec, eff_plan)
+            last_was_api_error = False
+            wording = normalize_wording(spec, active_plan)
             note = f"history_v1 | gen={route.model}:{route.thinking_level} | tier={_service_tier} | attempt={attempt + 1}"
-            rw = assemble_history_question(tl, eff_plan, wording, self_note=note)
-        except HistoryAssemblyError as a_exc:
-            failure, last_error = [str(a_exc)], str(a_exc)
-            gate1_rej += 1
-            gate1_reasons.append(f"조립: {a_exc}")
+            rw = assemble_history_question(tl, active_plan, wording, self_note=note)
+        except HistoryAssemblyError as asm_exc:
+            failure, last_error = [str(asm_exc)], str(asm_exc)
+            gate1_rejections += 1
+            gate1_reasons.append(f"조립: {asm_exc}")
             continue
         except Exception as exc:  # noqa: BLE001
-            low = str(exc).lower()
-            if any(k in low for k in ("401", "403", "api key not valid", "api_key_invalid")):
+            if is_fatal_api_error(exc):
                 raise
-            failure, last_error = [str(exc)[:200]], str(exc)
+            # 호출 오류는 문항 결함이 아니므로 다음 프롬프트의 '탈락 사유'에 넣지 않는다.
+            last_error = f"문구 생성 호출 실패: {str(exc)[:200]}"
+            last_was_api_error = is_transient_api_error(exc)
             continue
-        viol = validate_history_question(tl, eff_plan, wording, rw)
-        if is_template_fallback_eligible(viol):
-            has_leak = any(is_keyword_leak(v) for v in viol)
-            has_quality = any("문장 품질" in v for v in viol)
+        violations = validate_history_question(tl, active_plan, wording, rw)
+        if is_template_fallback_eligible(violations):
+            has_leak = any(is_keyword_leak(v) for v in violations)
+            has_quality = any("문장 품질" in v for v in violations)
             tags = [t for t, on in (("quality_fallback=template", has_quality), ("leak_fallback=template", has_leak)) if on]
-            fixed = apply_template_fallback(tl, eff_plan, wording, viol)
+            fixed = apply_template_fallback(tl, active_plan, wording, violations)
             try:
-                fixed_rw = assemble_history_question(tl, eff_plan, fixed, self_note=f"{note} | {' | '.join(tags)}")
+                fixed_rw = assemble_history_question(tl, active_plan, fixed, self_note=f"{note} | {' | '.join(tags)}")
             except HistoryAssemblyError:
                 fixed_rw = None
             # 폴백 문구도 Gate 1 전체를 다시 통과해야 하며, 아래 Blind Solver도 그대로 거친다.
-            if fixed_rw is not None and not validate_history_question(tl, eff_plan, fixed, fixed_rw):
-                wording, rw, viol = fixed, fixed_rw, []
-                quality_fb += int(has_quality)
-                leak_fb += int(has_leak)
-        if viol:
-            gate1_rej += 1
-            gate1_reasons += viol
-            failure, last_error = viol, " / ".join(viol[:3])
+            if fixed_rw is not None and not validate_history_question(tl, active_plan, fixed, fixed_rw):
+                wording, rw, violations = fixed, fixed_rw, []
+                quality_fallbacks += int(has_quality)
+                leak_fallbacks += int(has_leak)
+        if violations:
+            gate1_rejections += 1
+            gate1_reasons += violations
+            failure, last_error = violations, " / ".join(violations[:3])
             continue
         blind_ok: bool | None = None
         if require_blind_solver:
-            blind_ok, bs_note, _ = run_history_blind_solver_gate(
-                eff_client, rw=rw, route=rule.blind_solver, service_tier=_service_tier
-            )
+            try:
+                outcome = run_history_blind_check(
+                    eff_client, rw=rw, route=rule.blind_solver, service_tier=_service_tier, sleep=_sleep
+                )
+            except BlindSolverUnavailable as unavailable_exc:
+                retries[0] += unavailable_exc.retries
+                # Gate 1은 통과했지만 검수 모델을 부를 수 없음 → 오판 탈락과 구분해 보류로 끝낸다(추가 호출 없음).
+                raise HistoryGenerationError(str(unavailable_exc), attempts=attempt + 1, held=True, **_stats()) from unavailable_exc
+            retries[0] += outcome.call_retries
+            blind_runs += 1
+            rechecks += int(outcome.rechecked)
+            recheck_passes += int(outcome.rechecked and outcome.passed)
+            blind_ok = outcome.passed
             if not blind_ok:
-                blind_fail += 1
-                failure, last_error = [bs_note], bs_note
+                blind_failures += 1
+                failure, last_error = [outcome.note], outcome.note
                 continue
-            rw = rw.model_copy(update={"self_verification_note": f"{rw.self_verification_note} | Gate 1 + Blind Solver Passed"})
+            tag = "Gate 1 + Blind Solver Passed" + (" (재확인)" if outcome.rechecked else "")
+            rw = rw.model_copy(update={"self_verification_note": f"{rw.self_verification_note} | {tag}"})
         if storage is not None and hasattr(storage, "save_cached_history_question"):
-            storage.save_cached_history_question(cache_key, scope_key, rw, eff_plan.to_dict())
+            storage.save_cached_history_question(cache_key, scope_key, rw, active_plan.to_dict())
         return HistoryGenerationResult(
             rw=rw,
-            plan=eff_plan,
-            gate1_rejections=gate1_rej,
-            blind_failures=blind_fail,
+            plan=active_plan,
+            gate1_rejections=gate1_rejections,
+            blind_failures=blind_failures,
             blind_passed=blind_ok,
             attempts=attempt + 1,
             gate1_reasons=gate1_reasons,
-            quality_fallbacks=quality_fb,
-            leak_fallbacks=leak_fb,
+            quality_fallbacks=quality_fallbacks,
+            leak_fallbacks=leak_fallbacks,
+            api_retries=retries[0],
+            blind_rechecks=rechecks,
+            blind_recheck_passes=recheck_passes,
+            blind_runs=blind_runs,
+        )
+    if last_was_api_error:
+        raise HistoryGenerationError(
+            f"생성 모델 호출 오류로 {max_attempts}회 시도를 마치지 못했습니다: {last_error}",
+            attempts=max_attempts, held=True, **_stats(),
         )
     raise HistoryGenerationError(
-        f"품질 검수 {max_attempts}회 시도 후 보류됨: {last_error}",
-        gate1_rejections=gate1_rej,
-        blind_failures=blind_fail,
-        attempts=max_attempts,
-        gate1_reasons=gate1_reasons,
-        quality_fallbacks=quality_fb,
-        leak_fallbacks=leak_fb,
+        f"품질 검수 {max_attempts}회 시도 후 탈락: {last_error}", attempts=max_attempts, **_stats()
     )
 
 
@@ -365,18 +433,18 @@ def generate_batch_history_questions(
 
     for idx, job in enumerate(jobs):
         eras = list(job.get("eras") or [])
-        t_type = str(job.get("target_type") or "")
-        diff = str(job.get("difficulty") or "")
+        job_type = str(job.get("target_type") or "")
+        job_difficulty = str(job.get("difficulty") or "")
         if use_cache and storage is not None and hasattr(storage, "find_history_pool_candidates"):
-            scope = HistoryPoolStoreMixin.build_history_scope_key(eras, t_type, diff)
-            for key, rw_c, plan_c in storage.find_history_pool_candidates(scope, username=username, exclude_variant_ids=used_variants):
-                vid = HistoryPoolStoreMixin.build_history_variant_id(key, rw_c.rewritten_stem)
-                p_obj = QuestionPlan.from_dict(plan_c)
-                if p_obj.correct_id in used_correct:
+            scope = HistoryPoolStoreMixin.build_history_scope_key(eras, job_type, job_difficulty)
+            for key, cached_rw, cached_plan_raw in storage.find_history_pool_candidates(scope, username=username, exclude_variant_ids=used_variants):
+                variant_id = HistoryPoolStoreMixin.build_history_variant_id(key, cached_rw.rewritten_stem)
+                cached_plan = QuestionPlan.from_dict(cached_plan_raw)
+                if cached_plan.correct_id in used_correct:
                     continue
-                used_variants.add(vid)
-                used_correct.add(p_obj.correct_id)
-                results[idx] = HistoryGenerationResult(rw=rw_c, plan=p_obj, from_cache=True)
+                used_variants.add(variant_id)
+                used_correct.add(cached_plan.correct_id)
+                results[idx] = HistoryGenerationResult(rw=cached_rw, plan=cached_plan, from_cache=True)
                 break
             if idx in results:
                 _tick()
@@ -385,8 +453,8 @@ def generate_batch_history_questions(
             plans[idx] = plan_history_job(
                 tl,
                 eras=eras,
-                target_type=t_type,
-                difficulty=diff,
+                target_type=job_type,
+                difficulty=job_difficulty,
                 material_format=str(job.get("material_format") or ""),
                 seed=job.get("seed"),
                 avoid_ids=used_correct,

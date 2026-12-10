@@ -157,8 +157,15 @@ def execute_history_jobs(ctx: AppContext, jobs: list[dict[str, Any]], source_sum
         )
     prog.progress(1.0)
     stat.empty()
+    from src.history_v1.pipeline import HELD_PREFIX, is_held_error_message
+
     for idx, err in sorted(errors.items()):
-        st.error(f"❌ [{jobs[idx].get('target_type')}] 출제 보류: {err}")
+        t_label = jobs[idx].get("target_type")
+        if is_held_error_message(err):
+            # 검수·생성 모델 호출 오류(429/503 등): 문항 결함이 아니므로 다시 시도하면 대부분 생성된다.
+            st.warning(f"⏸️ [{t_label}] 검수 보류(일시적 AI 호출 오류, 크레딧 환불) — 잠시 뒤 다시 시도해 주세요. {err.removeprefix(HELD_PREFIX).strip()}")
+        else:
+            st.error(f"❌ [{t_label}] 품질 검수 탈락: {err}")
     if not assembled:
         st.warning("생성된 한국사 변형 문항이 없습니다. (선예치 크레딧 전액 자동 환불됨)")
         return

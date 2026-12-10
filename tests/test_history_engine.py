@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 from src.english_v3.schemas import BlindSolverVerdict
+from src.history_v1.blind_validator import HistoryBlindSolverVerdict
 from src.history_v1.assembler import assemble_history_question, build_template_wording, choice_event_order
 from src.history_v1.pipeline import (
     HistoryGenerationError,
@@ -265,7 +266,7 @@ class _FakeLLM:
 
     def __call__(self, client: Any, *, route: Any, user_prompt: str, schema_cls: type, **_: Any) -> Any:
         self.calls[schema_cls.__name__] += 1
-        if schema_cls is BlindSolverVerdict:
+        if schema_cls in (BlindSolverVerdict, HistoryBlindSolverVerdict):
             ans = re.search(r"ANS=(\d)", user_prompt).group(1)
             if self.solver_wrong_left > 0:
                 self.solver_wrong_left -= 1
