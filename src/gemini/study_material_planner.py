@@ -54,7 +54,7 @@ def select_format_sequence(
     if count <= 0:
         return []
     eff_rng = rng or random.Random()
-    pool = list(_SOCIAL_NON_BOGI_FORMATS if str(subject_category) in ("사회", "한국사") else _GENERAL_NON_BOGI_FORMATS)
+    pool = list(_SOCIAL_NON_BOGI_FORMATS if str(subject_category) == "사회" else _GENERAL_NON_BOGI_FORMATS)
     eff_rng.shuffle(pool)
     if count == 1:
         return [pool[0]]
@@ -487,7 +487,7 @@ def build_study_material_variant_prompts(
         "4. **발문·자료·보기·선지 정합성 필수**:\n"
         "   - 발문에 `'바르게 설명한 학생'`을 썼으면 `<보기>`에 실제 학생 발화(`갑: ...`)가 있을 때만 사용하고, 일반 진술이면 `'옳은 설명만을 <보기>에서 고른 것은?'`을 쓰세요.\n"
         "   - 발문에 `'괄호 안'`이나 `(가)/(나)/㉠/㉡/㉢`을 언급했으면 `<자료>`에 반드시 해당 괄호·기호가 실제로 존재해야 합니다.\n"
-        "   - 사회/한국사 문항에 `'과학적 사실'` 같은 타 교과 문구, `(단, ...)`에 프롬프트 메타 문구, `'오답 선지 대체 텍스트'`/`TODO`/`더미` 같은 플레이스홀더를 절대 쓰지 마세요.\n"
+        "   - 사회 문항에 `'과학적 사실'` 같은 타 교과 문구, `(단, ...)`에 프롬프트 메타 문구, `'오답 선지 대체 텍스트'`/`TODO`/`더미` 같은 플레이스홀더를 절대 쓰지 마세요.\n"
         f"{diff_rule}\n"
         "6. 그림·도표 규칙: 원본 그림이 첨부된 경우 모순 없이 변형하고, 그림이 없으면 `'위 그림과 같이'` 같은 깨진 참조를 절대 쓰지 마세요."
     )

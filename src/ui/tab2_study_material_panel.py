@@ -34,6 +34,7 @@ from src.ui.common import (
     settle_credits,
     try_reserve_credits,
 )
+from src.ui.concept_scope import STUDY_MATERIAL_SUBJECT_OPTIONS, is_concept_workspace_material
 from src.ui.context import AppContext
 from src.ui.navigation import navigate_to
 
@@ -248,7 +249,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
     all_sm = [
         m
         for m in ctx.storage.load_study_materials()
-        if m.subject_category in ("수학", "사회", "과학", "한국사")
+        if is_concept_workspace_material(m)
     ]
     if not has_access:
         st.warning(
@@ -268,7 +269,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
         with f1:
             sm_cat_filter = st.selectbox(
                 "과목 필터",
-                options=["전체", "과학", "수학", "사회", "한국사"],
+                options=list(STUDY_MATERIAL_SUBJECT_OPTIONS),
                 key="tab2_sm_cat_filter",
             )
         avail_schools = sorted({m.school_or_source for m in all_sm if m.school_or_source})

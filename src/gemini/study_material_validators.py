@@ -251,8 +251,8 @@ def validate_study_material_structure(
             issues.append(f"자료에 없는 기호 참조가 포함되어 있습니다: {', '.join(missing_refs)}")
 
     allowed_blob = " ".join([*(allowed_vocab or ()), *(allowed_concepts or ())])
-    if subject_category in ("사회", "한국사") and "과학" not in allowed_blob and _SCIENCE_LEAK_RE.search(stem):
-        issues.append("사회·한국사 문항에 부적절한 과학 교과 표현('과학적 사실' 등)이 포함되었습니다.")
+    if subject_category == "사회" and "과학" not in allowed_blob and _SCIENCE_LEAK_RE.search(stem):
+        issues.append("사회 문항에 부적절한 과학 교과 표현('과학적 사실' 등)이 포함되었습니다.")
     if _META_LEAK_RE.search(stem) or any(_META_LEAK_RE.search(c) for c in cleaned_choices):
         issues.append("출제 프롬프트 메타 문구가 문항 본문 또는 선지에 노출되었습니다.")
 

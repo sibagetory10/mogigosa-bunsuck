@@ -135,12 +135,14 @@ def generate_study_material_variant_question(
     bogi_truth_count_hint: int | None = None,
 ) -> tuple[QuestionRecord, RewrittenQuestion]:
     """학습지 쌍둥이 변형 또는 세부 개념 전담 신규 5지선다 출제를 2-Gate(구조·플레이스홀더·금지용어 + Blind Solver) 검증과 함께 생성한다."""
+    if str(subject_category) == "한국사":
+        raise ValueError("한국사 변형은 [한국사] 페이지의 연표 기반 엔진(src/history_v1)에서 출제합니다.")
     eff_model = resolve_api_model_name(model_name)
     client = _build_client(api_key, timeout_seconds=75)
     is_twin_mode = seed_question is not None
     eff_format = (question_format or (slot_plan.question_format if slot_plan else "")).strip()
     if not eff_format and not is_twin_mode:
-        eff_format = "일반 5지선다 추론형 (제시문·대화 분석)" if subject_category in ("사회", "한국사") else "자료·실험·조건 해석형"
+        eff_format = "일반 5지선다 추론형 (제시문·대화 분석)" if subject_category == "사회" else "자료·실험·조건 해석형"
     use_crop_image = bool(is_twin_mode and keep_original_figure and crop_png_bytes)
 
     def _invoke_draft(correction_note: str = "") -> StudyMaterialVariantDraft:

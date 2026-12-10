@@ -59,6 +59,15 @@ ENGLISH_TRANSFORM_TYPES: tuple[str, ...] = (
     "요약문 완성 ((A), (B))",
 )
 
+# 한국사 연표 변형 1차 유형 (정답은 파이썬이 연표 정본 연도로 결정, src/history_v1/)
+KOREAN_HISTORY_TRANSFORM_TYPES: tuple[str, ...] = (
+    "사건 순서 나열",
+    "두 사건 사이 시기의 사실",
+    "사건 이전/이후의 사실",
+    "연표 구간 고르기",
+    "왕·정부 재위/집권 시기의 사실",
+)
+
 
 def _coerce_grade_int(value: Any) -> int:
     if isinstance(value, bool):

@@ -27,6 +27,7 @@ from src.ui.common import (
     settle_credits,
     try_reserve_credits,
 )
+from src.ui.concept_scope import HISTORY_MOVED_NOTICE
 from src.ui.context import AppContext
 from src.ui_styles import render_page_header
 from src.ui.tab2_concept_extract import _render_concept_matching_and_extract_section
@@ -200,7 +201,7 @@ def _render_tab2_shared_concept_db_panel(ctx: AppContext) -> None:
 
 def _render_tab2_direct_pdf_panel(ctx: AppContext) -> None:
     concept_file = st.file_uploader(
-        "통합과학·통합사회·한국사·공통수학 등 개념서/교과서 PDF 업로드",
+        "통합과학·통합사회·공통수학 등 개념서/교과서 PDF 업로드",
         type=["pdf"],
         key="tab2_concept_pdf",
     )
@@ -341,6 +342,7 @@ def render_concept_workspace_page(ctx: AppContext) -> None:
         "수·사·과·한",
         "개념서·학습지 범위로 기출을 개조하거나 변형 문제를 만듭니다.",
     )
+    st.info(HISTORY_MOVED_NOTICE, icon=":material/history_edu:")
 
     _pending_sm = st.session_state.pop("_pending_tab2_study_material_handoff", None)
     if isinstance(_pending_sm, dict) and _pending_sm.get("material_id"):

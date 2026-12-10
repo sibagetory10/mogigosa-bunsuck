@@ -11,6 +11,7 @@ NAV_ICONS: dict[str, str] = {
     "concept": ":material/calculate:",
     "english": ":material/translate:",
     "korean": ":material/menu_book:",
+    "history": ":material/history_edu:",
     "solve": ":material/edit_document:",
     "my_exams": ":material/folder_special:",
     "vocab": ":material/dictionary:",
@@ -59,6 +60,11 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
         from src.ui.tab2_korean import render_korean_workspace_page
 
         render_korean_workspace_page(ctx)
+
+    def _page_history() -> None:
+        from src.ui.tab2_history import render_history_workspace_page
+
+        render_history_workspace_page(ctx)
 
     def _page_solve() -> None:
         from src.ui.exam_studio import render_exam_studio_page
@@ -115,6 +121,12 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
         icon=NAV_ICONS["korean"],
         url_path="korean",
     )
+    p_history = st.Page(
+        _page_history,
+        title="한국사",
+        icon=NAV_ICONS["history"],
+        url_path="history",
+    )
     p_solve = st.Page(
         _page_solve,
         title=solve_title,
@@ -165,6 +177,7 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
         "concept": p_concept,
         "english": p_english,
         "korean": p_korean,
+        "history": p_history,
         "solve": p_solve,
         "my_exams": p_my_exams,
         "vocab": p_vocab,
@@ -174,7 +187,7 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
     }
 
     nav_groups: dict[str, list[Any]] = {
-        "출제 · 풀이": [p_home, p_concept, p_english, p_korean, p_solve],
+        "출제 · 풀이": [p_home, p_concept, p_english, p_korean, p_history, p_solve],
         "보관함": [p_my_exams, p_vocab, p_lessons],
         "자료 DB": [p_exam_db, p_material_db],
     }

@@ -20,6 +20,7 @@ concept_db/
 !data/curriculum_2022.json
 !data/curriculum_2022_moe_seed.json
 !data/csat_vocab_seed.json
+!data/korean_history_timeline.json
 
 # OS & editor artifacts
 .DS_Store

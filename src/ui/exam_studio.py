@@ -38,16 +38,24 @@ def _compute_pdf_defaults(matched_items: list[dict[str, Any]]) -> tuple[str, boo
         or bool(it.get("korean_meta"))
         for it in matched_items
     )
+    is_all_hist = bool(matched_items) and all(
+        getattr(it.get("rewritten"), "subject_domain", "") == "한국사" or bool(it.get("history_meta"))
+        for it in matched_items
+    )
     default_title = (
         "수능·모의고사 영어 지문 맞춤형 변형 모의고사"
         if is_all_eng
         else (
             "수능·모의고사 국어 지문 세트 맞춤형 변형 모의고사"
             if is_all_kor
-            else "2022 개정 교육과정 개념서 맞춤형 기출 모의고사"
+            else (
+                "한국사 연표 기반 맞춤형 변형 모의고사"
+                if is_all_hist
+                else "2022 개정 교육과정 개념서 맞춤형 기출 모의고사"
+            )
         )
     )
-    return default_title, is_all_eng, is_all_kor, not (is_all_eng or is_all_kor)
+    return default_title, is_all_eng, is_all_kor, not (is_all_eng or is_all_kor or is_all_hist)
 
 
 def _compute_pdf_sig(

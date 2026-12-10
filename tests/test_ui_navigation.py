@@ -105,6 +105,23 @@ class UINavigationTests(unittest.TestCase):
                     render_english_workspace_page(ctx)
                 elif mode == "korean":
                     render_korean_workspace_page(ctx)
+                elif mode == "history":
+                    from src.ui.tab2_history import render_history_workspace_page
+
+                    render_history_workspace_page(ctx)
+                elif mode == "solve_history":
+                    from src.history_v1.pipeline import generate_history_question
+                    from src.models import KOREAN_HISTORY_TRANSFORM_TYPES
+                    from src.ui.tab2_history_runner import build_history_item
+
+                    h_items = []
+                    for h_i, h_t in enumerate(KOREAN_HISTORY_TRANSFORM_TYPES):
+                        h_res = generate_history_question(
+                            "", eras=["modern_opening", "colonial"], target_type=h_t, seed=40 + h_i, use_llm=False
+                        )
+                        h_items.append(build_history_item(h_i, h_res.rw, h_res.plan))
+                    st.session_state["matched_items"] = h_items
+                    render_exam_studio_page(ctx)
                 elif mode == "solve_empty":
                     st.session_state["matched_items"] = []
                     render_exam_studio_page(ctx)
@@ -159,6 +176,8 @@ class UINavigationTests(unittest.TestCase):
                 "concept",
                 "english",
                 "korean",
+                "history",
+                "solve_history",
                 "solve_empty",
                 "solve_items",
                 "my_exams",

@@ -109,6 +109,10 @@ def _build_stem_blocks_html(
 ) -> str:
     if is_english:
         return _build_english_stem_blocks_html(stem_text)
+    from src.history_v1.render import build_history_stem_html, is_history_stem
+
+    if is_history_stem(stem_text):
+        return build_history_stem_html(stem_text, pdf=True)
     fmt = (lambda s: render_korean_inline_html(s, bold_to_underline=False)) if is_korean else _esc_pdf
     blocks = split_stem_blocks(stem_text)
     parts: list[str] = []
@@ -334,6 +338,11 @@ def _is_korean_item_dict(item: dict[str, Any]) -> bool:
         or getattr(rw, "subject_domain", "") == "국어"
         or bool(item.get("korean_meta"))
     )
+
+
+def _is_history_item_dict(item: dict[str, Any]) -> bool:
+    rw = item.get("rewritten")
+    return getattr(rw, "subject_domain", "") == "한국사" or bool(item.get("history_meta"))
 
 
 def _format_english_source_text(q: QuestionRecord) -> str:

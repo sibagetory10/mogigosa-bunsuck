@@ -37,6 +37,13 @@ from src.ui.common import (
     settle_credits,
     try_reserve_credits,
 )
+from src.ui.concept_scope import (
+    CONCEPT_EXTRACT_SUBJECT_OPTIONS,
+    CONCEPT_WORKSPACE_SUBJECTS,
+    HISTORY_MOVED_NOTICE,
+    filter_concept_extract_candidates,
+    is_history_whitelist,
+)
 from src.ui.context import AppContext
 from src.ui.navigation import navigate_to
 from src.ui_styles import render_chips
@@ -99,12 +106,14 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
         tab2_max_batch = get_max_batch_questions(ctx.current_user)
 
         with st.container(border=True):
-            subj_options = ["전체", "수학", "사회", "과학", "한국사"]
+            subj_options = list(CONCEPT_EXTRACT_SUBJECT_OPTIONS)
+            if is_history_whitelist(whitelist.subject_guess or "", whitelist.book_title or ""):
+                st.info(HISTORY_MOVED_NOTICE)
             wl_sig = f"{whitelist.book_title}::{whitelist.subject_guess}::{len(whitelist.units)}"
             if st.session_state.get("_tab2_last_wl_subj_sig") != wl_sig:
                 st.session_state["_tab2_last_wl_subj_sig"] = wl_sig
                 inferred_subj = infer_subject_category(whitelist.subject_guess or "", whitelist.book_title or "", default="과학")
-                if inferred_subj in ("수학", "사회", "과학", "한국사"):
+                if inferred_subj in CONCEPT_WORKSPACE_SUBJECTS:
                     st.session_state["tab2_extract_filter_subject"] = inferred_subj
             if st.session_state.get("tab2_extract_filter_subject") not in subj_options:
                 st.session_state["tab2_extract_filter_subject"] = "전체"
@@ -159,26 +168,13 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                 elif not db_list:
                     st.warning("저장된 기출 DB가 비어 있습니다. [기출 DB]에서 모의고사를 먼저 수집해 주세요.")
                 else:
-                    # 1차 메타데이터 필터링 (비영어·비국어 과목 전용 · 과거 '사회'로 저장된 한국사 문항 호환 포함)
-                    candidates: list[QuestionRecord] = []
-                    for r in db_list:
-                        if r.subject_category in ("영어", "국어"):
-                            continue
-                        is_history_rec = (
-                            r.subject_category == "한국사"
-                            or "한국사" in (r.curriculum_subject or "")
-                            or "한국사" in (r.exam_name or "")
-                        )
-                        eff_subj_cat = "한국사" if is_history_rec else r.subject_category
-                        if filter_subject != "전체" and eff_subj_cat != filter_subject:
-                            continue
-                        if filter_grade == "고1 이하" and r.min_grade > 1:
-                            continue
-                        if filter_grade == "고2 이하" and r.min_grade > 2:
-                            continue
-                        if only_single and not r.is_single_concept:
-                            continue
-                        candidates.append(r)
+                    # 1차 메타데이터 필터링 (수학·사회·과학 전용 · 한국사는 [한국사] 페이지로 이관되어 과거 '사회' 저장분까지 제외)
+                    candidates: list[QuestionRecord] = filter_concept_extract_candidates(
+                        db_list,
+                        filter_subject=filter_subject,
+                        filter_grade=filter_grade,
+                        only_single=only_single,
+                    )
 
                     candidates = dedup_common_exam_records(candidates)
 

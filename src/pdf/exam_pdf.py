@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pymupdf
 from PIL import Image
 
+from src.history_v1.render import build_history_stem_chunks, is_history_stem
 from src.models import ConceptWhitelist
 
 if TYPE_CHECKING:
@@ -29,6 +30,7 @@ from src.pdf.exam_pdf_blocks import (
     _format_quick_ref_for_item,
     _get_exam_pdf_css_and_archive,
     _is_english_item_dict,
+    _is_history_item_dict,
     _is_korean_item_dict,
     _measure_html_height,
     _resolve_korean_item_passage_info,
@@ -314,6 +316,9 @@ def _render_answer_and_explanation_pages(
             elif is_kor_item:
                 exp_body = render_korean_inline_html(exp_txt)
                 badge = getattr(rewritten, "target_question_type", "") or "수능형 국어 변형"
+            elif _is_history_item_dict(item):
+                exp_body = _esc_pdf(exp_txt)
+                badge = f"한국사 연표 변형 · {getattr(rewritten, 'target_question_type', '') or ''}".rstrip(" ·")
             elif item.get("study_material_meta"):
                 sm_m = item["study_material_meta"]
                 exp_body = _esc_pdf(exp_txt)
@@ -341,6 +346,8 @@ def _render_answer_and_explanation_pages(
             src_meta_str = _format_english_source_text(q)
         elif is_kor_item:
             src_meta_str = _format_korean_source_text(q, item)
+        elif _is_history_item_dict(item):
+            src_meta_str = f"{q.exam_name}"
         elif item.get("study_material_meta"):
             sm_m = item["study_material_meta"]
             if isinstance(sm_m, dict) and sm_m.get("seed_kind") == "twin":
@@ -610,6 +617,10 @@ def generate_custom_exam_pdf(
                 chunks.extend(eng_chunks[1:])
             else:
                 chunks.append(hdr_html)
+        elif is_history_stem(stem_txt):
+            hist_chunks = build_history_stem_chunks(stem_txt)
+            chunks.append(hdr_html + (hist_chunks[0] if hist_chunks else ""))
+            chunks.extend(hist_chunks[1:])
         else:
             blocks = split_stem_blocks(stem_txt)
             first_chunk_done = False
@@ -752,6 +763,10 @@ def generate_custom_exam_pdf(
                 sec_tag = f"{sec_disp}({sub_disp})" if sub_disp and sub_disp not in sec_disp else sec_disp
                 badge_lbl = f"수능형 변형 · {html.escape(t_type)}"
                 meta_lbl = f"{html.escape(sec_tag)} · {html.escape(_format_korean_source_text(q, item))}"
+            elif _is_history_item_dict(item):
+                t_type = (getattr(rewritten, "target_question_type", "") or "").strip()
+                badge_lbl = f"한국사 연표 변형 · {html.escape(t_type)}" if t_type else "한국사 연표 변형"
+                meta_lbl = html.escape(q.exam_name)
             elif item.get("study_material_meta"):
                 sm_m = item["study_material_meta"]
                 t_type = (getattr(rewritten, "target_question_type", "") or "").strip()

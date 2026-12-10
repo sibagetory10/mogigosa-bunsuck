@@ -10,6 +10,7 @@ import streamlit as st
 from src.auth import (
     CREDIT_COST_CONCEPT_REWRITE,
     CREDIT_COST_ENGLISH_VARIANT,
+    CREDIT_COST_HISTORY_VARIANT,
     MAX_CHAT_TURNS_PER_QUESTION,
     consume_daily_free_ai_quota,
     refund_daily_free_ai_quota,
@@ -47,6 +48,12 @@ def _handle_ai_explanation_click(
 ) -> None:
     if not active_gemini_key:
         st.error(f"사용 가능한 Gemini API 키({active_key_label})가 설정되지 않았습니다.")
+        return
+
+    if getattr(rw, "subject_domain", "") == "한국사":
+        from src.ui.tab2_history_actions import handle_history_explanation
+
+        handle_history_explanation(ctx, q, rw, active_gemini_key, uname_quiz)
         return
 
     if is_eng_item:
@@ -158,6 +165,11 @@ def _handle_regen_question_click(
 ) -> None:
     if not active_gemini_key:
         st.error(f"사용 가능한 Gemini API 키({active_key_label})가 설정되지 않았습니다.")
+        return
+    if getattr(rw, "subject_domain", "") == "한국사" or item.get("history_meta"):
+        from src.ui.tab2_history_actions import handle_history_regen
+
+        handle_history_regen(ctx, seq_num, item, q, rw, active_gemini_key, uname_quiz, regen_cost)
         return
     if not is_eng_item and not is_kor_item and eff_whitelist is None:
         st.error("개념서 또는 학습지 화이트리스트가 필요합니다.")
@@ -348,7 +360,12 @@ def render_question_ai_actions_and_chat(
     selected_model: str,
 ) -> None:
     """AI 해설, 개별 문항 재변환 버튼 및 1:1 추가 질문 채팅 UI를 렌더링한다."""
-    regen_cost = CREDIT_COST_ENGLISH_VARIANT if is_eng_item else CREDIT_COST_CONCEPT_REWRITE
+    is_hist_item = getattr(rw, "subject_domain", "") == "한국사" or bool(item.get("history_meta"))
+    regen_cost = (
+        CREDIT_COST_HISTORY_VARIANT
+        if is_hist_item
+        else (CREDIT_COST_ENGLISH_VARIANT if is_eng_item else CREDIT_COST_CONCEPT_REWRITE)
+    )
     uname_quiz = ctx.current_user.username if ctx.current_user is not None else ""
     ai_col1, ai_col2, _ = st.columns([1.05, 1.2, 1.55])
 
@@ -405,7 +422,7 @@ def render_question_ai_actions_and_chat(
         else (
             "✨ **수능 국어 지문 근거 AI 맞춤 해설**"
             if is_kor_item
-            else "✨ **개념서 범위 기준 AI 맞춤 해설**"
+            else ("✨ **한국사 연표 근거 AI 맞춤 해설**" if is_hist_item else "✨ **개념서 범위 기준 AI 맞춤 해설**")
         )
     )
     st.info(exp_banner_title)
@@ -443,7 +460,8 @@ def render_question_ai_actions_and_chat(
     if not (send_chat and followup_q.strip()):
         return
 
-    if not active_gemini_key or (not is_eng_item and not is_kor_item and eff_whitelist is None):
+    is_hist_chat = getattr(rw, "subject_domain", "") == "한국사"
+    if not active_gemini_key or (not is_eng_item and not is_kor_item and not is_hist_chat and eff_whitelist is None):
         st.error(f"사용 가능한 Gemini API 키({active_key_label})가 필요합니다.")
         return
 
@@ -456,7 +474,16 @@ def render_question_ai_actions_and_chat(
     with st.spinner("답변 생성 중..."):
         try:
             with _usage_scope(ctx):
-                if is_eng_item:
+                if is_hist_chat:
+                    from src.history_v1.tutor import chat_followup_with_history
+
+                    reply = chat_followup_with_history(
+                        api_key=active_gemini_key,
+                        rw=rw,
+                        chat_history=q_chat_history[-10:-1],
+                        user_query=followup_q.strip(),
+                    )
+                elif is_eng_item:
                     from src.gemini import chat_followup_with_english
 
                     reply = chat_followup_with_english(

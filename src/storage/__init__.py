@@ -19,6 +19,7 @@ from src.storage.base import (
 from src.storage.english_pool_store import EnglishPoolStoreMixin
 from src.storage.exam_maintenance import ExamMaintenanceMixin
 from src.storage.exam_store import ExamStoreMixin
+from src.storage.history_pool_store import HistoryPoolStoreMixin
 from src.storage.korean_pool_store import KoreanPoolStoreMixin
 from src.storage.lesson_store import LessonStoreMixin
 from src.storage.payment_store import PaymentStoreMixin
@@ -35,6 +36,7 @@ class StorageManager(
     PaymentStoreMixin,
     EnglishPoolStoreMixin,
     KoreanPoolStoreMixin,
+    HistoryPoolStoreMixin,
     AnalysisPoolStoreMixin,
     VocabStoreMixin,
     StudyMaterialStoreMixin,

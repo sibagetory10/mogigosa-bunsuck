@@ -204,6 +204,7 @@ def _render_single_quiz_question_card(
             or getattr(rw, "subject_domain", "") == "국어"
             or bool(item.get("korean_meta"))
         )
+        is_hist_item = getattr(rw, "subject_domain", "") == "한국사" or bool(item.get("history_meta"))
         eng_target_type = (
             (getattr(rw, "target_question_type", "") if rw is not None else "")
             or (item.get("english_meta") or {}).get("target_type", "")
@@ -233,6 +234,8 @@ def _render_single_quiz_question_card(
                 header_title = f"영어 · {eng_target_type}"
             elif is_kor_item:
                 header_title = f"국어({kor_sec_lbl}) · {kor_target_type}"
+            elif is_hist_item:
+                header_title = f"한국사 · {kor_target_type}"
             else:
                 header_title = f"{q.curriculum_subject} · {q.unit_name}"
             st.markdown(
@@ -255,6 +258,8 @@ def _render_single_quiz_question_card(
                     else f"출처: {q.exam_name} [{kor_gid}번]"
                 )
                 st.caption(kor_src_caption)
+            elif is_hist_item:
+                st.caption(f"출처: {q.exam_name} · 연표 정본 기반 출제")
             elif sm_meta:
                 st.caption(f"출처 학습지: {q.exam_name} · 핵심 원리: {', '.join(q.core_principles)}")
             else:
@@ -266,6 +271,8 @@ def _render_single_quiz_question_card(
                     badge_txt = f"✨ 수능형 변형 · {_html.escape(eng_target_type)}"
                 elif is_kor_item:
                     badge_txt = f"✨ 수능형 변형 · {_html.escape(kor_target_type)}"
+                elif is_hist_item:
+                    badge_txt = "✨ 한국사 연표 변형"
                 elif sm_meta:
                     badge_txt = (
                         "✨ 학습지 쌍둥이 변형"
@@ -337,7 +344,7 @@ def _render_single_quiz_question_card(
             )
 
         current_ans = st.session_state["user_answers"].get(q.id, "")
-        is_mc = True if (is_eng_item or is_kor_item) else is_multiple_choice_question(q, rw)
+        is_mc = True if (is_eng_item or is_kor_item or is_hist_item) else is_multiple_choice_question(q, rw)
         if is_mc:
             st.markdown("<div class='omr-row'>", unsafe_allow_html=True)
             omr_cols = st.columns(5)

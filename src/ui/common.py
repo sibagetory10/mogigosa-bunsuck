@@ -416,6 +416,10 @@ def _render_rewritten_card_html(rw: RewrittenQuestion) -> str:
     """개조 문항의 <자료>·<보기> 분리 박스, 화학식 첨자(영어/국어 전용 렌더러 분기), 선지 HTML을 모던 학습지 스타일로 조립한다."""
     if getattr(rw, "subject_domain", "") == "영어":
         return _render_english_rewritten_card_html(rw)
+    if getattr(rw, "subject_domain", "") == "한국사":
+        from src.history_v1.render import render_history_card_html
+
+        return render_history_card_html(rw)
     from src.text_formatter import (
         format_chemical_scripts,
         render_korean_inline_html,
@@ -642,6 +646,7 @@ def _serialize_matched_items(items: list[dict[str, Any]]) -> list[dict[str, Any]
                 "concept_reference": str(it.get("concept_reference") or ""),
                 "english_meta": dict(it.get("english_meta") or {}) if it.get("english_meta") else None,
                 "korean_meta": dict(it.get("korean_meta") or {}) if it.get("korean_meta") else None,
+                "history_meta": dict(it.get("history_meta") or {}) if it.get("history_meta") else None,
                 "study_material_meta": dict(it.get("study_material_meta") or {}) if it.get("study_material_meta") else None,
             }
         )
@@ -694,6 +699,7 @@ def _deserialize_matched_items(raw_items: list[dict[str, Any]], storage: Storage
                 "concept_reference": str(raw.get("concept_reference") or ""),
                 "english_meta": raw.get("english_meta"),
                 "korean_meta": raw.get("korean_meta"),
+                "history_meta": raw.get("history_meta"),
                 "study_material_meta": sm_meta,
             }
         )
