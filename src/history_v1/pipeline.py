@@ -13,10 +13,10 @@ from src.english_v3.transport import build_v3_client, call_structured_v3
 from src.gemini.usage import submit_with_usage_context
 from src.history_v1.assembler import (
     HistoryAssemblyError,
-    UNDERLINE_TARGETS,
     assemble_history_question,
     build_instruction,
     build_template_wording,
+    regime_underline_target,
 )
 from src.history_v1.blind_validator import run_history_blind_solver_gate
 from src.history_v1.routing import get_history_routing_rule
@@ -145,7 +145,7 @@ def _target_lines(tl: HistoryTimeline, plan: QuestionPlan) -> tuple[list[str], l
     mats: list[str] = []
     if plan.family == "regime":
         rg = tl.regimes[plan.regime_code]
-        need = UNDERLINE_TARGETS.get(rg.kind, "(가)")
+        need = regime_underline_target(rg.kind)
         mats.append(
             f"- id={rg.code} | 숨길 이름: {', '.join(rg.aliases)} | 묘사 대상: {rg.name}의 특징(그 시기 개별 사건이 아닌 통치·인물 특징) | "
             f"단서: {', '.join(rg.keywords)} | 참고: {rg.clue} | 필수: 문구 안에 '{need}'를 정확히 1번 포함"

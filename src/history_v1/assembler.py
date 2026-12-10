@@ -15,7 +15,14 @@ from src.history_v1.timeline import HistoryEvent, HistoryTimeline
 from src.models.concept import RewrittenQuestion
 from src.text_formatter.general import CIRCLED_NUMS
 
+# 재위·집권 유형에서 발문이 가리키는 밑줄 표현 (조립·문구 프롬프트·Gate 1이 모두 이 정의를 참조)
 UNDERLINE_TARGETS: dict[str, str] = {"rule": "이 시기", "government": "정부"}
+DEFAULT_UNDERLINE_TARGET = "(가)"
+
+
+def regime_underline_target(kind: str) -> str:
+    """재위·집권 구간 종류(kind)별로 자료에 반드시 들어가야 하는 표현을 돌려준다."""
+    return UNDERLINE_TARGETS.get(kind, DEFAULT_UNDERLINE_TARGET)
 
 
 class HistoryAssemblyError(ValueError):
@@ -61,7 +68,7 @@ def build_template_wording(tl: HistoryTimeline, plan: QuestionPlan) -> HistoryWo
 
 
 def _underline_regime_target(text: str, kind: str) -> str:
-    target = UNDERLINE_TARGETS.get(kind)
+    target = UNDERLINE_TARGETS.get(kind)  # 기본값 '(가)'는 표지라서 밑줄을 긋지 않는다
     if not target or f"<u>{target}</u>" in text:
         return text
     return text.replace(target, f"<u>{target}</u>", 1)
@@ -171,23 +178,18 @@ def assemble_history_question(
         parts += ["", "<연표>", *_timeline_lines(tl, plan), "</연표>"]
     stem = "\n".join(parts).strip()
 
-    rng = random.Random(int(plan.seed) * 7919 + 17)
+    order = choice_event_order(plan)
     if plan.family == "order":
-        opts = [" - ".join(seq) for seq in plan.order_choices]
-        correct_txt = opts[0]
-        rng.shuffle(opts)
-        choices = opts
-        ans = str(choices.index(correct_txt) + 1)
+        choices = order
+        ans = str(order.index(" - ".join(plan.order_choices[0])) + 1)
     elif plan.family == "interval":
-        choices = list(INTERVAL_LABELS)
+        choices = order
         ans = str(plan.interval_index + 1)
     else:
         ch_by_id = {b.event_id: b.text.strip() for b in wording.choices}
         miss_c = [c for c in plan.choice_ids if c not in ch_by_id]
         if miss_c:
             raise HistoryAssemblyError(f"선지 문구 누락 event_id: {', '.join(miss_c)}")
-        order = list(plan.choice_ids)
-        rng.shuffle(order)
         choices = [ch_by_id[c] for c in order]
         ans = str(order.index(plan.correct_id) + 1)
 
@@ -203,9 +205,14 @@ def assemble_history_question(
     )
 
 
+def _choice_rng(plan: QuestionPlan) -> random.Random:
+    """선지 셔플 난수 규칙의 유일한 정의 (seed에서 결정적으로 만든다)."""
+    return random.Random(int(plan.seed) * 7919 + 17)
+
+
 def choice_event_order(plan: QuestionPlan) -> list[str]:
-    """assemble_history_question과 같은 seed 규칙으로 선지 순서(event_id 또는 순열 문자열)를 재현한다."""
-    rng = random.Random(int(plan.seed) * 7919 + 17)
+    """선지 순서(event_id 또는 순열 문자열)를 정한다. 조립기와 Gate 1 재계산이 모두 이 함수만 쓴다."""
+    rng = _choice_rng(plan)
     if plan.family == "order":
         opts = [" - ".join(seq) for seq in plan.order_choices]
         rng.shuffle(opts)

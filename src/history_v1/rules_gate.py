@@ -12,7 +12,7 @@ from __future__ import annotations
 import itertools
 import re
 
-from src.history_v1.assembler import choice_event_order
+from src.history_v1.assembler import choice_event_order, regime_underline_target
 from src.history_v1.routing import DISTRACTOR_MARGIN_YEARS, is_advanced_difficulty
 from src.history_v1.schemas import HistoryWordingSpec
 from src.history_v1.selector import MATERIAL_LABELS, QuestionPlan
@@ -337,7 +337,7 @@ def validate_history_question(
     if plan.family == "regime" and plan.regime_code in tl.regimes:
         rg = tl.regimes[plan.regime_code]
         reg_txt = next((b.text for b in wording.materials if b.event_id == rg.code), "")
-        need = {"rule": "이 시기", "government": "정부"}.get(rg.kind, "(가)")
+        need = regime_underline_target(rg.kind)
         if need not in reg_txt:
             errs.append(f"자료[{rg.code}]: 발문이 가리키는 '{need}' 표현이 자료에 없음")
     for b in wording.choices:
