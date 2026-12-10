@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import random
 from datetime import datetime, timedelta
@@ -176,7 +177,8 @@ class HistoryPoolStoreMixin:
         plan = entry.get("plan")
         if not _is_valid_cached_history_question(rw) or not isinstance(plan, dict):
             return None
-        return rw, dict(plan)
+        # QuestionPlan.from_dict는 리스트를 그대로 쓰므로 깊은 복사해 캐시 항목과 공유하지 않는다.
+        return rw, copy.deepcopy(plan)
 
     def get_cached_history_question(
         self, cache_key: str, username: str = ""

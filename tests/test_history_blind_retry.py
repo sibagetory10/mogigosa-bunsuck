@@ -186,7 +186,7 @@ class BackoffHelperTests(unittest.TestCase):
 
     def test_transient_classification(self) -> None:
         self.assertTrue(is_transient_api_error(RuntimeError("429 RESOURCE_EXHAUSTED")))
-        self.assertTrue(is_transient_api_error(ValueError("bad json")))
+        self.assertFalse(is_transient_api_error(ValueError("bad json")), "파싱 실패는 transport 재시도에만 맡긴다")
         self.assertFalse(is_transient_api_error(RuntimeError("403 PERMISSION_DENIED")))
         self.assertFalse(is_transient_api_error(KeyError("x")))
 

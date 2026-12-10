@@ -181,12 +181,10 @@ def _plan_before_after(tl: HistoryTimeline, pool: list[HistoryEvent], plan: Ques
     raise HistoryPlanError("기준 사건 이전/이후로 정답·오답을 나눌 수 있는 사건이 부족합니다.")
 
 
-def _interval_bounds_for(
-    pool: list[HistoryEvent], target: HistoryEvent, slot: int, gap: int, rng: random.Random, tries: int = 40
+def _interval_bounds_from(
+    befores: list[HistoryEvent], afters: list[HistoryEvent], target: HistoryEvent, slot: int, gap: int,
+    rng: random.Random, tries: int,
 ) -> list[HistoryEvent] | None:
-    """사건 target이 slot번째 구간((가)=0)에 들어가도록 연표 경계 6개를 고른다. 못 고르면 None."""
-    befores = [e for e in pool if e.id != target.id and e.last.y < target.start.y]
-    afters = [e for e in pool if e.id != target.id and e.start.y > target.last.y]
     if len(befores) < slot + 1 or len(afters) < 5 - slot:
         return None
     for _ in range(tries):
@@ -203,6 +201,26 @@ def _interval_bounds_for(
     return None
 
 
+def _interval_bounds_for(
+    pool: list[HistoryEvent], target: HistoryEvent, slot: int, gap: int, rng: random.Random,
+    avoid: set[str] | None = None, tries: int = 40,
+) -> list[HistoryEvent] | None:
+    """사건 target이 slot번째 구간((가)=0)에 들어가도록 연표 경계 6개를 고른다. 못 고르면 None.
+
+    경계 사건도 avoid(배치 앞 문항·재생성 전 문항의 사건)를 먼저 빼고 고르며, 후보가 모자랄 때만 허용한다.
+    """
+    befores = [e for e in pool if e.id != target.id and e.last.y < target.start.y]
+    afters = [e for e in pool if e.id != target.id and e.start.y > target.last.y]
+    if avoid:
+        pref_b = [e for e in befores if e.id not in avoid]
+        pref_a = [e for e in afters if e.id not in avoid]
+        if (len(pref_b), len(pref_a)) != (len(befores), len(afters)):
+            found = _interval_bounds_from(pref_b, pref_a, target, slot, gap, rng, tries)
+            if found is not None:
+                return found
+    return _interval_bounds_from(befores, afters, target, slot, gap, rng, tries)
+
+
 def _plan_interval(tl: HistoryTimeline, pool: list[HistoryEvent], plan: QuestionPlan, rng: random.Random, avoid: set[str]) -> None:
     """정답 구간 번호를 먼저 균등하게 뽑고, 그 구간에 들어가는 사건과 경계를 맞춰 고른다 (정답 쏠림 방지).
 
@@ -217,7 +235,7 @@ def _plan_interval(tl: HistoryTimeline, pool: list[HistoryEvent], plan: Question
         order = list(targets)
         rng.shuffle(order)
         for target in order:
-            bounds = _interval_bounds_for(pool, target, slot, gap, rng)
+            bounds = _interval_bounds_for(pool, target, slot, gap, rng, avoid)
             if bounds is None:
                 continue
             plan.material_ids = [target.id]

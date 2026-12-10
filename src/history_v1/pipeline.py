@@ -22,6 +22,7 @@ from src.history_v1.blind_validator import (
     BlindSolverUnavailable,
     call_with_backoff,
     is_fatal_api_error,
+    is_parse_failure,
     is_transient_api_error,
     run_history_blind_check,
 )
@@ -332,7 +333,8 @@ def generate_history_question(
                 raise
             # 호출 오류는 문항 결함이 아니므로 다음 프롬프트의 '탈락 사유'에 넣지 않는다.
             last_error = f"문구 생성 호출 실패: {str(exc)[:200]}"
-            last_was_api_error = is_transient_api_error(exc)
+            # HTTP 일시 오류(백오프 후에도 실패)와 파싱 실패(transport 재시도 후에도 실패) 모두 문항 결함이 아니므로 보류로 본다.
+            last_was_api_error = is_transient_api_error(exc) or is_parse_failure(exc)
             continue
         violations = validate_history_question(tl, active_plan, wording, rw)
         if is_template_fallback_eligible(violations):
@@ -500,7 +502,7 @@ def generate_batch_history_questions(
             for fut, idx in fut_map.items():
                 if idx not in results and idx not in errors:
                     fut.cancel()
-                    errors[idx] = "응답 시간 초과로 중단되었습니다. 해당 문항만 다시 시도해 주세요."
+                    errors[idx] = f"{HELD_PREFIX} 응답 시간 초과로 중단되었습니다. 해당 문항만 다시 시도해 주세요."
                     _tick()
     finally:
         executor.shutdown(wait=False, cancel_futures=True)

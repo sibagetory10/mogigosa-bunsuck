@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import random
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, TypeVar
@@ -43,10 +44,14 @@ BLIND_BACKOFF_BASE_SECONDS = 2.0
 BLIND_BACKOFF_MAX_SECONDS = 20.0
 
 _FATAL_MARKERS = ("401", "403", "api key not valid", "api_key_invalid", "unauthenticated", "permission_denied")
+# 백오프 대상은 HTTP 일시 오류(속도 제한·5xx·시간 초과·연결 오류)뿐이다.
+# 응답 파싱 실패(ValidationError·ValueError·빈 응답 RuntimeError)는 call_structured_v3의 파싱 재시도에만 맡긴다
+# (여기서 또 재시도하면 유료 호출이 곱으로 늘어난다).
+_TRANSIENT_STATUS_RE = re.compile(r"(?<![\w.])(?:429|500|502|503|504)(?![\w.])")
 _TRANSIENT_MARKERS = (
-    "429", "resource_exhausted", "rate limit", "rate_limit", "quota",
-    "500", "502", "503", "504", "unavailable", "overloaded", "internal",
-    "deadline", "timed out", "timeout", "connection", "reset by peer", "응답이 비어",
+    "resource_exhausted", "rate limit", "rate_limit", "quota exceeded", "exceeded your current quota",
+    "unavailable", "overloaded", "deadline_exceeded", "deadline exceeded", "timed out", "timeout",
+    "connection reset", "connection aborted", "connection refused", "connecterror", "reset by peer",
 )
 
 
@@ -82,14 +87,25 @@ def is_fatal_api_error(exc: BaseException) -> bool:
     return any(k in low for k in _FATAL_MARKERS)
 
 
+def is_parse_failure(exc: BaseException) -> bool:
+    """구조화 응답 파싱 실패(검증 오류·JSON 오류·빈 응답)인지 판단한다. 백오프 대상이 아니다."""
+    if isinstance(exc, ValidationError):
+        return True
+    msg = str(exc)
+    return isinstance(exc, (ValueError, RuntimeError)) and ("Invalid JSON" in msg or "응답이 비어" in msg)
+
+
 def is_transient_api_error(exc: BaseException) -> bool:
-    """재시도할 만한 호출 오류(속도 제한·서버 과부하·시간 초과·응답 파싱 실패)인지 판단한다."""
-    if is_fatal_api_error(exc):
+    """백오프로 다시 부를 HTTP 일시 오류(429·5xx·시간 초과·연결 오류)인지 판단한다.
+
+    파싱 실패와 우리 쪽 ValueError(HistoryGenerationError·HistoryPlanError 등)는 일시 오류가 아니다.
+    """
+    if is_fatal_api_error(exc) or is_parse_failure(exc):
         return False
-    if isinstance(exc, (ValidationError, TimeoutError, ConnectionError)):
+    if isinstance(exc, (TimeoutError, ConnectionError)):
         return True
     low = str(exc).lower()
-    return any(k in low for k in _TRANSIENT_MARKERS) or isinstance(exc, (ValueError, RuntimeError))
+    return bool(_TRANSIENT_STATUS_RE.search(low)) or any(k in low for k in _TRANSIENT_MARKERS)
 
 
 def call_with_backoff(
