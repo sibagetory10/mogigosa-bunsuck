@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import random
 import re
 from typing import TYPE_CHECKING, Any
 
-from src.storage.base import (
-    _GLOBAL_CACHE_LOCK,
-    _GLOBAL_JSON_CACHE,
-    _atomic_write_text,
-    _file_stat_sig,
+from src.storage.pool_common import (
+    append_unique_ids,
+    build_variant_id,
+    clean_dict_items,
+    clean_str_items,
+    read_json_dict,
+    save_json_dict,
 )
 
 if TYPE_CHECKING:
@@ -71,39 +72,11 @@ class EnglishPoolStoreMixin:
         return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:24]
 
     def _load_english_pool_unlocked(self) -> dict[str, list[dict[str, Any]]]:
-        if not self.english_pool_path.exists():
-            return {}
-        sig = _file_stat_sig(self.english_pool_path)
-        if sig is None or sig[1] == 0:
-            return {}
-        cache_key = f"eng_pool::{self.english_pool_path.resolve()}"
-        with _GLOBAL_CACHE_LOCK:
-            cached = _GLOBAL_JSON_CACHE.get(cache_key)
-            if cached is not None and cached[0] == sig:
-                return {k: [dict(it) for it in v] for k, v in cached[1].items()}
-        try:
-            data = json.loads(self.english_pool_path.read_text(encoding="utf-8"))
-            clean = {
-                str(k): [dict(it) for it in v if isinstance(it, dict)]
-                for k, v in (data if isinstance(data, dict) else {}).items()
-                if isinstance(v, list)
-            }
-            with _GLOBAL_CACHE_LOCK:
-                _GLOBAL_JSON_CACHE[cache_key] = (sig, clean)
-            return {k: [dict(it) for it in v] for k, v in clean.items()}
-        except Exception:
-            return {}
+        pool = read_json_dict(self.english_pool_path, "eng_pool", clean_dict_items)
+        return {k: [dict(it) for it in v] for k, v in pool.items()}
 
     def _save_english_pool_unlocked(self, pool: dict[str, list[dict[str, Any]]]) -> None:
-        raw = json.dumps(pool, ensure_ascii=False, indent=2)
-        _atomic_write_text(self.english_pool_path, raw, encoding="utf-8")
-        new_sig = _file_stat_sig(self.english_pool_path)
-        if new_sig is not None:
-            with _GLOBAL_CACHE_LOCK:
-                _GLOBAL_JSON_CACHE[f"eng_pool::{self.english_pool_path.resolve()}"] = (
-                    new_sig,
-                    {str(k): [dict(it) for it in v if isinstance(it, dict)] for k, v in pool.items() if isinstance(v, list)},
-                )
+        save_json_dict(self.english_pool_path, "eng_pool", pool, indent=2, cleaner=clean_dict_items)
 
     def load_english_pool(self) -> dict[str, list[dict[str, Any]]]:
         """저장된 영어 변형 풀(Pool) 전체를 안전하게 조회한다."""
@@ -155,43 +128,14 @@ class EnglishPoolStoreMixin:
     @staticmethod
     def build_english_variant_id(cache_key: str, rewritten_stem: str) -> str:
         """캐시 키와 변형 지문 본문 조합으로 개별 변형 문항 고유 ID를 생성한다."""
-        norm_stem = re.sub(r"\s+", " ", (rewritten_stem or "").strip())
-        return hashlib.sha256(f"{cache_key}||{norm_stem}".encode("utf-8")).hexdigest()[:24]
+        return build_variant_id(cache_key, rewritten_stem)
 
     def _load_user_english_history_unlocked(self) -> dict[str, list[str]]:
-        if not self.user_english_history_path.exists():
-            return {}
-        sig = _file_stat_sig(self.user_english_history_path)
-        if sig is None or sig[1] == 0:
-            return {}
-        cache_key = f"eng_hist::{self.user_english_history_path.resolve()}"
-        with _GLOBAL_CACHE_LOCK:
-            cached = _GLOBAL_JSON_CACHE.get(cache_key)
-            if cached is not None and cached[0] == sig:
-                return {k: list(v) for k, v in cached[1].items()}
-        try:
-            data = json.loads(self.user_english_history_path.read_text(encoding="utf-8"))
-            clean = {
-                str(k): [str(x) for x in v]
-                for k, v in (data if isinstance(data, dict) else {}).items()
-                if isinstance(v, list)
-            }
-            with _GLOBAL_CACHE_LOCK:
-                _GLOBAL_JSON_CACHE[cache_key] = (sig, clean)
-            return {k: list(v) for k, v in clean.items()}
-        except Exception:
-            return {}
+        history = read_json_dict(self.user_english_history_path, "eng_hist", clean_str_items)
+        return {k: list(v) for k, v in history.items()}
 
     def _save_user_english_history_unlocked(self, history: dict[str, list[str]]) -> None:
-        raw = json.dumps(history, ensure_ascii=False, indent=2)
-        _atomic_write_text(self.user_english_history_path, raw, encoding="utf-8")
-        new_sig = _file_stat_sig(self.user_english_history_path)
-        if new_sig is not None:
-            with _GLOBAL_CACHE_LOCK:
-                _GLOBAL_JSON_CACHE[f"eng_hist::{self.user_english_history_path.resolve()}"] = (
-                    new_sig,
-                    {str(k): [str(x) for x in v] for k, v in history.items() if isinstance(v, list)},
-                )
+        save_json_dict(self.user_english_history_path, "eng_hist", history, indent=2, cleaner=clean_str_items)
 
     def get_user_seen_english_variants(self, username: str) -> set[str]:
         """특정 계정이 이미 풀었거나 PDF로 생성한 영어 변형 문항 ID 집합을 반환한다."""
@@ -215,21 +159,14 @@ class EnglishPoolStoreMixin:
             return 0
         with self._lock:
             history = self._load_user_english_history_unlocked()
-            existing = list(history.get(uname) or [])
-            seen_set = set(existing)
-            added = 0
-            for cache_key, stem in pairs:
-                if not cache_key or not (stem or "").strip():
-                    continue
-                vid = self.build_english_variant_id(cache_key, stem)
-                if vid not in seen_set:
-                    seen_set.add(vid)
-                    existing.append(vid)
-                    added += 1
+            new_ids = [
+                self.build_english_variant_id(cache_key, stem)
+                for cache_key, stem in pairs
+                if cache_key and (stem or "").strip()
+            ]
+            existing, added = append_unique_ids(history.get(uname) or [], new_ids, max_history)
             if added == 0:
                 return 0
-            if len(existing) > max_history:
-                existing = existing[-max_history:]
             history[uname] = existing
             self._save_user_english_history_unlocked(history)
             return added

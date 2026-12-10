@@ -1,26 +1,35 @@
-"""한국사 연표 변형 문항 캐시 풀 (키: 시대·유형·사건 ID 집합·난이도·자료 형식) 및 계정별 중복 출제 방지 기록."""
+"""한국사 연표 변형 문항 캐시 풀 (키: 시대·유형·사건 ID 집합·난이도·자료 형식) 및 계정별 중복 출제 방지 기록.
+
+읽기는 공용 풀 모듈의 파일 서명 캐시를 그대로 쓰고(읽을 때마다 깊은 복사하지 않음), 쓰기는 바꿀 키의 리스트만 새로 만든다.
+풀 전체 크기는 HISTORY_POOL_MAX_ITEMS로 제한하고, 저장할 때 HISTORY_POOL_MAX_AGE_DAYS보다 오래된 항목과
+상한을 넘는 가장 오래된 항목을 정리한다.
+"""
 
 from __future__ import annotations
 
 import hashlib
-import json
 import random
-import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.storage.base import (
-    _GLOBAL_CACHE_LOCK,
-    _GLOBAL_JSON_CACHE,
-    _atomic_write_text,
-    _file_stat_sig,
+from src.storage.pool_common import (
+    append_unique_ids,
+    build_variant_id,
+    clean_dict_items,
+    clean_str_items,
+    read_json_dict,
+    save_json_dict,
 )
 
 if TYPE_CHECKING:
     from src.models import RewrittenQuestion
 
 CURRENT_HISTORY_POOL_VERSION = "h1"
+HISTORY_POOL_MAX_ITEMS = 3000
+HISTORY_POOL_MAX_AGE_DAYS = 180
+_POOL_TAG = "hist_pool"
+_SEEN_TAG = "hist_seen"
 
 
 def _is_valid_cached_history_question(rw: Any) -> bool:
@@ -35,6 +44,41 @@ def _is_valid_cached_history_question(rw: Any) -> bool:
         and len(choices) == 5
         and ans in ("1", "2", "3", "4", "5")
     )
+
+
+def _entry_stem(entry: dict[str, Any]) -> str:
+    return str((entry.get("rewritten") or {}).get("rewritten_stem") or "")
+
+
+def prune_history_pool(
+    pool: dict[str, list[dict[str, Any]]],
+    *,
+    max_items: int = HISTORY_POOL_MAX_ITEMS,
+    max_age_days: int = HISTORY_POOL_MAX_AGE_DAYS,
+    now: datetime | None = None,
+) -> tuple[dict[str, list[dict[str, Any]]], int]:
+    """오래된 항목(saved_at 기준)과 전체 상한을 넘는 가장 오래된 항목을 뺀 새 풀과 제거 수를 돌려준다 (입력은 바꾸지 않음).
+
+    saved_at이 없는 항목은 나이를 알 수 없으므로 정리 대상으로 본다.
+    """
+    cutoff = ((now or datetime.now()) - timedelta(days=max(1, int(max_age_days)))).isoformat(timespec="seconds")
+    flat: list[tuple[str, str, int]] = []
+    for key, items in pool.items():
+        for i, it in enumerate(items):
+            flat.append((str(it.get("saved_at") or ""), key, i))
+    keep = {(k, i) for ts, k, i in flat if ts and ts >= cutoff}
+    if len(keep) > max_items:
+        newest = sorted(((ts, k, i) for ts, k, i in flat if (k, i) in keep), reverse=True)[: max(0, int(max_items))]
+        keep = {(k, i) for _, k, i in newest}
+    removed = len(flat) - len(keep)
+    if removed == 0:
+        return pool, 0
+    out: dict[str, list[dict[str, Any]]] = {}
+    for key, items in pool.items():
+        kept = [it for i, it in enumerate(items) if (key, i) in keep]
+        if kept:
+            out[key] = kept
+    return out, removed
 
 
 class HistoryPoolStoreMixin:
@@ -69,45 +113,36 @@ class HistoryPoolStoreMixin:
 
     @staticmethod
     def build_history_variant_id(cache_key: str, rewritten_stem: str) -> str:
-        norm = re.sub(r"\s+", " ", (rewritten_stem or "").strip())
-        return hashlib.sha256(f"{cache_key}||{norm}".encode("utf-8")).hexdigest()[:24]
+        return build_variant_id(cache_key, rewritten_stem)
 
-    def _load_json_dict_unlocked(self, path: Path, tag: str) -> dict[str, list[Any]]:
-        if not path.exists():
-            return {}
-        sig = _file_stat_sig(path)
-        if sig is None or sig[1] == 0:
-            return {}
-        ck = f"{tag}::{path.resolve()}"
-        with _GLOBAL_CACHE_LOCK:
-            cached = _GLOBAL_JSON_CACHE.get(ck)
-            if cached is not None and cached[0] == sig:
-                return json.loads(json.dumps(cached[1]))
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
-        clean = {str(k): list(v) for k, v in (data if isinstance(data, dict) else {}).items() if isinstance(v, list)}
-        with _GLOBAL_CACHE_LOCK:
-            _GLOBAL_JSON_CACHE[ck] = (sig, clean)
-        return json.loads(json.dumps(clean))
+    def _read_history_pool_unlocked(self) -> dict[str, list[dict[str, Any]]]:
+        """캐시와 공유되는 읽기 전용 풀. 바꿀 때는 새 dict/list를 만든다."""
+        return read_json_dict(self.history_pool_path, _POOL_TAG, clean_dict_items)
 
-    def _save_json_dict_unlocked(self, path: Path, tag: str, payload: dict[str, list[Any]]) -> None:
-        _atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
-        new_sig = _file_stat_sig(path)
-        if new_sig is not None:
-            with _GLOBAL_CACHE_LOCK:
-                _GLOBAL_JSON_CACHE[f"{tag}::{path.resolve()}"] = (new_sig, json.loads(json.dumps(payload)))
+    def _read_history_seen_unlocked(self) -> dict[str, list[str]]:
+        return read_json_dict(self.user_history_seen_path, _SEEN_TAG, clean_str_items)
 
     def load_history_pool(self) -> dict[str, list[dict[str, Any]]]:
+        """풀 전체(관리·테스트용). 바깥 dict·리스트는 새 객체지만 항목 dict는 캐시와 공유하므로 바꾸지 말 것."""
         with self._lock:
-            return self._load_json_dict_unlocked(self.history_pool_path, "hist_pool")
+            return {k: list(v) for k, v in self._read_history_pool_unlocked().items()}
 
     def clear_history_pool(self) -> int:
         with self._lock:
-            pool = self._load_json_dict_unlocked(self.history_pool_path, "hist_pool")
-            removed = sum(len(v) for v in pool.values())
-            self._save_json_dict_unlocked(self.history_pool_path, "hist_pool", {})
+            removed = sum(len(v) for v in self._read_history_pool_unlocked().values())
+            save_json_dict(self.history_pool_path, _POOL_TAG, {}, indent=1, cleaner=clean_dict_items)
+            return removed
+
+    def prune_history_pool_entries(
+        self, *, max_items: int = HISTORY_POOL_MAX_ITEMS, max_age_days: int = HISTORY_POOL_MAX_AGE_DAYS
+    ) -> int:
+        """오래된 항목·상한 초과분을 정리하고 제거 수를 돌려준다 (저장 때도 자동 실행)."""
+        with self._lock:
+            pruned, removed = prune_history_pool(
+                self._read_history_pool_unlocked(), max_items=max_items, max_age_days=max_age_days
+            )
+            if removed:
+                save_json_dict(self.history_pool_path, _POOL_TAG, pruned, indent=1, cleaner=clean_dict_items)
             return removed
 
     def get_user_seen_history_variants(self, username: str) -> set[str]:
@@ -115,8 +150,7 @@ class HistoryPoolStoreMixin:
         if not uname:
             return set()
         with self._lock:
-            hist = self._load_json_dict_unlocked(self.user_history_seen_path, "hist_seen")
-            return {str(x) for x in hist.get(uname) or []}
+            return set(self._read_history_seen_unlocked().get(uname) or [])
 
     def mark_user_seen_history_variants(self, username: str, variant_ids: list[str], max_history: int = 5000) -> int:
         """계정이 받은 한국사 변형 문항 ID를 기록해 같은 풀 문항을 다시 내주지 않는다."""
@@ -124,18 +158,12 @@ class HistoryPoolStoreMixin:
         if not uname or not variant_ids:
             return 0
         with self._lock:
-            hist = self._load_json_dict_unlocked(self.user_history_seen_path, "hist_seen")
-            existing = [str(x) for x in hist.get(uname) or []]
-            seen = set(existing)
-            added = 0
-            for vid in variant_ids:
-                if vid and vid not in seen:
-                    seen.add(vid)
-                    existing.append(vid)
-                    added += 1
+            hist = self._read_history_seen_unlocked()
+            updated, added = append_unique_ids(hist.get(uname) or [], variant_ids, max_history)
             if added:
-                hist[uname] = existing[-max_history:]
-                self._save_json_dict_unlocked(self.user_history_seen_path, "hist_seen", hist)
+                save_json_dict(
+                    self.user_history_seen_path, _SEEN_TAG, {**hist, uname: updated}, indent=1, cleaner=clean_str_items
+                )
             return added
 
     def _entry_to_pair(self, entry: dict[str, Any]) -> tuple[RewrittenQuestion, dict[str, Any]] | None:
@@ -158,11 +186,8 @@ class HistoryPoolStoreMixin:
             return None
         seen = self.get_user_seen_history_variants(username)
         with self._lock:
-            items = self._load_json_dict_unlocked(self.history_pool_path, "hist_pool").get(cache_key) or []
-        cands = [
-            it for it in items
-            if self.build_history_variant_id(cache_key, str((it.get("rewritten") or {}).get("rewritten_stem") or "")) not in seen
-        ]
+            items = self._read_history_pool_unlocked().get(cache_key) or []
+        cands = [it for it in items if self.build_history_variant_id(cache_key, _entry_stem(it)) not in seen]
         if not cands:
             return None
         return self._entry_to_pair(random.choice(cands))
@@ -177,13 +202,13 @@ class HistoryPoolStoreMixin:
         """같은 시대·유형·난이도 범위의 풀 문항 중 계정 미수령 문항 후보를 반환한다 (배치 캐시 히트용)."""
         seen = self.get_user_seen_history_variants(username) | set(exclude_variant_ids or set())
         with self._lock:
-            pool = self._load_json_dict_unlocked(self.history_pool_path, "hist_pool")
+            pool = self._read_history_pool_unlocked()
         out: list[tuple[str, RewrittenQuestion, dict[str, Any]]] = []
         for key, items in pool.items():
             for it in items:
                 if it.get("scope") != scope_key:
                     continue
-                vid = self.build_history_variant_id(key, str((it.get("rewritten") or {}).get("rewritten_stem") or ""))
+                vid = self.build_history_variant_id(key, _entry_stem(it))
                 if vid in seen:
                     continue
                 pair = self._entry_to_pair(it)
@@ -200,15 +225,16 @@ class HistoryPoolStoreMixin:
         rw: RewrittenQuestion,
         plan: dict[str, Any],
         max_per_key: int = 3,
+        max_items: int = HISTORY_POOL_MAX_ITEMS,
     ) -> None:
-        """Gate 1·2를 통과한 문항만 키당 최대 max_per_key개까지 저장한다."""
+        """Gate 1·2를 통과한 문항만 키당 최대 max_per_key개, 풀 전체 max_items개까지 저장한다 (오래된 항목 정리 포함)."""
         if not cache_key or rw is None or not _is_valid_cached_history_question(rw):
             return
         with self._lock:
-            pool = self._load_json_dict_unlocked(self.history_pool_path, "hist_pool")
+            pool = self._read_history_pool_unlocked()
             items = list(pool.get(cache_key) or [])
             stem = (rw.rewritten_stem or "").strip()
-            if any(((it.get("rewritten") or {}).get("rewritten_stem") or "").strip() == stem for it in items):
+            if any(_entry_stem(it).strip() == stem for it in items):
                 return
             items.append(
                 {
@@ -218,5 +244,5 @@ class HistoryPoolStoreMixin:
                     "saved_at": datetime.now().isoformat(timespec="seconds"),
                 }
             )
-            pool[cache_key] = items[-max_per_key:]
-            self._save_json_dict_unlocked(self.history_pool_path, "hist_pool", pool)
+            new_pool, _ = prune_history_pool({**pool, cache_key: items[-max_per_key:]}, max_items=max_items)
+            save_json_dict(self.history_pool_path, _POOL_TAG, new_pool, indent=1, cleaner=clean_dict_items)
