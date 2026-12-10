@@ -181,31 +181,50 @@ def _plan_before_after(tl: HistoryTimeline, pool: list[HistoryEvent], plan: Ques
     raise HistoryPlanError("기준 사건 이전/이후로 정답·오답을 나눌 수 있는 사건이 부족합니다.")
 
 
+def _interval_bounds_for(
+    pool: list[HistoryEvent], x: HistoryEvent, k: int, gap: int, rng: random.Random, tries: int = 40
+) -> list[HistoryEvent] | None:
+    """사건 x가 k번째 구간((가)=0)에 들어가도록 연표 경계 6개를 고른다. 못 고르면 None."""
+    befores = [e for e in pool if e.id != x.id and e.last.y < x.start.y]
+    afters = [e for e in pool if e.id != x.id and e.start.y > x.last.y]
+    if len(befores) < k + 1 or len(afters) < 5 - k:
+        return None
+    for _ in range(tries):
+        lo = sorted(rng.sample(befores, k + 1), key=lambda e: (e.start.y, e.start.m or 0))
+        hi = sorted(rng.sample(afters, 5 - k), key=lambda e: (e.start.y, e.start.m or 0))
+        bounds = [*lo, *hi]
+        if not all(event_year_before(a, b, gap) for a, b in zip(bounds, bounds[1:])):
+            continue
+        if not _distinct_names([*bounds, x]):
+            continue
+        if not (bounds[k].last.y < x.start.y and x.last.y < bounds[k + 1].start.y):
+            continue
+        return bounds
+    return None
+
+
 def _plan_interval(tl: HistoryTimeline, pool: list[HistoryEvent], plan: QuestionPlan, rng: random.Random, avoid: set[str]) -> None:
+    """정답 구간 번호를 먼저 균등하게 뽑고, 그 구간에 들어가는 사건과 경계를 맞춰 고른다 (정답 쏠림 방지).
+
+    뽑은 번호로 어떤 사건도 구성할 수 없을 때만 다른 번호를 무작위 순서로 시도한다.
+    """
     gap = 2 if is_advanced_difficulty(plan.difficulty) else 3
     targets = [e for e in pool if e.id not in avoid] or list(pool)
-    rng.shuffle(targets)
-    for x in targets:
-        befores = [e for e in pool if e.id != x.id and e.last.y < x.start.y]
-        afters = [e for e in pool if e.id != x.id and e.start.y > x.last.y]
-        k_opts = [k for k in range(5) if len(befores) >= k + 1 and len(afters) >= 5 - k]
-        rng.shuffle(k_opts)
-        for k in k_opts:
-            for _ in range(40):
-                lo = sorted(rng.sample(befores, k + 1), key=lambda e: (e.start.y, e.start.m or 0))
-                hi = sorted(rng.sample(afters, 5 - k), key=lambda e: (e.start.y, e.start.m or 0))
-                bounds = [*lo, *hi]
-                if not all(event_year_before(a, b, gap) for a, b in zip(bounds, bounds[1:])):
-                    continue
-                if not _distinct_names([*bounds, x]):
-                    continue
-                if not (bounds[k].last.y < x.start.y and x.last.y < bounds[k + 1].start.y):
-                    continue
-                plan.material_ids = [x.id]
-                plan.correct_id = x.id
-                plan.timeline_ids = [b.id for b in bounds]
-                plan.interval_index = k
-                return
+    first_k = rng.randrange(len(INTERVAL_LABELS))
+    rest = [k for k in range(len(INTERVAL_LABELS)) if k != first_k]
+    rng.shuffle(rest)
+    for k in (first_k, *rest):
+        order = list(targets)
+        rng.shuffle(order)
+        for x in order:
+            bounds = _interval_bounds_for(pool, x, k, gap, rng)
+            if bounds is None:
+                continue
+            plan.material_ids = [x.id]
+            plan.correct_id = x.id
+            plan.timeline_ids = [b.id for b in bounds]
+            plan.interval_index = k
+            return
     raise HistoryPlanError("연표 경계 6개와 그 사이에 확실히 들어가는 사건을 고르지 못했습니다.")
 
 
