@@ -12,7 +12,7 @@
    - `git commit -m "AI 자동 업데이트"`
    - `git push origin main`
 3. **충돌 안전장치**: 만약 `git pull`이나 `git push` 과정에서 충돌(Conflict)이나 에러가 발생하면 임의로 강제 푸시(`--force`)하지 말고 즉시 멈춘 뒤 사용자에게 상황을 보고한다.
-4. **영구 맥락 최신화**: 새로운 모듈/탭/데이터 스키마/배포 설정이 추가되거나 아키텍처가 변경될 때마다 이 `GEMINI.md`의 해당 섹션도 함께 업데이트하여 다음 새 대화에서도 맥락이 100% 이어지도록 유지한다.
+4. **영구 맥락 최신화**: 모듈/탭/데이터 스키마/배포 설정 추가나 아키텍처 변경 시 이 `GEMINI.md`의 해당 섹션도 함께 업데이트해 다음 대화에서도 맥락이 100% 이어지게 한다.
 5. **Notion 업데이트 로그 자동 기록**: `git push origin main`이 성공하면, `notion_notion` MCP(`notion-create-pages`는 `call_mcp_tool` 중첩 객체 직렬화 제약으로 실패함) 대신 **반드시 프로젝트 스크립트 `scripts/log_to_notion.py`** (루트 `.env`의 `NOTION_API_KEY` 자동 로드 · Notion REST API 직접 호출)를 1순위로 실행해 **모기고사(MogiMogi) 업데이트 로그** DB(`42072e5d0b8f815f9f16fe8ee6fd3270`, URL: `https://app.notion.com/p/42072e5d0b8f815f9f16fe8ee6fd3270`)에 1건 자동 추가한다. (단, `NOTION_API_KEY` 미설정/네트워크 오류 시 에러만 알리고 푸시는 유지한다.)
    - **실행 명령** (Windows 가상환경 우선: `.venv\Scripts\python.exe` 또는 `python`, 본문 임시 파일은 대화 `scratch/` 디렉터리에 작성해 git 오염 방지):
      `.\.venv\Scripts\python.exe scripts/log_to_notion.py --title "<업데이트 제목>" --date "YYYY-MM-DD" --type "<유형>" --areas "<영향영역1>" ["<영향영역2>" ...] --summary "<한 줄 요약>" --commit "<git rev-parse --short HEAD>" --details-file "<scratch/notion_log.md>"`
@@ -51,7 +51,7 @@
 | `ULTRA` | ULTRA (19,900원/월) | `2,400 C` | 일 100회 *(채팅 5턴)* | 일 8회 (`0C`) | PRO 대비 정확히 4배 크레딧 · 공용 DB 신규 업로드/불러오기 가능 |
 | `ADMIN` | 최고 관리자 | 무제한 | 무제한 | 무제한 | 기본 관리자 `sibagetory10`, 공용 DB 수정·삭제·NCIC 관리 단독 권한 |
 
-- **단일 서버 키 & `CUSTOM` 폐지**: 레거시 `CUSTOM`/`BYOK` 계정은 로드 시 `FREE`로 자동 이관되며 `custom_api_key`도 공백으로 파기된다.
+- **단일 서버 키 & `CUSTOM` 폐지**: 레거시 `CUSTOM`/`BYOK` 계정은 로드 시 `FREE`로 이관, `custom_api_key`는 파기.
 - **정액 크레딧 단가 (신규 생성 · 캐시 풀 히트 동일)**: 영어 변형 `2C/문항`, 영어 분석지 `4C/지문`, 국어 세트 변형·분석지 각 `10C/세트`, 한국사 연표 변형 `2C/문항`(`CREDIT_COST_HISTORY_VARIANT`), 수·사·과 `개조 3C / 무개조 1C`, **수·사·과 학습지 자체 변형(쌍둥이·개념 신규) `3C/문항`**, 개인 개념서 PDF 추출 `3C/회`, 개별 재변환 `영어·한국사 2C / 수·사·과·학습지 3C`, 수업 기록 `4C/녹음 10분`(PRO 이상). AI 해설·1:1 채팅·영단어 사전은 `0C` 무료(단, 시드/캐시 히트 외 신규 AI 호출 시 일일 무료 한도 차감).
 - **원자적 선예치·환불 & 원장**: `acquire_credit_reservation`/`settle_credit_reservation` — 동시 실행 차단, 월간 기본→`bonus_credits` 순 차감, 미성공분 자동 환불, `exam_db/credit_ledger.jsonl` 기록.
 - **무통장입금·송금 링크 결제 수명주기 (`src/auth/payments.py`)**: 계좌이체/카카오·토스 링크 → 입금 확인 신청(`PENDING`; 3분 쿨다운·일 3회·일 2회 반려 시 당일 잠금) → Discord 웹훅 → 관리자 승인(`APPROVED`·당월 `0C` 리셋·동일 등급 `+30일` 합산/타 등급 `승인일+30일`)·반려(`REJECTED`). `tier_expires_at` 도래 시 `get_effective_tier()` 즉시 `FREE` + 60초·자정 스윕(`maybe_sweep_expired_users`). 환불(`REFUNDED`) 시 직전 구독 복원·소비량 역산(`refund_credit_debt` 상계)으로 이중 수령 차단, 관리자 수동 승급은 무기한·실매출 제외.
@@ -77,7 +77,7 @@
 - **`src/gemini/rewrite.py`**: 금지 상위 용어 제거 문항 개조(`rewrite_question_for_pdf` + Gate 2 정답은닉 Blind Solver 검증), 개념서 근거 해설, 후속 질의응답.
 - **`src/english_v3/` (`__init__.py` PEP 562 지연 export, `routing.py`, `schemas.py`, `preprocessor.py`, `discourse.py`, `transport.py`, `assembler.py`, `rules_gate.py`, `blind_validator.py`, `pipeline.py`, `batch_runner.py`)**: 수능 영어 11종 변형 엔진 v3 (2장 개요 참조; `transport.py`의 Flex→Standard 폴백은 `history_v1`도 재사용).
 - **`src/gemini/english_tagging.py`, `english_transform.py`, `english_validators/`(`passage_utils`·`exam_text_cleanup`·`exam_context`·`analysis_validate`), `english.py`(지연 파사드)**: 영어 문항 태깅(텍스트+델타·스캔 시 비전·Flex 50%)·문맥 복원·분석지 PDF(`generate_english_passage_analysis`) 전용; 변형·해설·채팅은 `src/english_v3/pipeline.py` 연결.
-- **`src/history_v1/` (PEP 562 지연 export; `timeline`·`routing`·`selector`·`schemas`·`assembler`·`rules_gate`·`render`·`blind_validator`·`pipeline`·`tutor`)**: 한국사 연표 변형 엔진 — 연표 무결성 검증, 파이썬 사건 선택·정답(경계 모호 차단, 오답 `DISTRACTOR_MARGIN_YEARS=3`), Gate 1(연도·연호·왕명·`n년 후`·event_id·키워드 노출)+한국어 Blind Solver, 해설/채팅. 검수표: `scripts/export_history_timeline_review.py`→`docs/`.
+- **`src/history_v1/` (PEP 562 지연 export; `timeline`·`routing`·`selector`·`schemas`·`assembler`·`rules_gate`·`render`·`blind_validator`·`pipeline`·`tutor`)**: 한국사 연표 변형 엔진 — 연표 무결성 검증, 파이썬 사건 선택·정답(경계 모호 차단, 오답 `DISTRACTOR_MARGIN_YEARS=3`), Gate 1(연도·연대·연호·왕명·상대연도·id·유출·해설 번호·문장 품질→템플릿 폴백)+Blind Solver, 해설/채팅. 검수표: `scripts/export_history_timeline_review.py`→`docs/`.
 - **`src/gemini/korean/` (`__init__.py` PEP 562 지연 export, `tagging.py`, `validators.py`, `transform.py`, `analysis.py`)**: 국어 지문 노이즈 정제, 세트 지문 동기화, 문학 작품 웹 브리프 조회, 지문 심층 분석·교열, 시각 다이어그램, 2-Gate(하드규칙+Blind Solver) 세트 문항 재구성 및 정답 분산·모드 B 해설/채팅/단일 재출제.
 - **`src/gemini/lesson_audio.py`**: 수업 녹음 File API 업로드·ACTIVE 폴링, 60분 이하 단일 패스 전사(초과·`MAX_TOKENS` 시 20분 구간+Context Cache, 실패 시 일반 분할), 텍스트 요약, 원격 파일·캐시 정리.
 - **`src/gemini/dictionary.py`**: 영단어 Gemini 사전 조회(`lookup_english_word_with_gemini`).
@@ -90,13 +90,13 @@
 - **`src/storage/` (`base.py` 상한 256 캐시, `media_opt.py` PNG/PDF 압축·중복 정리, `exam_store.py` 단일 저장 & `load_db_readonly`/`load_users_readonly`, `audit_store.py`, `study_material_store.py`, `user_exams_store.py`, `payment_store.py`, `lesson_store.py`, `english_pool_store.py`, `korean_pool_store.py`, `history_pool_store.py`, `analysis_pool_store.py`, `vocab_store.py`, `__init__.py`)**: `StorageManager` — `threading.RLock`, `_atomic_write_text`/`_bytes`, `mtime_ns` 캐시, `get_db_summary_counts()` (`scripts/compact_exam_storage.py` 정리 지원).
 - **`src/tagging_audit/` (`__init__.py` PEP 562 지연 export, `permissions.py`, `fingerprint.py`, `rules_l1.py`, `rules_l1_checks.py`←`rules_l1_exam`/`rules_l1_question`, `autofix.py`, `ai_auditor.py`)**: `ADMIN` 전용 태깅 무결성 L1/L2 검사·자동 보정·Diff 반영.
 - **`src/curriculum_2022/` (`catalog`·`grade_subjects`·`importers`·`seed_builder`·`grounding`)**: 2022/2015 교육과정 편제표·학년×대분류×소분류 3단 매핑 및 자동 분류·NCIC 성취기준 자동 시드 병합·파싱·검증.
-- **`src/pdf_parser/` (`common.py`, `metadata_and_pairing.py`, `concept_slicer.py`, `study_material_parser.py`, `exam_cropper.py`←`exam_cropper_layout`, `english_pdf_layout.py`, `english_problem_extractor.py`, `english_translation_extractor.py`, `english_sentence_aligner.py`, `english_source_extractor.py`, `__init__.py`)**: PyMuPDF 문항 크롭, 2단 파싱, 개념서 슬라이싱, 학습지 파싱, 해설지 매칭, 영어 `[해석]` DP 정렬.
+- **`src/pdf_parser/` (`common`·`metadata_and_pairing`·`concept_slicer`·`study_material_parser`·`exam_cropper`←`_layout`·`english_pdf_layout`·`english_problem_extractor`·`english_translation_extractor`·`english_sentence_aligner`·`english_source_extractor`)**: PyMuPDF 문항 크롭, 2단 파싱, 개념서 슬라이싱, 학습지 파싱, 해설지 매칭, 영어 `[해석]` DP 정렬.
 - **`src/pdf/` (`styles.py`←`styles_exam`/`analysis`/`vocab`, `common.py`, `poetry_renderer.py`←`poetry_layout`, `korean_analysis_pdf.py`, `english_analysis_pdf.py`, `exam_pdf_blocks.py`, `exam_pdf.py`, `vocab_pdf.py`, `__init__.py`)**: 맞춤형 2단 시험지, 국어·영어 지문 분석지, 영단어장 PDF 렌더링.
 - **`src/diagram_renderer/` (`primitives`·`academic_charts`←`core`/`logic`·`literature_charts`·`card_layouts`←`compact_layouts`)**: Pillow 기반 국어·영어 지문 시각 구조도 PNG 렌더링.
-- **`src/crawler/` (`__init__.py` PEP 562 지연 export, `models.py`, `http_utils.py`, `ebsi.py`, `kice.py`, `generic_url.py`, `result_filter.py` 결과 내 검색 순수 함수)**: SSRF 방어 · 홀/짝 합본 슬라이싱 · 내용 기반 PDF 분류 및 EBSi·평가원(KICE, 탐구 ZIP 자동 분해 포함)·임의 웹페이지 URL 공개 모의고사 크롤러.
-- **`src/ingest_queue/` (`__init__.py` PEP 562 지연 export, `models.py`, `completeness.py`, `store.py`, `processor.py`, `manager.py`)**: 브라우저 이탈/새로고침에도 중단 없는 2-워커 영구 백그라운드 수집 큐(크롤링·배치·단일2단계·누락복구), 부팅 자동 복구, 부분 태깅 회차 탐지 및 전체 원자적 교체 재태깅, `.update_pending` 안전 업데이트 드레인 연동.
-- **`src/lessons/` (`audio_probe.py`, `billing.py`, `service.py`, `maintenance.py`, `export.py`)**: 수업 기록 — 확장자+매직바이트 검증·순수 파이썬 길이 파서(실패 시 보수 추정), 무락(`hold_active_lock=False`) 선예치·멱등 정산, 2-워커·사용자당 1건, 부팅 복구·7일/고아 오디오 스윕.
-- **`src/text_formatter/` (`general`·`english`·`korean`), `src/ui_styles.py`(`ui/css_base`, `ui/css_components`), `src/exporters.py`**: 화학/수식 첨자 및 영어/국어 블록 포매팅, 반응형 CSS, JSONL/HTML/MD 내보내기.
+- **`src/crawler/` (PEP 562 지연 export; `models`·`http_utils`·`ebsi`·`kice`·`generic_url`·`result_filter` 결과 내 검색)**: SSRF 방어 · 홀/짝 합본 슬라이싱 · 내용 기반 PDF 분류 및 EBSi·평가원(KICE, 탐구 ZIP 자동 분해 포함)·임의 웹페이지 URL 공개 모의고사 크롤러.
+- **`src/ingest_queue/` (PEP 562 지연 export; `models`·`completeness`·`store`·`processor`·`manager`)**: 브라우저 이탈/새로고침에도 중단 없는 2-워커 영구 백그라운드 수집 큐(크롤링·배치·단일2단계·누락복구), 부팅 자동 복구, 부분 태깅 회차 탐지 및 전체 원자적 교체 재태깅, `.update_pending` 안전 업데이트 드레인 연동.
+- **`src/lessons/` (`audio_probe`·`billing`·`service`·`maintenance`·`export`)**: 수업 기록 — 확장자+매직바이트 검증·순수 파이썬 길이 파서(실패 시 보수 추정), 무락(`hold_active_lock=False`) 선예치·멱등 정산, 2-워커·사용자당 1건, 부팅 복구·7일/고아 오디오 스윕.
+- **`src/text_formatter/` (`general`·`english`·`korean`), `src/ui_styles.py`(`css_base`·`css_components`), `src/exporters.py`**: 화학/수식 첨자 및 영어/국어 블록 포매팅, 반응형 CSS, JSONL/HTML/MD 내보내기.
 
 ---
 
@@ -134,3 +134,4 @@
 4. **하위 호환 파사드 동기화**: `src/gemini/` 하위 모듈에 심볼을 추가·이름 변경할 때는 `src/gemini/__init__.py`의 `_SUBMODULE_EXPORTS` 및 `src/gemini_service.py` / `src/korean_gemini_service.py` 파사드 export도 함께 맞춘다.
 5. **실서버 자동 배포 주의**: Oracle Cloud Ubuntu 24.04 단일 프로세스 `mogigosa.service` + 1분 주기 `mogigosa-autoupdate.timer` (`scripts/oracle_auto_update.sh` · `scripts/wake_streamlit.py`)가 `origin/main`의 새 커밋을 감지하면 `.update_pending` 드레인으로 현재 태깅 중인 회차 완료까지 대기 후 `git pull --ff-only`·서비스 재시작·자동 워커 깨우기를 수행한다. `main` 푸시 전 반드시 문법·임포트 오류가 없는지 확인한다.
 6. **AI 가독성·모듈 크기 규약**: 단일 `.py` 파일은 가급적 `600줄 / 30 KB` 이하로 유지해 부분 탐색 없이 한 번에 읽고 안전하게 수정할 수 있게 하고, 신규 패키지 파사드는 PEP 562 지연 `__getattr__`로 콜드 임포트 비용을 최소화한다.
+7. **테스트 실행**: `C:/Users/yoonh/mogimogi/.venv/Scripts/python.exe -m unittest discover -s tests` (pytest 미설치 · 워크트리에는 `.venv`가 없어 메인 체크아웃 venv 사용).

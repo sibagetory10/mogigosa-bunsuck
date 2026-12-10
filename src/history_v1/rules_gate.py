@@ -25,12 +25,73 @@ from src.history_v1.timeline import (
 )
 from src.models.concept import RewrittenQuestion
 
-FOUR_DIGIT_YEAR_RE = re.compile(r"(?<![\d.])(1\d{3}|20\d{2})(?!\d)")
+# 연대("1930년대")는 연도 숫자가 아니라 DECADE_RE로 참조 사건과 대조한다.
+FOUR_DIGIT_YEAR_RE = re.compile(r"(?<![\d.])(1\d{3}|20\d{2})(?!\d)(?!\s*년대)")
 DECADE_RE = re.compile(r"(?<!\d)(\d{4})\s*년대")
-RELATIVE_YEAR_RE = re.compile(r"(?<![\d.])(\d{1,3})\s*(?:년|해)\s*(?:후|뒤|전|만에|이후|이전|가\s*지나)")
+_KO_NUM = r"한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|몇|수|[일이삼사오육칠팔구]?십[일이삼사오육칠팔구]?|[일이삼사오육칠팔구]"
+_REL_SUFFIX = r"\s*(여\s*)?(?:년|해)\s*(?:후|뒤|전|만에|이후|이전|가\s*(?:지나|흐른|흘러)|지나)"
+RELATIVE_YEAR_RE = re.compile(
+    rf"(?:(?<![\d.])(?P<num>\d{{1,3}})|(?<![\d.가-힣])(?P<ko>{_KO_NUM})){_REL_SUFFIX}"
+    r"|(?P<next>(?<![가-힣])(?:그\s*)?(?:이듬해|다음\s*해))"
+)
 _LEADING_LABEL_RE = re.compile(r"^\s*\((?:가|나|다|라|마)\)\s*")
-_KING_CONTEXT_SUFFIX = r"\s*(?:재위|때|시기|대에|연간|즉위)"
+# 재위 범위 밖에서도 자연스럽게 쓰이는 왕명 맥락(사후 장례·퇴위 뒤 밀명 등)은 왕명 재위 대조에서 제외한다.
+_KING_EXEMPT_AFTER = r"(?:\s*(?:태?황제|임금|왕))?\s*(?:의|이|가|을|를)?\s*(?:인산|장례|국장|승하|서거|밀명|강제\s*퇴위|퇴위)"
+EXPLANATION_CHOICE_NO_RE = re.compile(r"[①②③④⑤]|(?<![\d.])[1-5]\s*번(?!째|지)|선지\s*[1-5](?!\d)")
 MAX_CHOICE_CHARS = 90
+
+_KO_DIGITS = {"일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9}
+_KO_NATIVE = {"한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
+
+# 가벼운 문장 품질 검사: 조사 중복·알려진 오탈자·같은 낱말 연속 반복.
+_DOUBLE_PARTICLE_RE = re.compile(r"[가-힣](을를|를을|은는|는은|는는|에서에서|으로로)(?=[\s.,!?·」』\)'\"]|$)")
+_KNOWN_TYPOS: tuple[tuple[str, str], ...] = (
+    (r"우리나(?!라)", "우리나라"),
+    (r"됬", "됐"),
+    (r"몇일", "며칠"),
+    (r"역활", "역할"),
+    (r"금새", "금세"),
+    (r"어떻해", "어떻게 해"),
+)
+_REPEATED_WORD_RE = re.compile(r"(?<![가-힣])([가-힣]{2,})\s+\1")
+
+
+def relative_year_value(m: re.Match[str]) -> int | None:
+    """RELATIVE_YEAR_RE 매치의 연수. '몇·수·n여' 같은 모호한 표현이면 None."""
+    if m.group("next"):
+        return 1
+    if re.search(r"여\s*(?:년|해)", m.group(0)):
+        return None
+    if m.group("num"):
+        return int(m.group("num"))
+    ko = m.group("ko") or ""
+    if ko in ("몇", "수"):
+        return None
+    if ko in _KO_NATIVE:
+        return _KO_NATIVE[ko]
+    if "십" in ko:
+        head, _, tail_d = ko.partition("십")
+        return _KO_DIGITS.get(head, 1) * 10 + _KO_DIGITS.get(tail_d, 0)
+    return _KO_DIGITS.get(ko)
+
+
+def check_text_quality(text: str, where: str) -> list[str]:
+    """조사 중복·알려진 오탈자·낱말 반복을 '문장 품질' 위반으로 반환한다 (템플릿 문구 폴백 대상)."""
+    errs: list[str] = []
+    t = text or ""
+    for m in _DOUBLE_PARTICLE_RE.finditer(t):
+        errs.append(f"{where}: 문장 품질 — 조사 중복 '{m.group(1)}'")
+    for pat, fix in _KNOWN_TYPOS:
+        m = re.search(pat, t)
+        if m:
+            errs.append(f"{where}: 문장 품질 — 오탈자 의심 '{t[m.start():m.end() + 1].strip()}'(→{fix})")
+    for m in _REPEATED_WORD_RE.finditer(t):
+        errs.append(f"{where}: 문장 품질 — 낱말 반복 '{m.group(0)}'")
+    return errs
+
+
+def is_quality_only(violations: list[str]) -> bool:
+    return bool(violations) and all("문장 품질" in v for v in violations)
 
 
 def strip_leading_label(text: str) -> str:
@@ -142,7 +203,8 @@ def check_text_years(tl: HistoryTimeline, text: str, ref_id: str, where: str) ->
             if not inside:
                 errs.append(f"{where}: 연호 '{en.name}'({en.start_year}~{en.end_year})와 사건 연도({lo}~{hi}) 불일치")
     for kg in tl.kings:
-        if re.search(re.escape(kg.name) + _KING_CONTEXT_SUFFIX, text):
+        hits = [m for m in re.finditer(re.escape(kg.name), text) if not re.match(_KING_EXEMPT_AFTER, text[m.end():])]
+        if hits:
             inside = (lo <= kg.end_year and kg.start_year <= hi) if is_regime else (kg.start_year <= lo and hi <= kg.end_year)
             if not inside:
                 errs.append(f"{where}: 왕명 '{kg.name}' 재위({kg.start_year}~{kg.end_year})와 사건 연도({lo}~{hi}) 불일치")
@@ -172,8 +234,13 @@ def check_explanation_years(tl: HistoryTimeline, plan: QuestionPlan, text: str) 
             errs.append(f"해설: 문항 사건과 무관한 연도({m.group(1)})")
     diffs = {abs(a - b) for a, b in itertools.combinations(years, 2)}
     for m in RELATIVE_YEAR_RE.finditer(text):
-        if int(m.group(1)) not in diffs:
+        val = relative_year_value(m)
+        if val is None:
+            errs.append(f"해설: 모호한 상대 연도 '{m.group(0)}' 사용 금지")
+        elif val not in diffs:
             errs.append(f"해설: 상대 연도 '{m.group(0)}'가 연표 연도 차와 불일치")
+    for m in EXPLANATION_CHOICE_NO_RE.finditer(text):
+        errs.append(f"해설: 선지 번호 '{m.group(0)}' 언급 금지(선지 순서는 파이썬이 섞음)")
     for m in DECADE_RE.finditer(text):
         d = int(m.group(1))
         if not any(d <= y <= d + 9 for y in years):
@@ -238,6 +305,7 @@ def validate_history_question(
     for b in wording.materials:
         where = f"자료[{b.event_id}]"
         errs += check_text_years(tl, b.text, b.event_id, where)
+        errs += check_text_quality(b.text, where)
         for term, owner in hidden:
             if term in b.text:
                 errs.append(f"{where}: 사건명 유출 '{term}'({owner})")
@@ -252,12 +320,14 @@ def validate_history_question(
     for b in wording.choices:
         where = f"선지[{b.event_id}]"
         errs += check_text_years(tl, b.text, b.event_id, where)
+        errs += check_text_quality(b.text, where)
         if len(b.text.strip()) > MAX_CHOICE_CHARS:
             errs.append(f"{where}: 선지가 너무 김({len(b.text.strip())}자)")
         for term, owner in hidden:
             if owner in material_hidden_ids and owner != b.event_id and term in b.text:
                 errs.append(f"{where}: 자료에 숨긴 사건명 '{term}' 노출")
     errs += check_explanation_years(tl, plan, wording.explanation_ko)
+    errs += check_text_quality(wording.explanation_ko, "해설")
 
     # --- 조립 결과 정합 ---
     if rw is not None:

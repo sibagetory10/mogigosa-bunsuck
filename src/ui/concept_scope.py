@@ -17,12 +17,22 @@ HISTORY_MOVED_NOTICE: str = (
 )
 
 
+# 시험명에 이 표지가 함께 있으면 사회·한국사 통합 시험 등으로 보고 시험명만으로는 한국사로 판정하지 않는다.
+_MIXED_EXAM_MARKERS: tuple[str, ...] = ("사회", "통합", "지리", "윤리", "경제", "정치", "법과", "세계사", "동아시아", "탐구")
+
+
 def is_korean_history_record(rec: Any) -> bool:
-    """대분류가 한국사이거나, 과거 '사회'로 저장된 한국사(과목명·시험명에 '한국사') 문항·자료이면 True."""
+    """한국사 문항·자료 판정. 1) 대분류 한국사 2) 과목명(curriculum_subject)에 '한국사' 3) 과목명이 한국사가 아니어도
+    시험명이 순수 한국사 시험(예: '수능 한국사 영역')일 때만 True. '사회·한국사 통합 평가'처럼 다른 과목 표지가
+    함께 있는 시험명만으로는 제외하지 않는다."""
     subj = str(getattr(rec, "subject_category", "") or "")
     cur = str(getattr(rec, "curriculum_subject", "") or getattr(rec, "sub_subject", "") or "")
     name = str(getattr(rec, "exam_name", "") or getattr(rec, "material_title", "") or "")
-    return subj == "한국사" or "한국사" in cur or "한국사" in name
+    if subj == "한국사" or "한국사" in cur:
+        return True
+    if "한국사" not in name:
+        return False
+    return not any(mk in name for mk in _MIXED_EXAM_MARKERS)
 
 
 def filter_concept_extract_candidates(
