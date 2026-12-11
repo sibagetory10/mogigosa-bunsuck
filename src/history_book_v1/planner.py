@@ -14,7 +14,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from src.history_book_v1.cards import actor_aliases, actor_groups
+from src.history_book_v1.cards import actor_aliases, actor_groups, statement_ok
 from src.history_book_v1.routing import (
     BOOK_TRANSFORM_TYPES,
     MIN_ORDER_YEAR_CARDS,
@@ -36,10 +36,8 @@ from src.history_book_v1.source import (
 
 MATERIAL_LABELS: tuple[str, ...] = ("(가)", "(나)", "(다)", "(라)")
 CHOICE_KEYS: tuple[str, ...] = ("K1", "K2", "K3", "K4", "K5")
-_HIDE_WORD = {
-    "사건": "어떤 일", "인물": "어떤 인물", "제도·정책": "어떤 제도", "단체·기구": "어떤 기구",
-    "문화·유산": "어떤 문화유산", "개념": "어떤 개념",
-}
+# 가린 용어 자리 표시. 카드 kind가 가린 낱말의 종류와 다를 수 있어(시범: '어떤 인물을 중건하고') 종류를 밝히지 않는다.
+HIDE_MARK = "○○"
 _DATE_TAIL_RE = re.compile(r"(?:기원전\s*)?\d{1,4}\s*년\s*(?:\d{1,2}\s*월\s*)?(?:\d{1,2}\s*일\s*)?(?:에는|에|,)?\s*")
 _EXTRA_DATE_RE = re.compile(r"(?<!\d)\d{1,2}\s*(?:월|일)\s*(?:에는|에|,)?\s*")
 
@@ -151,15 +149,42 @@ class _Ctx:
                 return True
         return False
 
+    def distinct_clues(self, text: str, group: str) -> list[str]:
+        """text 안에서 원문 중 group 주체의 문장에만 나오는 내용어·숫자(이름을 가린 자료의 단서).
+
+        시범에서 '(가)는 어떤 제도를 설립하였다'처럼 단서가 없는 재구성 자료가 원문 Solver에서 탈락했다.
+        """
+        from src.history_book_v1.grounding_gate import ALLOWED_GENERAL_WORDS, strip_endings, strip_particles
+
+        aliases = [compact(a) for a in self.aliases(group)]
+        own = [compact(s) for s in self.source.sentences if any(a in compact(s) for a in aliases)]
+        other = [compact(s) for s in self.source.sentences if not any(a in compact(s) for a in aliases)]
+        hide_words: set[str] = set()
+        clues: list[str] = []
+        for tok in re.findall(r"[가-힣]{2,}|\d+", text):
+            core = tok if tok.isdigit() else strip_endings(strip_particles(tok))
+            if len(core) < 2 or core in ALLOWED_GENERAL_WORDS or core in hide_words or core in clues:
+                continue
+            if any(core in s for s in own) and not any(core in s for s in other):
+                clues.append(core)
+        return clues
+
     def false_ok(self, group: str, card: EvidenceCard) -> bool:
-        return bool(card.actor) and self.group(card) != group and not self.attributed_to(card, group)
+        return statement_ok(card) and self.group(card) != group and not self.attributed_to(card, group)
 
 
 def _distinct_names(cards: list[EvidenceCard]) -> bool:
-    names = [compact(c.name) for c in cards]
-    if len(set(names)) != len(names):
-        return False
-    return not any(a != b and (a in b or b in a) for a, b in itertools.permutations(names, 2))
+    """이름이 서로 겹치지 않고, 서술(predicate_span)도 서로 겹치지 않아야 한다.
+
+    시범에서 같은 서술의 카드 2개(대한 제국·광무개혁)가 함께 뽑혀 똑같은 선지가 두 번 나왔다.
+    """
+    for key in (lambda c: compact(c.name), lambda c: compact(c.predicate_span)):
+        vals = [key(c) for c in cards]
+        if len(set(vals)) != len(vals):
+            return False
+        if any(a != b and (a in b or b in a) for a, b in itertools.permutations(vals, 2)):
+            return False
+    return True
 
 
 def _place(answer_no: int, answer_slot: Any, others: list[Any]) -> list[Any]:
@@ -178,7 +203,7 @@ def _keyed(slots: list[ChoiceSlot]) -> list[ChoiceSlot]:
 
 
 def _plan_match(ctx: _Ctx, rng: random.Random, answer_no: int, adv: bool, avoid: set[str], mismatch: bool) -> dict[str, Any]:
-    stmt_cards = [c for c in ctx.cards if c.actor]
+    stmt_cards = [c for c in ctx.cards if statement_ok(c)]
     if len(stmt_cards) < 5 or len(ctx.groups()) < 2:
         raise BookPlanError("일치·불일치 유형은 주체가 있는 카드 5개 이상, 서로 다른 주체 2명 이상이 필요합니다.")
     pool = list(stmt_cards)
@@ -295,7 +320,7 @@ def _hide(text: str, terms: list[str], kind: str) -> str:
     out = text
     for t in sorted(set(terms), key=len, reverse=True):
         if t and t in out:
-            out = replace_with_particle(out, t, _HIDE_WORD.get(kind, "어떤 것"), count=out.count(t))
+            out = replace_with_particle(out, t, HIDE_MARK, combined=True, count=out.count(t))
     return out
 
 
@@ -317,7 +342,7 @@ def _plan_source_concept(
     groups = ctx.groups()
     rng.shuffle(groups)
     for g in groups:
-        own = [c for c in ctx.cards if c.actor and ctx.group(c) == g]
+        own = [c for c in ctx.cards if statement_ok(c) and ctx.group(c) == g]
         rng.shuffle(own)
         own.sort(key=lambda c: c.card_id in avoid)
         for correct in own:
@@ -325,13 +350,16 @@ def _plan_source_concept(
             ex = _excerpt_for(ctx, excerpts, g, [correct.name])  # 사료 상자가 있으면 먼저 쓴다 (주인 확정 Q8)
             mat_card: EvidenceCard | None = None
             if ex is None:
-                for c in own:
-                    if c.card_id != correct.card_id and _distinct_names([c, correct]) and compact(correct.name) not in compact(c.predicate_span):
-                        mat_card = c
-                        break
-                if mat_card is None:
+                cands = [
+                    (len(ctx.distinct_clues(_hide(c.predicate_span, [c.name], c.kind), g)), c)
+                    for c in own
+                    if c.card_id != correct.card_id and _distinct_names([c, correct]) and compact(correct.name) not in compact(c.predicate_span)
+                ]
+                cands = [(n, c) for n, c in cands if n >= 1]  # 이름을 가린 뒤에도 (가)를 가리킬 단서가 남아야 한다
+                if not cands:
                     continue
-            others = [c for c in ctx.cards if c.actor and ctx.group(c) != g and ctx.false_ok(g, c)]
+                mat_card = max(cands, key=lambda nc: nc[0])[1]
+            others = [c for c in ctx.cards if ctx.group(c) != g and ctx.false_ok(g, c)]
             rng.shuffle(others)
             if adv:
                 others.sort(key=lambda c: c.kind != correct.kind)

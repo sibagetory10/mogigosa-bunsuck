@@ -18,6 +18,12 @@ from src.history_book_v1.source import BookSource, compact, parse_year_text, req
 from src.history_v1.blind_validator import call_with_backoff
 
 MAX_CARDS = 40
+# 스키마에 길이 제한을 두면 Gemini가 400(상태 수 초과)으로 거부하므로 상한은 여기서 강제한다.
+MAX_NAME_CHARS = 40
+MAX_ACTOR_CHARS = 30
+MAX_PREDICATE_CHARS = 160
+MAX_EXCERPT_CHARS = 400
+MAX_EXCERPTS = 10
 DISCARD_WARN_RATIO = 0.30
 
 CARD_SYSTEM_PROMPT: str = (
@@ -25,7 +31,8 @@ CARD_SYSTEM_PROMPT: str = (
     "1. 주어진 [S#] 문장 밖의 지식을 절대 쓰지 않습니다. 모든 필드는 해당 문장에 있는 글자를 그대로 복사합니다(고쳐 쓰기·요약 금지).\n"
     "2. 카드 하나는 '주체가 무엇을 했다/무엇이 어떠했다'는 사실 하나입니다.\n"
     "3. name: 사실을 대표하는 명칭(예: 노비안검법, 12목, 과거제). 문장에 그대로 있는 낱말이어야 합니다.\n"
-    "4. actor: 그 일을 한 주체(왕·인물·나라·단체). 문장에 그대로 있을 때만 쓰고, 없으면 빈 문자열.\n"
+    "4. actor: 그 일을 한 주체(왕·인물·나라·단체). 문장에서 '은/는/이/가'가 붙은 주어로 그대로 있을 때만 쓰고, "
+    "사건 이름(예: 갑신정변)이나 '~으로'·'~ 때' 같은 표현은 actor가 아닙니다. 없으면 빈 문자열.\n"
     "5. predicate_span: actor 뒤에 오는 서술 부분을 문장에서 그대로 잘라 '~다'로 끝나게 씁니다(문장 끝까지). "
     "actor와 그 뒤의 조사(은/는/이/가)는 넣지 않습니다.\n"
     "6. year_text: 문장에 연도가 있으면 '956년'·'기원전 108년'처럼 그대로, 없으면 빈 문자열. 연도를 짐작해 넣지 않습니다.\n"
@@ -79,6 +86,12 @@ def _clean_span(text: str) -> str:
 def validate_card(card: EvidenceCard, source: BookSource) -> str:
     """위반 사유(빈 문자열이면 통과). name·actor·predicate_span·year_text가 근거 문장 안에 글자 그대로 있어야 한다."""
     sids = [s.strip() for s in card.sentence_ids]
+    if not 1 <= len(sids) <= 2:
+        return "근거 문장 번호는 1~2개여야 함"
+    if not card.name.strip() or len(card.name) > MAX_NAME_CHARS or len(card.actor) > MAX_ACTOR_CHARS:
+        return "name·actor 길이 초과 또는 빈 name"
+    if not 4 <= len(card.predicate_span.strip()) <= MAX_PREDICATE_CHARS:
+        return "predicate_span 길이가 4~160자를 벗어남"
     bad = [s for s in sids if not source.has_sentence(s)]
     if bad:
         return f"없는 문장 번호 {','.join(bad)}"
@@ -104,6 +117,8 @@ def validate_card(card: EvidenceCard, source: BookSource) -> str:
 
 def validate_excerpt(ex: SourceExcerpt, source: BookSource) -> bool:
     sids = [s.strip() for s in ex.sentence_ids]
+    if not 8 <= len(ex.text.strip()) <= MAX_EXCERPT_CHARS or len(sids) > 4:
+        return False
     if not sids or any(not source.has_sentence(s) for s in sids):
         return False
     hay = compact(source.joined(sids))
@@ -138,9 +153,36 @@ def validate_cards(spec: CardExtractionSpec, source: BookSource) -> CardCheckRes
         )
         if len(kept) >= MAX_CARDS:
             break
-    excerpts = [ex for ex in spec.source_excerpts if validate_excerpt(ex, source)]
+    kept = [_normalize_actor(c, kept, source) for c in kept]
+    excerpts = [ex for ex in spec.source_excerpts if validate_excerpt(ex, source)][:MAX_EXCERPTS]
     topic = (spec.topic or "").strip()
     return CardCheckResult(cards=kept, excerpts=excerpts, discarded=discarded, topic=topic)
+
+
+_SUBJECT_PARTICLE = r"\s*(?:은|는|이|가|께서)(?![가-힣])"
+
+
+def _normalize_actor(card: EvidenceCard, cards: list[EvidenceCard], source: BookSource) -> EvidenceCard:
+    """actor가 근거 문장에서 실제 주어(actor+은/는/이/가)로 쓰이지 않거나 사건 이름이면 actor를 비운다(카드는 남김).
+
+    시범에서 '갑오개혁으로 …'·'갑신정변은 …' 같은 actor를 주체 맞바꾸기에 써서 '갑신정변은 전주성을 점령하였다' 같은
+    문장이 나왔다. actor가 빈 카드는 일치·불일치·사료-개념에 쓰이지 않고 빈칸·순서에만 쓰인다.
+    """
+    if not card.actor:
+        return card
+    sent = source.joined(card.sentence_ids)
+    event_names = {compact(c.name) for c in cards if c.kind == "사건"}
+    if compact(card.actor) in event_names or not re.search(re.escape(card.actor) + _SUBJECT_PARTICLE, sent):
+        return card.model_copy(update={"actor": ""})
+    return card
+
+
+_PASSIVE_END_RE = re.compile(r"(?:되었다|됐다|되다|졌다|당하였다|당했다)$")
+
+
+def statement_ok(card: EvidenceCard) -> bool:
+    """'주체 + 서술' 문장으로 쓸 수 있는 카드인지. 수동형 서술('신분제가 철폐되었다')은 자기 주어가 있어 주체를 붙일 수 없다."""
+    return bool(card.actor) and not _PASSIVE_END_RE.search(card.predicate_span.strip().rstrip("."))
 
 
 def extract_cards(
@@ -211,6 +253,7 @@ __all__ = [
     "DISCARD_WARN_RATIO",
     "actor_aliases",
     "actor_groups",
+    "statement_ok",
     "build_card_prompt",
     "cards_from_dicts",
     "cards_to_dicts",

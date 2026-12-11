@@ -137,6 +137,15 @@ def _gen(fake: FakeLLM, t: str = BOOK_TYPE_MATCH, seed: int = 5, **kw: Any):
         return generate_book_question("k", BUNDLE, target_type=t, difficulty=BASIC, seed=seed, _sleep=NO_SLEEP, **kw)
 
 
+class SchemaServingTests(unittest.TestCase):
+    def test_llm_schemas_have_no_length_constraints(self) -> None:
+        """시범에서 Gemini가 길이 제한 많은 중첩 스키마를 400(상태 수 초과)으로 거부했다 — 재발 방지."""
+        for cls in (CardExtractionSpec, BookWordingSpec, BookBlindVerdict, CommonSenseVerdict):
+            dumped = json.dumps(cls.model_json_schema())
+            for k in ("maxLength", "minLength", "maxItems", "minItems"):
+                self.assertNotIn(k, dumped, (cls.__name__, k))
+
+
 class ConfirmAndCardTests(unittest.TestCase):
     def test_unconfirmed_source_blocks_everything(self) -> None:
         raw = build_numbered_source(SOURCE_TEXT)  # confirmed=False

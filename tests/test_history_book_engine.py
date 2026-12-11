@@ -316,3 +316,99 @@ class AnswerDistributionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PilotRegressionTests(unittest.TestCase):
+    """실제 API 시범(2026-12-11)에서 나온 문제의 재발 방지."""
+
+    TEXT = SOURCE_TEXT + "\n갑오개혁으로 과거제가 폐지되고 신분제가 철폐되었다.\n갑신정변은 청군의 개입으로 3일 만에 실패하였다."
+
+    def _cards(self):
+        from src.history_book_v1.schemas import CardExtractionSpec
+
+        src = build_numbered_source(self.TEXT, confirmed=True)
+        n = len(src.sentences)
+        extra = [
+            EvidenceCard(card_id="X1", kind="제도·정책", name="신분제", actor="갑오개혁", predicate_span="과거제가 폐지되고 신분제가 철폐되었다", sentence_ids=[f"S{n - 1}"]),
+            EvidenceCard(card_id="X2", kind="사건", name="갑신정변", actor="", predicate_span="청군의 개입으로 3일 만에 실패하였다", sentence_ids=[f"S{n}"]),
+            EvidenceCard(card_id="X3", kind="사건", name="실패", actor="갑신정변", predicate_span="청군의 개입으로 3일 만에 실패하였다", sentence_ids=[f"S{n}"]),
+        ]
+        res = validate_cards(CardExtractionSpec(cards=[*CARDS, *extra]), src)
+        return src, res.cards
+
+    def test_non_subject_or_event_actor_is_cleared(self) -> None:
+        _, cards = self._cards()
+        by_name = {c.name: c for c in cards}
+        self.assertEqual(by_name["신분제"].actor, "")  # '갑오개혁으로'는 주어가 아님
+        self.assertEqual(by_name["실패"].actor, "")  # 사건 이름은 주체로 쓰지 않음
+        self.assertEqual(by_name["노비안검법"].actor, "광종")
+
+    def test_passive_and_actorless_cards_never_become_statement_choices(self) -> None:
+        from src.history_book_v1.cards import statement_ok
+
+        passive = EvidenceCard(card_id="P", kind="사건", name="신분제", actor="고종", predicate_span="신분제가 철폐되었다", sentence_ids=["S2"])
+        self.assertFalse(statement_ok(passive))
+        src, cards = self._cards()
+        bad_ids = {c.card_id for c in cards if c.name in ("신분제", "실패")}
+        for t in (BOOK_TYPE_MATCH, BOOK_TYPE_MISMATCH, BOOK_TYPE_SOURCE):
+            for seed in range(1, 15):
+                plan = build_book_plan(src, cards, target_type=t, difficulty=BASIC, seed=seed)
+                self.assertFalse({c.card_id for c in plan.choices} & bad_ids, (t, seed))
+
+    def test_source_concept_material_keeps_a_distinct_clue(self) -> None:
+        from src.history_book_v1.planner import _Ctx, _hide
+
+        ctx = _Ctx(SOURCE, CARDS)
+        for seed in range(1, 30):
+            plan = build_book_plan(SOURCE, CARDS, target_type=BOOK_TYPE_SOURCE, difficulty=BASIC, seed=seed)
+            if plan.materials[0].is_excerpt:
+                continue
+            ans_card = next(c for c in CARDS if c.card_id == plan.correct_card_id)
+            group = ctx.group(ans_card)
+            mat = plan.materials[0].template
+            self.assertTrue(ctx.distinct_clues(mat, group), (seed, mat))
+        vague = _hide("태학을 설립하였다", ["태학"], "제도·정책")
+        self.assertEqual(ctx.distinct_clues(vague, "광종"), [])
+
+    def test_missing_period_is_added(self) -> None:
+        from src.history_book_v1.assembler import normalize_wording
+
+        plan, _, _ = _make(BOOK_TYPE_ORDER, 3)
+        spec = BookWordingSpec(materials=[BookTextBlock(key=m.key, text=m.template.rstrip("."), evidence_ids=m.evidence_ids) for m in plan.materials])
+        self.assertTrue(all(b.text.endswith("다.") for b in normalize_wording(spec, plan).materials))
+
+
+class PilotRun2RegressionTests(unittest.TestCase):
+    """시범 2회차: 같은 서술의 카드 2개로 똑같은 선지, 종류가 틀린 가림말('어떤 인물을 중건하고')."""
+
+    DUP = EvidenceCard(card_id="C11", kind="사건", name="쌍기", actor="광종",
+                       predicate_span="958년에 쌍기의 건의를 받아들여 과거제를 실시하였다", year_text="958년", sentence_ids=["S6"])
+
+    def test_cards_sharing_a_predicate_never_give_duplicate_choices(self) -> None:
+        cards = [*CARDS, self.DUP]
+        for t in BOOK_TRANSFORM_TYPES:
+            for seed in range(1, 25):
+                try:
+                    plan = build_book_plan(SOURCE, cards, target_type=t, difficulty=BASIC, seed=seed)
+                except BookPlanError:
+                    continue
+                texts = [c.template for c in plan.choices]
+                self.assertEqual(len(set(texts)), 5, (t, seed, texts))
+                self.assertFalse({"C5", "C11"} <= {c.card_id for c in plan.choices}, (t, seed))
+
+    def test_gate1_rejects_duplicate_choice_wording(self) -> None:
+        plan, wording, _ = _make(BOOK_TYPE_MATCH, 3)
+        blocks = list(wording.choices)
+        free = [b for b in blocks if b.key in {c.key for c in plan.choices if not c.fixed}]
+        free[1] = BookTextBlock(key=free[1].key, text=free[0].text, evidence_ids=free[0].evidence_ids)
+        by_key = {b.key: b for b in free}
+        dup = BookWordingSpec(materials=wording.materials,
+                              choices=[by_key.get(b.key, b) for b in blocks], explanation_ko=wording.explanation_ko)
+        rw = assemble_book_question(plan, dup, SOURCE)
+        errs = validate_book_question(plan, dup, rw, SOURCE, CARDS)
+        self.assertTrue(any("문구가 같음" in e for e in errs), errs)
+
+    def test_hidden_term_uses_neutral_mark(self) -> None:
+        from src.history_book_v1.planner import _hide
+
+        self.assertEqual(_hide("경복궁을 중건하고 당백전을 발행하였다", ["경복궁"], "인물"), "○○을(를) 중건하고 당백전을 발행하였다")

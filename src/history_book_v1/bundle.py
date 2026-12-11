@@ -23,6 +23,8 @@ class BookBundle:
     excerpts: list[SourceExcerpt] = field(default_factory=list)
     topic: str = ""
     card_warning: str = ""
+    # 진단용(저장하지 않음): 검증에서 버린 카드 (card_id, 사유)
+    discarded: list[tuple[str, str]] = field(default_factory=list, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -79,6 +81,7 @@ def prepare_book_bundle(
         excerpts=res.excerpts,
         topic=_clean_topic(res.topic, source),
         card_warning=res.warning_text(),
+        discarded=list(res.discarded),
     )
 
 

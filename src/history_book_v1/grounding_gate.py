@@ -56,10 +56,13 @@ ALLOWED_GENERAL_WORDS: frozenset[str] = frozenset(
         "시대 왕조 국가 정부 세력 집단 운동 어떤 문화유산 일을 이었 하였 되었 시켰 했던 하던 이며 그리고 그러나 이러한 "
         "그의 그들 자신 스스로 직접 널리 크게 많은 여러 가지 등을 등의 등이 등과 바탕 뒤를 이어 이어서 뒤이어 계승 "
         "주장 강조 노력 시도 실패 성공 차지 유지 담당 맡아 맡은 관리하 다스 다스리 다스렸 통치 즉위 왕위 오른 올랐 "
-        "재위 집권 기록 남기 남겼 전하 전해 알려 알리 보여 보여주 나타 나타내 가리 가리키 해당하 무엇 누구 이것 그것"
+        "재위 집권 기록 남기 남겼 전하 전해 알려 알리 보여 보여주 나타 나타내 가리 가리키 해당하 무엇 누구 이것 그것 "
+        "순으로 순서대로 제시 문제 고대 중세 근대 근거하 근거로 바탕으로 않았 않다 않은 행하 시기의 차례 먼저 나중"
     ).split()
 )
 _HANGUL_TOKEN_RE = re.compile(r"[가-힣]+")
+MAX_MATERIAL_CHARS = 320
+MAX_EXPLANATION_CHARS = 260
 
 
 def strip_particles(tok: str) -> str:
@@ -218,6 +221,8 @@ def validate_book_question(
                 errs.append(f"{where}: 숨길 이름 유출")
             continue
         errs += _block_checks(where, text, source)
+        if len(text) > MAX_MATERIAL_CHARS:
+            errs.append(f"{where}: 자료가 {MAX_MATERIAL_CHARS}자를 넘음")
         errs += _evidence_check(where, mat_blocks.get(m.key), m.evidence_ids, source)
         leaked = [t for t in plan.hidden_terms if t and compact(t) in compact(text)]
         if leaked:
@@ -237,6 +242,13 @@ def validate_book_question(
     except Exception as exc:  # noqa: BLE001
         return [*errs, str(exc)]
     ch_blocks = {b.key: b for b in wording.choices}
+    seen_choice: dict[str, str] = {}
+    for slot, text in zip(plan.choices, ch_texts):
+        key_c = compact(text)
+        if key_c in seen_choice:
+            errs.append(f"선지[{slot.key}]: {seen_choice[key_c]} 선지와 문구가 같음")
+        else:
+            seen_choice[key_c] = slot.key
     all_aliases = {g: ctx.aliases(g) for g in ctx.groups()}
     for i, (slot, text) in enumerate(zip(plan.choices, ch_texts)):
         if slot.fixed:
@@ -269,6 +281,8 @@ def validate_book_question(
                 errs.append(f"{where}: 선지에 (가)의 이름 노출 '{', '.join(leaked[:2])}'")
     if wording.explanation_ko:
         errs += _block_checks("해설", wording.explanation_ko, source)
+        if len(wording.explanation_ko) > MAX_EXPLANATION_CHARS:
+            errs.append(f"해설: {MAX_EXPLANATION_CHARS}자를 넘음")
         if EXPLANATION_CHOICE_NO_RE.search(wording.explanation_ko):
             errs.append("해설: 선지 번호를 쓰면 안 됨(번호는 조립 후 바뀜)")
     if plan.family == "source_concept" and plan.reconstructed and RECONSTRUCTED_NOTE not in rw.rewritten_stem:

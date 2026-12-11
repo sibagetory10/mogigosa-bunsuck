@@ -50,6 +50,11 @@ def build_template_wording(plan: BookQuestionPlan) -> BookWordingSpec:
     )
 
 
+def _end_period(text: str) -> str:
+    """'~다'로 끝난 문장에 마침표가 빠졌으면 붙인다(시범에서 순서 자료 마침표 누락)."""
+    return f"{text}." if text.endswith("다") else text
+
+
 def normalize_wording(spec: BookWordingSpec, plan: BookQuestionPlan) -> BookWordingSpec:
     """LLM이 붙인 선지 번호·(가) 표지를 지운다(번호·표지는 파이썬이 붙인다). 고정 자리 문구는 버린다."""
     fixed_keys = {c.key for c in plan.choices if c.fixed}
@@ -58,12 +63,12 @@ def normalize_wording(spec: BookWordingSpec, plan: BookQuestionPlan) -> BookWord
     for b in spec.materials:
         if b.key.strip() in excerpt_keys:
             continue
-        text = b.text.strip().replace("\\n", "\n")
+        text = _end_period(b.text.strip().replace("\\n", "\n"))
         if plan.family == "order":
             text = _LABEL_PREFIX_RE.sub("", text)
         mats.append(BookTextBlock(key=b.key.strip(), text=text, evidence_ids=[s.strip() for s in b.evidence_ids]))
     chs = [
-        BookTextBlock(key=b.key.strip(), text=_CHOICE_PREFIX_RE.sub("", b.text.strip()), evidence_ids=[s.strip() for s in b.evidence_ids])
+        BookTextBlock(key=b.key.strip(), text=_end_period(_CHOICE_PREFIX_RE.sub("", b.text.strip())), evidence_ids=[s.strip() for s in b.evidence_ids])
         for b in spec.choices
         if b.key.strip() not in fixed_keys
     ]
