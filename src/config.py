@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 FLASH_LITE_MODEL: str = "gemini-3.5-flash-lite"
 FLASH_LITE_LABEL: str = "Gemini 3.5 Flash-Lite"
@@ -131,7 +132,7 @@ def resolve_credentials(
     """st.secrets -> 환경변수 -> 사이드바 수동 입력 우선순위로 Gemini API 인증 정보를 로드한다."""
     gemini_key = ""
     gemini_source = "미설정"
-    sec_gemini = _safe_get_secret(["GEMINI_API_KEY", "gemini_api_key"])
+    sec_gemini = _safe_get_secret(list(GEMINI_SECRET_KEY_NAMES))
     if isinstance(sec_gemini, str) and sec_gemini.strip():
         gemini_key = sec_gemini.strip()
         gemini_source = "st.secrets"
@@ -146,6 +147,54 @@ def resolve_credentials(
         gemini_api_key=gemini_key,
         gemini_source=gemini_source,
     )
+
+
+GEMINI_SECRET_KEY_NAMES: tuple[str, ...] = ("GEMINI_API_KEY", "gemini_api_key")
+
+
+def mask_api_key(key: str) -> str:
+    """로그용: 키 값은 절대 쓰지 않고 마지막 4자만 보인다."""
+    k = (key or "").strip()
+    return f"…{k[-4:]}" if len(k) >= 8 else ("(없음)" if not k else "…(짧은 값)")
+
+
+def resolve_script_gemini_key(secrets_path: str | os.PathLike[str] | None) -> tuple[str, str]:
+    """스크립트(시범·프로브)용 Gemini 키. 앱(resolve_credentials)과 같은 출처·우선순위를 쓴다.
+
+    1) secrets 파일(.streamlit/secrets.toml 형식)의 GEMINI_API_KEY → gemini_api_key  (앱의 st.secrets)
+    2) 환경변수 GEMINI_API_KEY  (앱과 같이 secrets 다음)
+    예전 스크립트는 환경변수를 먼저 봐서, 셸에 다른 프로젝트 키가 있으면 앱과 다른 키로 호출할 수 있었다.
+    .env 파일을 주면 같은 우선순위로 그 파일의 GEMINI_API_KEY 줄을 읽되, 앱은 .env를 읽지 않는다는 출처 표시를 남긴다.
+    반환: (키, 출처 설명). 출처 설명에는 키 값 대신 마지막 4자만 넣는다. 못 찾으면 ("", "미설정").
+    """
+    path = Path(secrets_path) if secrets_path else None
+    if path is not None and path.is_file():
+        key = ""
+        if path.suffix.lower() == ".toml":
+            import tomllib
+
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+            found = ""
+            for name in GEMINI_SECRET_KEY_NAMES:
+                v = data.get(name)
+                if isinstance(v, str) and v.strip():
+                    key, found = v.strip(), name
+                    break
+            label = f"secrets 파일 {path} [{found}]"
+        else:
+            for line in path.read_text(encoding="utf-8").splitlines():
+                name, sep, val = line.partition("=")
+                if sep and name.strip() in GEMINI_SECRET_KEY_NAMES:
+                    key = val.split(" #", 1)[0].strip().strip('"').strip("'")
+                    if key:
+                        break
+            label = f".env 파일 {path} (앱은 이 파일을 읽지 않음)"
+        if key:
+            return key, f"{label} {mask_api_key(key)}"
+    env = os.environ.get("GEMINI_API_KEY", "").strip()
+    if env:
+        return env, f"환경변수 GEMINI_API_KEY {mask_api_key(env)}"
+    return "", "미설정"
 
 
 DEFAULT_ADMIN_USERNAMES: set[str] = {"sibagetory10"}

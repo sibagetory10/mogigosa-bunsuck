@@ -1,7 +1,8 @@
 """개념서 기반 한국사 변형 실제 API 소량 시범 (원문 3개 × 5유형).
 
 시범 원문은 저작권 문제가 없도록 직접 작성한 짧은 개념 요약이다. 저장소(exam_db)는 쓰지 않는다.
-실행: python scripts/pilot_history_book.py --env-file <.env 경로> --out docs/reports/concept-book-pilot.json
+실행: python scripts/pilot_history_book.py --env-file <앱의 .streamlit/secrets.toml 경로> --out docs/reports/concept-book-pilot.json
+(--env-file은 이름만 남은 인자다. 앱과 같은 키를 쓰려면 secrets.toml을 넘긴다. 키 우선순위는 앱과 같다: 파일 → 환경변수)
 비용 상한(--budget-krw, 기본 900원)을 넘으면 남은 작업을 멈춘다.
 """
 
@@ -73,12 +74,18 @@ PILOT_SOURCES: list[dict[str, str]] = [
 
 
 def _load_key(env_file: str) -> str:
-    if os.environ.get("GEMINI_API_KEY", "").strip():
-        return os.environ["GEMINI_API_KEY"].strip()
-    for line in Path(env_file).read_text(encoding="utf-8").splitlines():
-        if line.strip().startswith("GEMINI_API_KEY"):
-            return line.split("=", 1)[1].strip().strip('"').strip("'")
-    raise SystemExit("GEMINI_API_KEY를 찾지 못했습니다.")
+    """앱(src.config.resolve_credentials)과 같은 우선순위: secrets 파일 → 환경변수 GEMINI_API_KEY.
+
+    예전에는 환경변수를 먼저 봐서 셸에 다른(무료 프로젝트) 키가 있으면 앱과 다른 키로 시범을 돌릴 수 있었다.
+    어떤 출처의 키를 쓰는지 마지막 4자만 출력한다(키 값은 출력하지 않음).
+    """
+    from src.config import resolve_script_gemini_key
+
+    key, source = resolve_script_gemini_key(env_file)
+    if not key:
+        raise SystemExit("GEMINI_API_KEY를 찾지 못했습니다. 앱과 같은 .streamlit/secrets.toml 경로를 넘겨 주세요.")
+    print(f"Gemini 키 출처: {source}", file=sys.stderr)
+    return key
 
 
 def _fx(path: str) -> float:
