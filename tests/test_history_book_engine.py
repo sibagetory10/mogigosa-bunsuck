@@ -586,6 +586,32 @@ class AuditRound3NegationWarningTests(unittest.TestCase):
             self.assertEqual(self._errs(ok), [], ok)
 
 
+class ReviewW4TopicParticleNegationTests(unittest.TestCase):
+    """최종 리뷰 W4: '것이 아니다'만 막고 '것은/것도 아니다', '개혁은 아니었다'는 통과하던 구멍."""
+
+    TEXT = (
+        "광종은 노비안검법을 실시하였다.\n이것은 호족 세력을 약화시키기 위한 것이었다.\n"
+        "이 개혁은 정치뿐만 아니라 사회에도 영향을 주었다."
+    )
+
+    def _errs(self, text: str, source_text: str | None = None, where: str = "선지[K1]") -> list[str]:
+        from src.history_book_v1.grounding_gate import _block_checks
+
+        src = build_numbered_source(source_text or self.TEXT, confirmed=True)
+        return [e for e in _block_checks(where, text, src) if "원문 밖 어휘" in e or "부정 표현" in e]
+
+    def test_topic_particle_negations_are_rejected(self) -> None:
+        for where in ("선지[K1]", "자료[M1]"):
+            for bad in ("광종은 노비안검법을 실시한 것은 아니었다.", "노비안검법은 광종의 개혁은 아니었다.",
+                        "광종은 노비안검법을 실시한 것도 아니었다."):
+                self.assertTrue(self._errs(bad, where=where), (where, bad))
+
+    def test_a_ni_ra_expressions_in_source_still_pass(self) -> None:
+        self.assertEqual(self._errs("이 개혁은 정치뿐만 아니라 사회에도 영향을 주었다."), [])
+        with_mue = self.TEXT + "\n과거제는 무예가 아니라 학문을 시험하였다."
+        self.assertEqual(self._errs("과거제는 무예가 아니라 학문을 시험하였다.", with_mue), [])
+
+
 class AuditRound2MixedActorGroupTests(unittest.TestCase):
     """감사 2-C: 칭호만 있는 '태조'가 왕건과 이성계를 한 그룹으로 이어, 사료-개념 유형에서 자료·정답이 다른 인물로 짝지어지던 위험."""
 
