@@ -549,6 +549,62 @@ class AuditRound1ActorGroupTests(unittest.TestCase):
                         self.assertNotIn(ch.actor, ("태조", "왕건", "태조 왕건"), (t, seed, ch.template))
 
 
+class AuditRound2MixedActorGroupTests(unittest.TestCase):
+    """감사 2-C: 칭호만 있는 '태조'가 왕건과 이성계를 한 그룹으로 이어, 사료-개념 유형에서 자료·정답이 다른 인물로 짝지어지던 위험."""
+
+    TEXT = (
+        "왕조를 세운 왕들\n태조 왕건은 고려를 세웠다.\n태조는 도읍을 정하였다.\n왕건은 북진 정책을 추진하였다.\n"
+        "태조 이성계는 조선을 세웠다.\n이성계는 위화도에서 회군하였다.\n광종은 노비안검법을 실시하였다.\n"
+        "광종은 과거제를 실시하였다.\n성종은 12목을 설치하였다.\n성종은 최승로의 시무 28조를 받아들였다.\n"
+        "공민왕은 쌍성총관부를 공격하였다."
+    )
+    PERSON = {"태조 왕건": "왕건", "왕건": "왕건", "태조 이성계": "이성계", "이성계": "이성계", "태조": None}
+
+    def _cards(self):
+        def c(cid, name, actor, pred, sid):
+            return EvidenceCard(card_id=cid, kind="제도·정책", name=name, actor=actor, predicate_span=pred, sentence_ids=[sid])
+
+        return [
+            c("C1", "고려", "태조 왕건", "고려를 세웠다", "S2"),
+            c("C2", "도읍", "태조", "도읍을 정하였다", "S3"),
+            c("C3", "북진 정책", "왕건", "북진 정책을 추진하였다", "S4"),
+            c("C4", "조선", "태조 이성계", "조선을 세웠다", "S5"),
+            c("C5", "위화도", "이성계", "위화도에서 회군하였다", "S6"),
+            c("C6", "노비안검법", "광종", "노비안검법을 실시하였다", "S7"),
+            c("C7", "과거제", "광종", "과거제를 실시하였다", "S8"),
+            c("C8", "12목", "성종", "12목을 설치하였다", "S9"),
+            c("C9", "시무 28조", "성종", "최승로의 시무 28조를 받아들였다", "S10"),
+            c("C10", "쌍성총관부", "공민왕", "쌍성총관부를 공격하였다", "S11"),
+        ]
+
+    def test_group_bridged_by_title_is_marked_mixed(self) -> None:
+        from src.history_book_v1.cards import ambiguous_groups
+
+        cards = self._cards()
+        rep = actor_groups(cards)
+        self.assertEqual(rep["왕건"], rep["이성계"])  # 오답 제외용 넓은 묶음은 그대로
+        self.assertEqual(ambiguous_groups(cards), {rep["왕건"]})
+        self.assertEqual(ambiguous_groups(AuditRound1ActorGroupTests._cards(AuditRound1ActorGroupTests())), set())
+
+    def test_source_concept_material_and_answer_are_same_person(self) -> None:
+        src = build_numbered_source(self.TEXT, confirmed=True)
+        cards = self._cards()
+        by_id = {c.card_id: c for c in cards}
+        made = 0
+        for seed in range(1, 60):
+            try:
+                plan = build_book_plan(src, cards, target_type=BOOK_TYPE_SOURCE, difficulty=BASIC, seed=seed)
+            except BookPlanError:
+                continue
+            made += 1
+            correct = by_id[plan.correct_card_id]
+            mat = by_id[plan.materials[0].card_id]
+            if correct.actor in self.PERSON or mat.actor in self.PERSON:
+                p1, p2 = self.PERSON.get(correct.actor), self.PERSON.get(mat.actor)
+                self.assertTrue(p1 is not None and p1 == p2, (seed, mat.actor, correct.actor))
+        self.assertGreater(made, 0)
+
+
 class AuditRound1BlankDistractorTests(unittest.TestCase):
     """감사 1-4: '광종은 (가)을(를) 실시하였다'의 오답 '과거제'도 원문상 참이면 안 된다."""
 

@@ -14,7 +14,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from src.history_book_v1.cards import actor_aliases, actor_groups, statement_ok
+from src.history_book_v1.cards import actor_aliases, actor_groups, ambiguous_groups, statement_ok
 from src.history_book_v1.routing import (
     BOOK_TRANSFORM_TYPES,
     MIN_ORDER_YEAR_CARDS,
@@ -354,7 +354,10 @@ def _excerpt_for(ctx: _Ctx, excerpts: list[SourceExcerpt], group: str, forbid: l
 def _plan_source_concept(
     ctx: _Ctx, rng: random.Random, answer_no: int, adv: bool, avoid: set[str], excerpts: list[SourceExcerpt]
 ) -> dict[str, Any]:
-    groups = ctx.groups()
+    # 감사 2-C: 칭호만 있는 actor('태조')로 서로 다른 인물('태조 왕건'·'태조 이성계')이 이어진 그룹은 쓰지 않는다.
+    # 자료는 이성계의 일·정답은 왕건의 일인, 정답 없는 문항이 설계될 수 있다. 오답 제외용 넓은 묶음(false_ok)은 그대로 둔다.
+    mixed = ambiguous_groups(ctx.cards)
+    groups = [g for g in ctx.groups() if g not in mixed]
     rng.shuffle(groups)
     for g in groups:
         own = [c for c in ctx.cards if statement_ok(c) and ctx.group(c) == g]

@@ -216,8 +216,10 @@ def actor_groups(cards: list[EvidenceCard]) -> dict[str, str]:
     """actor 문자열 → 대표 actor. 한쪽이 다른 쪽을 품으면 같은 주체로 보고, 그 관계를 이어서 묶는다(union-find).
 
     감사 1-3: '태조 왕건'·'태조'·'왕건'이 '태조'와 '왕건' 두 그룹으로 갈려 "태조는 (왕건의 일)"이 오답으로 설계됐다.
-    한 actor가 대표 둘을 품으면 두 그룹을 합친다. 잘못 합쳐지는 쪽은 오답 후보가 줄 뿐 참인 오답은 생기지 않으므로
-    더 많이 묶는 쪽이 안전하다.
+    한 actor가 대표 둘을 품으면 두 그룹을 합친다. 오답 제외(false_ok·빈칸 오답)에는 넓게 묶을수록 안전하다
+    (잘못 합쳐지면 오답 후보가 줄 뿐 참인 오답은 생기지 않는다).
+    다만 칭호만 있는 actor('태조')가 '태조 왕건'·'태조 이성계'를 이어 서로 다른 인물이 한 그룹이 될 수 있다(감사 2-C).
+    그런 그룹을 '한 인물'로 쓰면 안 되는 곳(사료-개념 유형의 자료 카드·정답 카드 짝)은 ambiguous_groups로 걸러야 한다.
     """
     actors = sorted({c.actor for c in cards if c.actor}, key=lambda a: (len(compact(a)), a))
     parent = {a: a for a in actors}
@@ -243,6 +245,25 @@ def actor_groups(cards: list[EvidenceCard]) -> dict[str, str]:
             if ca and cb and (ca in cb or cb in ca):
                 union(a, b)
     return {a: find(a) for a in actors}
+
+
+def ambiguous_groups(cards: list[EvidenceCard]) -> set[str]:
+    """서로 다른 인물이 섞였을 수 있는 그룹의 대표 집합.
+
+    그룹 안에서 다른 actor에 포함되지 않는 '가장 긴' actor가 둘 이상이고 서로 포함하지 않으면 섞인 것으로 본다.
+    '태조 왕건'·'태조'·'왕건' → 가장 긴 것은 '태조 왕건' 하나라 한 인물. '태조 왕건'·'태조'·'태조 이성계' → 둘이라 섞임.
+    """
+    rep = actor_groups(cards)
+    members: dict[str, list[str]] = {}
+    for a, r in rep.items():
+        members.setdefault(r, []).append(a)
+    out: set[str] = set()
+    for r, acts in members.items():
+        comp = [compact(a) for a in acts]
+        maximal = [c for c in comp if c and not any(c != o and c in o for o in comp)]
+        if len(set(maximal)) >= 2:
+            out.add(r)
+    return out
 
 
 def actor_aliases(cards: list[EvidenceCard], group: str) -> list[str]:
