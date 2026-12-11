@@ -57,9 +57,25 @@ ALLOWED_GENERAL_WORDS: frozenset[str] = frozenset(
         "그의 그들 자신 스스로 직접 널리 크게 많은 여러 가지 등을 등의 등이 등과 바탕 뒤를 이어 이어서 뒤이어 계승 "
         "주장 강조 노력 시도 실패 성공 차지 유지 담당 맡아 맡은 관리하 다스 다스리 다스렸 통치 즉위 왕위 오른 올랐 "
         "재위 집권 기록 남기 남겼 전하 전해 알려 알리 보여 보여주 나타 나타내 가리 가리키 해당하 무엇 누구 이것 그것 "
-        "순으로 순서대로 제시 문제 고대 중세 근대 근거하 근거로 바탕으로 않았 않다 않은 행하 시기의 차례 먼저 나중"
+        "순으로 순서대로 제시 문제 고대 중세 근대 근거하 근거로 바탕으로 행하 시기의 차례 먼저 나중"
     ).split()
 )
+# 뜻을 뒤집거나 바꾸는 낱말: 허용 일반어에서 빼고 원문에 있을 때만 쓸 수 있다(감사 1-2).
+# 예: '노비안검법을 폐지하였다', '실시하지 않았다'는 원문 밖 내용으로 오답을 만드는 경로다.
+MEANING_CHANGING_WORDS: frozenset[str] = frozenset(
+    (
+        "폐지 철폐 실패 성공 격퇴 점령 침입 물리 차지 억제 장려 금지 허용 거부 반대 승리 패배 축소 확대 약화 강화 "
+        "않았 않다 않은 않고 않는 않아 않으 못하 못했 못한 못하였 아니 아닌 아니었"
+    ).split()
+)
+ALLOWED_GENERAL_WORDS = ALLOWED_GENERAL_WORDS - MEANING_CHANGING_WORDS
+# 해설에서만 쓸 수 있는 말: 해설은 '원문과 다르다·일치하지 않는다'를 설명해야 한다. 선지·자료에는 쓰지 않는다.
+EXPLANATION_ONLY_WORDS: frozenset[str] = frozenset(
+    "않았 않다 않은 않고 않는 않아 않으 아니 아닌 아니다 다르 다릅 다름 틀린 틀리 틀렸 잘못 바꾸 바꾼 바뀐 "
+    "입니 연도 해석 일어났 일어난 있습니 습니".split()
+)
+# '-지 않-/-지 못하-', '못 하-' 같은 부정 표현 (선지·자료에서 원문에 없는 부정은 반려)
+NEGATION_RE = re.compile(r"[가-힣]+지\s*(?:않|못하|못했|아니하)[가-힣]*|못\s+[가-힣]+")
 _HANGUL_TOKEN_RE = re.compile(r"[가-힣]+")
 MAX_MATERIAL_CHARS = 320
 MAX_EXPLANATION_CHARS = 260
@@ -79,25 +95,51 @@ def strip_endings(tok: str) -> str:
     return tok
 
 
-def _allowed(word: str) -> bool:
-    return word in ALLOWED_GENERAL_WORDS or any(word.startswith(w) for w in ALLOWED_GENERAL_WORDS if len(w) >= 2)
+def _allowed(word: str, extra: frozenset[str] = frozenset()) -> bool:
+    """허용 일반어는 어간 정확 일치만 인정한다(감사 1-2: 접두 일치로 '국가보안법'·'문화통치'가 통과했다)."""
+    return word in ALLOWED_GENERAL_WORDS or word in extra
 
 
-def token_known(tok: str, source: BookSource) -> bool:
+# 어미·조사로만 쓰이는 음절. 어간 뒤에 이 음절만 붙어 있으면 같은 낱말의 활용형으로 본다
+# ('실시하였으나', '실시하지'). '국가보안법'의 '보안법'처럼 내용 음절이 붙으면 다른 낱말이다.
+_GRAMMAR_SYLLABLES = frozenset("하였었았했되됐여으나며고지다는은을를이가의에서로와과도만던한할함된될됨해돼면니게켰시킨키어아야요습")
+MAX_GRAMMAR_TAIL = 5
+
+
+def _stem_known(stem: str, source: BookSource, extra: frozenset[str]) -> bool:
+    return len(stem) >= 2 and (source.contains(stem) or _allowed(stem, extra))
+
+
+def token_known(tok: str, source: BookSource, extra: frozenset[str] = frozenset()) -> bool:
     if len(tok) < 2 or source.contains(tok):
         return True
     for cand in (strip_particles(tok), strip_endings(tok), strip_endings(strip_particles(tok))):
-        if len(cand) < 2 or source.contains(cand) or _allowed(cand):
+        if len(cand) < 2 or source.contains(cand) or _allowed(cand, extra):
             return True
-    return _allowed(tok)
+    if _allowed(tok, extra):
+        return True
+    for i in range(len(tok) - 1, max(1, len(tok) - MAX_GRAMMAR_TAIL - 1), -1):
+        tail = tok[i:]
+        if not all(ch in _GRAMMAR_SYLLABLES for ch in tail):
+            break
+        if _stem_known(tok[:i], source, extra):
+            return True
+    return False
 
 
-def unknown_tokens(text: str, source: BookSource) -> list[str]:
+def unknown_tokens(text: str, source: BookSource, *, explanation: bool = False) -> list[str]:
+    extra = EXPLANATION_ONLY_WORDS if explanation else frozenset()
     seen: list[str] = []
     for tok in _HANGUL_TOKEN_RE.findall(text or ""):
-        if not token_known(tok, source) and tok not in seen:
+        if not token_known(tok, source, extra) and tok not in seen:
             seen.append(tok)
     return seen
+
+
+def foreign_negations(text: str, source: BookSource) -> list[str]:
+    """원문에 없는 부정 표현('실시하지 않았다', '못 하였다')."""
+    src_c = compact(source.text)
+    return [m.group(0) for m in NEGATION_RE.finditer(text or "") if compact(m.group(0)) not in src_c]
 
 
 def foreign_numbers(text: str, source: BookSource) -> list[str]:
@@ -107,9 +149,14 @@ def foreign_numbers(text: str, source: BookSource) -> list[str]:
 
 def _block_checks(where: str, text: str, source: BookSource) -> list[str]:
     errs = list(check_text_quality(text, where))
-    unk = unknown_tokens(text, source)
+    is_expl = where.startswith("해설")
+    unk = unknown_tokens(text, source, explanation=is_expl)
     if unk:
         errs.append(f"{where}: 원문 밖 어휘 '{', '.join(unk[:4])}'")
+    if not is_expl:
+        neg = foreign_negations(text, source)
+        if neg:
+            errs.append(f"{where}: 원문에 없는 부정 표현 '{', '.join(neg[:3])}'(부정어로 오답을 만들 수 없음)")
     nums = foreign_numbers(text, source)
     if nums:
         errs.append(f"{where}: 원문에 없는 숫자 '{', '.join(nums[:4])}'")
@@ -316,6 +363,9 @@ def apply_source_fallback(plan: BookQuestionPlan, wording: BookWordingSpec, viol
 
 __all__ = [
     "ALLOWED_GENERAL_WORDS",
+    "EXPLANATION_ONLY_WORDS",
+    "MEANING_CHANGING_WORDS",
+    "foreign_negations",
     "apply_source_fallback",
     "foreign_numbers",
     "is_fallback_eligible",

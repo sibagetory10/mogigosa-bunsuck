@@ -412,3 +412,46 @@ class PilotRun2RegressionTests(unittest.TestCase):
         from src.history_book_v1.planner import _hide
 
         self.assertEqual(_hide("경복궁을 중건하고 당백전을 발행하였다", ["경복궁"], "인물"), "○○을(를) 중건하고 당백전을 발행하였다")
+
+
+class AuditRound1Gate1VocabularyTests(unittest.TestCase):
+    """감사 1-2: 허용 일반어 접두 일치·뜻을 뒤집는 낱말·부정어로 원문 밖 오답이 통과하던 구멍."""
+
+    TEXT = (
+        "고려 태조는 호족을 통합하였다.\n태조는 북진 정책을 추진하였다.\n광종은 노비안검법을 실시하였다.\n"
+        "광종은 과거제를 실시하였다.\n성종은 최승로의 시무 28조를 받아들였다.\n성종은 12목을 설치하였다."
+    )
+
+    def setUp(self) -> None:
+        self.src = build_numbered_source(self.TEXT, confirmed=True)
+
+    def _errs(self, text: str, where: str = "선지[K1]") -> list[str]:
+        from src.history_book_v1.grounding_gate import _block_checks
+
+        return [e for e in _block_checks(where, text, self.src) if "원문 밖 어휘" in e or "부정 표현" in e]
+
+    def test_prefix_of_allowed_word_is_not_allowed(self) -> None:
+        for bad in ("광종은 국가보안법을 실시하였다.", "성종은 문화통치를 실시하였다.", "성종은 사회주의를 받아들였다.",
+                    "성종은 중앙정보부를 설치하였다.", "태조는 대한제국을 세웠다."):
+            self.assertTrue(self._errs(bad), bad)
+
+    def test_meaning_reversing_words_need_the_source(self) -> None:
+        for bad in ("광종은 노비안검법을 폐지하였다.", "태조는 북진 정책에 실패하였다.", "성종은 12목을 철폐하였다.",
+                    "광종은 노비안검법을 억제하였다."):
+            self.assertTrue(self._errs(bad), bad)
+
+    def test_negation_is_rejected_in_choices_and_materials(self) -> None:
+        for where in ("선지[K1]", "자료[M1]"):
+            self.assertTrue(self._errs("광종은 노비안검법을 실시하지 않았다.", where))
+            self.assertTrue(self._errs("광종은 과거제를 실시하지 못하였다.", where))
+
+    def test_source_wording_and_explanation_still_pass(self) -> None:
+        self.assertEqual(self._errs("광종은 노비안검법을 실시하였다."), [])
+        self.assertEqual(self._errs("성종은 12목을 설치하였다."), [])
+        self.assertEqual(self._errs("광종은 노비안검법을 실시하였으나 성종은 실시하지 않았다.", "해설"), [])
+
+    def test_negation_in_the_source_itself_is_allowed(self) -> None:
+        from src.history_book_v1.grounding_gate import foreign_negations
+
+        src = build_numbered_source("광종은 호족의 반발에도 굴하지 않았다.\n" + self.TEXT, confirmed=True)
+        self.assertEqual(foreign_negations("광종은 호족의 반발에도 굴하지 않았다.", src), [])
