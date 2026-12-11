@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import random
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -169,20 +170,44 @@ def plan_book_job(
     raise BookPlanError(last)
 
 
+class CorrectCardClaims:
+    """배치 한 세트의 정답 카드 집합(스레드 공유, 락). 재설계가 다른 문항의 정답 카드를 다시 고르지 못하게 한다(감사 2-A)."""
+
+    def __init__(self, ids: set[str] | None = None) -> None:
+        self.ids: set[str] = set(ids or set())
+        self.lock = threading.Lock()
+
+
 def _replan_after_blind_failure(
-    bundle: BookBundle, failed: BookQuestionPlan, avoid_card_ids: set[str] | None, seed: int | None, attempt: int
+    bundle: BookBundle,
+    failed: BookQuestionPlan,
+    avoid_card_ids: set[str] | None,
+    seed: int | None,
+    attempt: int,
+    claims: CorrectCardClaims | None = None,
 ) -> BookQuestionPlan | None:
-    """원문 Solver에서 떨어진 설계도 대신 같은 유형·난이도·정답 번호로 다른 카드 조합을 고른다. 없으면 None(같은 설계도 재시도)."""
-    avoid = set(avoid_card_ids or set()) | {failed.correct_card_id}
-    base = (int(seed) if seed is not None else random.SystemRandom().randrange(1, 2**31)) + 7919 * (attempt + 1)
-    try:
-        plan = plan_book_job(bundle, target_type=failed.target_type, difficulty=failed.difficulty, seed=base,
-                             answer_no=failed.answer_no, avoid_card_ids=avoid)
-    except BookPlanError:
-        return None
-    if plan.correct_card_id == failed.correct_card_id and [c.template for c in plan.choices] == [c.template for c in failed.choices]:
-        return None
-    return plan
+    """원문 Solver에서 떨어진 설계도 대신 같은 유형·난이도·정답 번호로 다른 카드 조합을 고른다. 없으면 None(같은 설계도 재시도).
+
+    planner의 avoid는 '뒤로 미루기'일 뿐이라, 새 정답 카드가 피할 집합(다른 문항의 정답 카드)에 들면 쓰지 않는다.
+    claims가 있으면 고르기·확인·등록을 락 안에서 한 번에 해 병렬 재설계끼리도 겹치지 않는다.
+    """
+    lock = claims.lock if claims is not None else threading.Lock()
+    with lock:
+        taken = set(avoid_card_ids or set()) | (claims.ids if claims is not None else set())
+        forbidden = taken - {failed.correct_card_id}
+        base = (int(seed) if seed is not None else random.SystemRandom().randrange(1, 2**31)) + 7919 * (attempt + 1)
+        try:
+            plan = plan_book_job(bundle, target_type=failed.target_type, difficulty=failed.difficulty, seed=base,
+                                 answer_no=failed.answer_no, avoid_card_ids=taken | {failed.correct_card_id})
+        except BookPlanError:
+            return None
+        if plan.correct_card_id in forbidden:
+            return None
+        if plan.correct_card_id == failed.correct_card_id and [c.template for c in plan.choices] == [c.template for c in failed.choices]:
+            return None
+        if claims is not None:
+            claims.ids.add(plan.correct_card_id)
+        return plan
 
 
 def _with_note(rw: RewrittenQuestion, extra: str) -> RewrittenQuestion:
@@ -209,6 +234,7 @@ def generate_book_question(
     max_attempts: int = 2,
     _service_tier: ExecutionTier = "standard",
     _sleep: Callable[[float], None] | None = None,
+    _claims: CorrectCardClaims | None = None,
 ) -> BookGenerationResult:
     require_confirmed(bundle.source)
     active = plan or plan_book_job(
@@ -301,7 +327,7 @@ def generate_book_question(
                 st["blind_failures"] += 1
                 failure, last_error = [out.note], out.note
                 # 감사 1-4: 설계도 결함이면 같은 설계도로 다시 써도 같은 이유로 떨어진다(유료 호출 낭비) → 설계도를 새로 잡는다.
-                replanned = _replan_after_blind_failure(bundle, active, avoid_card_ids, seed, attempt)
+                replanned = _replan_after_blind_failure(bundle, active, avoid_card_ids, seed, attempt, _claims)
                 if replanned is not None:
                     active, failure = replanned, []
                     st["replans"] += 1
@@ -377,6 +403,7 @@ def generate_batch_book_questions(
             _tick()
     if not plans:
         return results, errors
+    claims = CorrectCardClaims(used_correct)  # 캐시 문항·설계도 정답 카드 전부: 재설계는 이 밖에서만 고른다
     tier, _ = resolve_execution_tier(len(plans))
     eff_client = client if client is not None else build_v3_client(api_key, timeout_seconds=60)
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(len(plans), int(max_workers))))
@@ -384,7 +411,7 @@ def generate_batch_book_questions(
         fut_map = {
             submit_with_usage_context(
                 executor, generate_book_question, api_key, bundle, plan=plans[idx], storage=storage, username=username,
-                use_cache=False, client=eff_client, run_common_sense=run_common_sense, _service_tier=tier,
+                use_cache=False, client=eff_client, run_common_sense=run_common_sense, _service_tier=tier, _claims=claims,
             ): idx
             for idx in plans
         }

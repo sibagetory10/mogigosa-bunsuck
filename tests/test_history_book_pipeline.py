@@ -296,6 +296,32 @@ class BatchAndCacheTests(unittest.TestCase):
         for t, ids in by_type.items():
             self.assertEqual(len(ids), len(set(ids)), t)  # 같은 유형 안에서는 정답 카드가 겹치지 않음
 
+    def test_batch_replan_after_solver_failure_does_not_reuse_other_correct_cards(self) -> None:
+        """감사 2-A: 배치 5문항 중 1개가 원문 Solver에서 떨어져 재설계해도 다른 문항의 정답 카드를 다시 고르지 않는다."""
+        jobs = [{"target_type": BOOK_TYPE_MATCH, "difficulty": BASIC}] * 5
+        for seed in range(1, 31):
+            for workers in (1, 4):
+                fake = FakeLLM(solver=["noground"])
+                with _Patched(fake):
+                    res, errs = generate_batch_book_questions("k", BUNDLE, jobs, seed=seed, client=MagicMock(),
+                                                              max_workers=workers, run_common_sense=False)
+                ids = [r.plan.correct_card_id for r in res.values()]
+                self.assertEqual(len(ids), len(set(ids)), (seed, workers, ids))
+                self.assertEqual(fake.calls["solver"], 6, (seed, workers))  # 재시도 횟수는 그대로(탈락 1 + 통과 5)
+                self.assertEqual(len(res) + len(errs), 5)
+
+    def test_replan_rejects_correct_card_claimed_by_other_job(self) -> None:
+        """감사 2-A: planner의 avoid는 뒤로 미루기일 뿐이라, 다 막히면 재설계는 None(같은 설계도 재시도)이어야 한다."""
+        from src.history_book_v1.pipeline import CorrectCardClaims, _replan_after_blind_failure
+
+        failed = plan_book_job(BUNDLE, target_type=BOOK_TYPE_MATCH, difficulty=BASIC, seed=5)
+        claims = CorrectCardClaims({c.card_id for c in CARDS})
+        self.assertIsNone(_replan_after_blind_failure(BUNDLE, failed, None, 5, 0, claims))
+        free = CorrectCardClaims({failed.correct_card_id})
+        got = _replan_after_blind_failure(BUNDLE, failed, None, 5, 0, free)
+        if got is not None:
+            self.assertIn(got.correct_card_id, free.ids)
+
     def test_batch_reports_infeasible_order(self) -> None:
         three = BookBundle(source=SOURCE, cards=[c for c in CARDS if c.card_id not in ("C5", "C8")])
         with _Patched(FakeLLM()):
