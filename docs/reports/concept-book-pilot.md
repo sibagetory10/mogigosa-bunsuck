@@ -6,7 +6,7 @@
   - 개항과 근대화 운동 445자
 - 원문 3개 × 5유형 = 회차당 15문항. 난이도는 기본과 심화를 번갈아 냈고, 정답 번호는 1~5번에 3개씩 미리 배정했다.
 - 모델 Flash-Lite, flex 등급. 환율은 캐시값 1,327.45원/$를 썼다.
-- 원자료: `concept-book-pilot-run1.json`, `concept-book-pilot-run2.json`
+- 원자료: `docs/reports/concept-book-pilot-run1.json`, `-run2.json` (저장소 `.gitignore`의 `*.json` 규칙으로 커밋하지 않고 작업 폴더에만 둠. 수치와 문항 예시는 이 문서에 옮김)
 
 ## 1. 요약 수치
 
