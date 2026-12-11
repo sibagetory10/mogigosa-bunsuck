@@ -271,17 +271,23 @@ class HistoryBookStoreMixin:
         return self._take_cached(username, lambda it: it.get("key") == key)
 
     def find_cached_book_questions(
-        self, username: str, source_id: str, target_type: str, difficulty: str, *, exclude_card_ids: set[str] | None = None
+        self, username: str, source_id: str, target_type: str, difficulty: str, *, exclude_card_ids: set[str] | None = None,
+        answer_no: int | None = None,
     ) -> list[tuple[RewrittenQuestion, dict[str, Any], str]]:
-        """같은 원문·유형·난이도 범위에서 아직 받지 않은 문항 1개(있으면)를 목록으로 돌려준다(배치용)."""
+        """같은 원문·유형·난이도 범위에서 아직 받지 않은 문항 1개(있으면)를 목록으로 돌려준다(배치용).
+
+        answer_no를 주면 정답 번호가 같은 문항만 쓴다(배치의 정답 번호 고르게 나누기를 지키기 위해, 감사 1-7).
+        """
         excl = set(exclude_card_ids or set())
 
         def _m(it: dict[str, Any]) -> bool:
+            plan = it.get("plan") or {}
             return (
                 str(it.get("source_id")) == str(source_id)
                 and it.get("target_type") == target_type
                 and it.get("difficulty") == difficulty
-                and str((it.get("plan") or {}).get("correct_card_id")) not in excl
+                and str(plan.get("correct_card_id")) not in excl
+                and (answer_no is None or str(plan.get("answer_no")) == str(answer_no))
             )
 
         hit = self._take_cached(username, _m)

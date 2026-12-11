@@ -70,7 +70,8 @@ def _ordered_page_text(page: Any) -> str:
         return ""
     mid = float(page.rect.width) / 2.0
     left = [b for b in blocks if b[2] <= mid + 8]
-    right = [b for b in blocks if b[0] >= mid - 8]
+    # 가운데 ±8pt 안의 좁은 블록은 양쪽 조건을 다 만족한다 → 왼쪽에 넣었으면 오른쪽에서 뺀다(같은 글이 두 번 나오던 문제, 감사 1-9)
+    right = [b for b in blocks if b[0] >= mid - 8 and b not in left]
     span = [b for b in blocks if b not in left and b not in right]
     if len(left) >= 2 and len(right) >= 2 and len(span) <= 2:
         ordered = sorted(span, key=lambda b: b[1]) + sorted(left, key=lambda b: b[1]) + sorted(right, key=lambda b: b[1])

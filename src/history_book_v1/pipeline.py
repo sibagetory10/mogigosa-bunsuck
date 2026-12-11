@@ -359,7 +359,8 @@ def generate_batch_book_questions(
         t = str(job.get("target_type") or "")
         d = str(job.get("difficulty") or "")
         if use_cache and storage is not None and hasattr(storage, "find_cached_book_questions"):
-            for rw, plan_raw, warn in storage.find_cached_book_questions(username, bundle.source.source_id, t, d, exclude_card_ids=used_correct):
+            for rw, plan_raw, warn in storage.find_cached_book_questions(username, bundle.source.source_id, t, d, exclude_card_ids=used_correct,
+                                                                    answer_no=slots[idx]):
                 cp = BookQuestionPlan.from_dict(plan_raw)
                 used_correct.add(cp.correct_card_id)
                 results[idx] = BookGenerationResult(rw=rw, plan=cp, from_cache=True, warning=str(warn or ""))

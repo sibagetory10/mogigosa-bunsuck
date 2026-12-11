@@ -101,6 +101,8 @@ class FakeLLM:
         step = self.common.pop(0) if self.common else "agree"
         if step == "503":
             raise RuntimeError("503 UNAVAILABLE")
+        if step == "401":
+            raise RuntimeError("401 API key not valid")
         judg = [CommonSenseJudgement(choice_no=str(i + 1), verdict="참" if t else "거짓") for i, t in enumerate(truth)]
         if step == "disagree":
             k = int(ans) % 5
@@ -229,6 +231,22 @@ class SingleQuestionTests(unittest.TestCase):
     def test_gate3_unavailable_warns_but_keeps_question(self) -> None:
         res = _gen(FakeLLM(common=["503"] * 10))
         self.assertIn("상식 경보 검수를 실행하지 못했습니다", res.warning)
+
+    def test_gate3_fatal_error_only_warns(self) -> None:
+        """감사 1-10: Gate 3의 401·403도 문항을 버리지 않고 경고로 남긴다(Q2)."""
+        res = _gen(FakeLLM(common=["401"]))
+        self.assertTrue(res.blind_passed)
+        self.assertIn("상식 경보 검수를 실행하지 못했습니다", res.warning)
+
+    def test_batch_cache_lookup_keeps_balanced_answer_slots(self) -> None:
+        """감사 1-7: 배치가 캐시 문항을 쓸 때도 정해 둔 정답 번호와 같은 것만 쓴다."""
+        storage = MagicMock()
+        storage.find_cached_book_questions.return_value = []
+        with _Patched(FakeLLM()):
+            generate_batch_book_questions("k", BUNDLE, [{"target_type": BOOK_TYPE_MATCH, "difficulty": BASIC}] * 5,
+                                          storage=storage, username="alice", seed=11, run_common_sense=False)
+        asked = sorted(c.kwargs["answer_no"] for c in storage.find_cached_book_questions.call_args_list)
+        self.assertEqual(asked, [1, 2, 3, 4, 5])
 
     def test_solver_unavailable_is_held(self) -> None:
         with self.assertRaises(BookGenerationError) as cm:

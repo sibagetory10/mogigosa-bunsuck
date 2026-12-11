@@ -433,7 +433,19 @@ def order_combo_id(cards: list[EvidenceCard]) -> str:
 
 
 def year_cards(cards: list[EvidenceCard]) -> list[EvidenceCard]:
-    return [c for c in cards if c.year_text and parse_year_text(c.year_text) is not None and order_statement(c)]
+    """순서 유형에 쓸 연도 카드. 연도가 그 카드의 서술 안에 있고 서술 속 연도가 1개뿐인 카드만 쓴다(감사 1-6).
+
+    근거 문장에만 연도가 있으면 다른 사실의 연도일 수 있고, 서술에 연도가 2개면 어느 쪽 사실의 연도인지 알 수 없다.
+    """
+    out: list[EvidenceCard] = []
+    for c in cards:
+        if not c.year_text or parse_year_text(c.year_text) is None:
+            continue
+        if compact(c.year_text) not in compact(c.predicate_span) or len(YEAR_RE.findall(c.predicate_span)) != 1:
+            continue
+        if order_statement(c):
+            out.append(c)
+    return out
 
 
 def _plan_order(ctx: _Ctx, rng: random.Random, answer_no: int, avoid: set[str]) -> dict[str, Any]:

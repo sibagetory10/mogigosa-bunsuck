@@ -136,6 +136,29 @@ class BookStoreTests(unittest.TestCase):
         self.assertIsNone(self.store.maybe_purge_expired_history_books(now=t + timedelta(hours=3)))
         self.assertIsNotNone(self.store.maybe_purge_expired_history_books(now=t + timedelta(hours=25)))
 
+    def test_find_cached_respects_answer_no(self) -> None:
+        res = generate_book_question("k", BUNDLE, target_type=BOOK_TYPE_MATCH, seed=3, use_llm=False)
+        p = res.plan
+        self.store.save_cached_book_question("alice", p.source_id, p.target_type, p.correct_card_id, p.difficulty, res.rw, p.to_dict())
+        other = p.answer_no % 5 + 1
+        self.assertEqual(self.store.find_cached_book_questions("alice", p.source_id, p.target_type, p.difficulty, answer_no=other), [])
+        self.assertEqual(len(self.store.find_cached_book_questions("alice", p.source_id, p.target_type, p.difficulty, answer_no=p.answer_no)), 1)
+
+    def test_reconfirming_same_text_reuses_saved_cards(self) -> None:
+        """감사 1-8: 같은 글을 다시 확정하면 카드를 다시 뽑지 않고 저장된 카드(같은 C# 번호)를 쓴다."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from src.ui.tab2_history_book_runner import ensure_book_bundle
+
+        self.store.save_history_book("alice", BUNDLE.to_dict())
+        ctx = SimpleNamespace(storage=self.store, current_user=SimpleNamespace(username="alice"))
+        fresh = BookBundle(source=build_numbered_source(SOURCE_TEXT, confirmed=True), cards=[])
+        with patch("src.history_book_v1.bundle.prepare_book_bundle") as prep:
+            got = ensure_book_bundle(ctx, "k", fresh)
+        prep.assert_not_called()
+        self.assertEqual([c.card_id for c in got.cards], [c.card_id for c in CARDS])
+
     def test_cache_dropped_when_book_deleted(self) -> None:
         self.store.save_history_book("alice", BUNDLE.to_dict())
         res = generate_book_question("k", BUNDLE, target_type=BOOK_TYPE_MATCH, seed=3, use_llm=False)
@@ -283,3 +306,35 @@ class UiHelperTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AuditRound1LowTests(unittest.TestCase):
+    def test_order_cards_need_their_own_single_year(self) -> None:
+        """감사 1-6: 연도가 서술 밖(근거 문장에만)에 있거나 서술에 연도가 2개면 순서 카드로 쓰지 않는다."""
+        from src.history_book_v1.planner import year_cards
+        from src.history_book_v1.schemas import EvidenceCard
+
+        def c(pred: str, year: str) -> EvidenceCard:
+            return EvidenceCard(card_id="X", kind="사건", name="n", actor="광종", predicate_span=pred, year_text=year, sentence_ids=["S5"])
+
+        self.assertEqual(len(year_cards([c("956년에 노비안검법을 실시하였다", "956년")])), 1)
+        self.assertEqual(year_cards([c("노비안검법을 실시하였다", "956년")]), [])
+        self.assertEqual(year_cards([c("956년에 노비안검법을 실시하고 958년에 과거제를 실시하였다", "956년")]), [])
+
+    def test_two_column_mid_block_is_not_duplicated(self) -> None:
+        """감사 1-9: 가운데 ±8pt 안의 좁은 블록이 왼쪽·오른쪽 단에 함께 들어가 두 번 나오던 문제."""
+        from types import SimpleNamespace
+
+        from src.history_book_v1.extract import _ordered_page_text
+
+        blocks = [
+            (40, 100, 290, 120, "왼쪽 단 첫 문단입니다.", 0, 0),
+            (40, 200, 290, 220, "왼쪽 단 둘째 문단입니다.", 1, 0),
+            (296, 300, 304, 310, "가운데 좁은 글", 2, 0),
+            (310, 100, 560, 120, "오른쪽 단 첫 문단입니다.", 3, 0),
+            (310, 200, 560, 220, "오른쪽 단 둘째 문단입니다.", 4, 0),
+        ]
+        page = SimpleNamespace(rect=SimpleNamespace(width=600.0), get_text=lambda kind: blocks)
+        text = _ordered_page_text(page)
+        self.assertEqual(text.count("가운데 좁은 글"), 1)
+        self.assertLess(text.index("왼쪽 단 둘째"), text.index("오른쪽 단 첫"))

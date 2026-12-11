@@ -201,6 +201,11 @@ def run_common_sense_check(
         )
     except BlindSolverUnavailable:
         return CommonSenseOutcome("확인 필요: 상식 경보 검수를 실행하지 못했습니다(일시적 AI 호출 오류).", None, counter[0], True)
+    except Exception as exc:  # noqa: BLE001
+        # 감사 1-10: Gate 3는 경고만(주인 확정 Q2). 401·403 같은 치명 오류도 Gate 1·2를 통과한 문항을 버리지 않는다.
+        if not is_fatal_api_error(exc):
+            raise
+        return CommonSenseOutcome("확인 필요: 상식 경보 검수를 실행하지 못했습니다(AI 호출 권한·할당량 오류).", None, counter[0], True)
     return CommonSenseOutcome(evaluate_common_sense(verdict, plan), verdict, counter[0])
 
 

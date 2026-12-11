@@ -111,6 +111,29 @@ def _mark_served(ctx: AppContext, results: list[Any]) -> None:
     ctx.storage.mark_book_questions_served(ctx.current_user.username, pairs)
 
 
+def reuse_saved_bundle(ctx: AppContext, source: Any) -> Any:
+    """같은 글을 다시 확정했으면(source_id 같음) 저장된 카드를 그대로 쓴다(감사 1-8).
+
+    카드를 다시 뽑으면 C# 번호가 새로 매겨져 이전 문항 캐시의 설계도·회피 id와 어긋난다. 추출 호출도 아낀다.
+    """
+    from src.history_book_v1.bundle import BookBundle
+
+    if ctx.current_user is None:
+        return None
+    book = ctx.storage.get_history_book(ctx.current_user.username, source.source_id)
+    if not book:
+        return None
+    try:
+        bundle = BookBundle.from_dict(book.get("bundle") or {})
+    except Exception:  # noqa: BLE001
+        return None
+    if not bundle.cards or bundle.source.source_id != source.source_id or not bundle.source.confirmed:
+        return None
+    if hasattr(ctx.storage, "touch_history_book"):
+        ctx.storage.touch_history_book(ctx.current_user.username, source.source_id)
+    return bundle
+
+
 def ensure_book_bundle(ctx: AppContext, api_key: str, bundle_or_source: Any) -> Any:
     """확정 원문이면 카드를 1회 뽑아 저장하고 BookBundle을 돌려준다(이미 카드가 있으면 그대로)."""
     from src.english_v3.transport import build_v3_client
@@ -119,6 +142,9 @@ def ensure_book_bundle(ctx: AppContext, api_key: str, bundle_or_source: Any) -> 
     if isinstance(bundle_or_source, BookBundle) and bundle_or_source.cards:
         return bundle_or_source
     source = bundle_or_source.source if isinstance(bundle_or_source, BookBundle) else bundle_or_source
+    saved = reuse_saved_bundle(ctx, source)
+    if saved is not None:
+        return saved
     with _usage_scope(ctx):
         bundle = prepare_book_bundle(build_v3_client(api_key, timeout_seconds=90), source)
     if ctx.current_user is not None:
