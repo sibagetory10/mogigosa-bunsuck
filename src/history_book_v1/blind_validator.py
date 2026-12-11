@@ -8,6 +8,8 @@ Gate 3 (경고만, 주인 확정 Q2=C안): 원문 없이 일반 한국사 지식
   빈칸·사료-개념은 '정답을 넣은 자료 문장'도 사실인지 따로 판정받는다(filled_material_fact).
   판단 어려움·NONE·판정 누락(해석 불가 포함)이면 약한 경고 '확인 필요(판정 불확실)'와 진단을 남긴다.
   모델의 원래 응답 텍스트(raw_text)는 결과에 함께 남긴다(디버깅·감사용).
+원문 사실 확인(주인 확정 Q1=B안): Gate 2에서 최종 탈락한 문항만 원문 근거 문장을 일반 지식으로 1회(flex) 확인한다.
+  거짓 문장이 있으면 탈락 메시지 앞에 '원문 사실 확인 필요: '를 붙인다. 통과·탈락은 바꾸지 않는다.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from src.english_v3.blind_validator import evaluate_blind_verdict
 from src.english_v3.routing import ExecutionTier, StageRoute
 from src.english_v3.transport import call_structured_v3
 from src.history_book_v1.planner import BookQuestionPlan
-from src.history_book_v1.schemas import BookBlindVerdict, CommonSenseVerdict
+from src.history_book_v1.schemas import BookBlindVerdict, CommonSenseVerdict, SourceFactVerdict
 from src.history_book_v1.source import BookSource, josa, replace_with_particle
 from src.history_v1.blind_validator import (
     RECHECK_THINKING_LEVEL,
@@ -51,6 +53,13 @@ COMMON_SENSE_SYSTEM_PROMPT: str = (
     "그다음 selected_answer를 고르고, 문항에 사실 오류나 복수 정답 가능성이 보이면 note_ko에 한국어 1문장으로 적습니다. "
     "JSON만 출력합니다."
 )
+SOURCE_FACT_SYSTEM_PROMPT: str = (
+    "당신은 고등학교 한국사 교과서 수준의 일반 지식으로 개념서 문장의 사실 여부를 점검하는 검수자입니다.\n"
+    "문장마다 sentence_id를 그대로 적고, 실제 역사와 맞으면 참, 틀리면(주체·연도·내용이 다르면) 거짓, "
+    "확실하지 않으면 '판단 어려움'으로 둡니다. 거짓이 있으면 note_ko에 한국어 1문장으로 이유를 적습니다. JSON만 출력합니다."
+)
+SOURCE_FACT_PREFIX = "원문 사실 확인 필요: "
+SOURCE_FACT_MAX_SENTENCES = 12
 WEAK_WARNING = "확인 필요(판정 불확실)"
 # '정답을 넣은 자료 문장'을 따로 판정받는 유형(주인 확정: 빈칸형=blank, 사료-개념형=source_concept).
 MATERIAL_FACT_FAMILIES: tuple[str, ...] = ("blank", "source_concept")
@@ -172,6 +181,23 @@ def evaluate_book_verdict(verdict: BookBlindVerdict, plan: BookQuestionPlan) -> 
             if plan_ids and not (set(s.strip() for s in j.sentence_ids) & plan_ids):
                 return False, f"선지 {i + 1}번 근거 문장이 설계도와 겹치지 않음(검수 {','.join(j.sentence_ids) or '없음'})"
     return True, note
+
+
+@dataclass
+class SourceFactOutcome:
+    """Gate 2 최종 탈락 문항의 원문 사실 확인 결과. flagged가 있으면 탈락 메시지에 SOURCE_FACT_PREFIX를 붙인다."""
+
+    flagged: list[str] = field(default_factory=list)  # 거짓으로 본 원문 문장 번호(S#)
+    checked: list[str] = field(default_factory=list)
+    diagnostics: list[str] = field(default_factory=list)
+    raw_text: str = ""
+    note: str = ""
+    unavailable: bool = False
+    call_retries: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"flagged": list(self.flagged), "checked": list(self.checked), "diagnostics": list(self.diagnostics),
+                "raw_text": self.raw_text, "note": self.note, "unavailable": self.unavailable}
 
 
 def _call(
@@ -307,6 +333,67 @@ class _RawCaptureClient:
         return joined[:RAW_TEXT_MAX_CHARS]
 
 
+def source_fact_sentence_ids(plan: BookQuestionPlan, source: BookSource) -> list[str]:
+    """확인할 원문 문장: 정답 선지·자료의 근거 문장을 먼저, 그다음 나머지 선지 근거(최대 SOURCE_FACT_MAX_SENTENCES)."""
+    idx = int(plan.answer_no) - 1
+    first = [*(plan.choices[idx].evidence_ids if 0 <= idx < len(plan.choices) else []), *[s for m in plan.materials for s in m.evidence_ids]]
+    ids = [s for s in dict.fromkeys([*first, *plan.all_evidence_ids()]) if source.has_sentence(s)]
+    return ids[:SOURCE_FACT_MAX_SENTENCES]
+
+
+def build_source_fact_prompt(plan: BookQuestionPlan, source: BookSource) -> str:
+    ids = source_fact_sentence_ids(plan, source)
+    return "[확인할 개념서 문장]\n" + "\n".join(f"[{sid}] {source.sentence(sid)}" for sid in ids)
+
+
+def evaluate_source_fact(verdict: SourceFactVerdict, ids: list[str]) -> tuple[list[str], list[str]]:
+    """(거짓으로 본 문장 번호, 진단). 판단 어려움·누락은 진단만 남긴다."""
+    by_id: dict[str, str] = {}
+    for s in verdict.sentences:
+        sid = (s.sentence_id or "").strip().strip("[]")
+        if sid in ids and sid not in by_id:
+            by_id[sid] = s.verdict
+    flagged = [sid for sid in ids if by_id.get(sid) == "거짓"]
+    diag: list[str] = []
+    unsure = [sid for sid in ids if by_id.get(sid) == "판단 어려움"]
+    missing = [sid for sid in ids if sid not in by_id]
+    if unsure:
+        diag.append(f"원문 사실 확인 판단 어려움: {','.join(unsure)}")
+    if missing:
+        diag.append(f"원문 사실 확인 판정 누락: {','.join(missing)}")
+    return flagged, diag
+
+
+def run_source_fact_check(
+    client: Any,
+    *,
+    plan: BookQuestionPlan,
+    source: BookSource,
+    route: StageRoute,
+    service_tier: ExecutionTier = "flex",
+    sleep: Callable[[float], None] | None = None,
+) -> SourceFactOutcome:
+    """Gate 2 최종 탈락 문항 1개당 1회 호출. 실패·불확실이면 flagged 없이 진단만 남긴다(탈락 메시지 그대로)."""
+    ids = source_fact_sentence_ids(plan, source)
+    if not ids:
+        return SourceFactOutcome(diagnostics=["원문 사실 확인: 확인할 원문 문장이 없음"], unavailable=True)
+    counter = [0]
+    cap = _RawCaptureClient(client)
+    try:
+        verdict = _call(cap, route, build_source_fact_prompt(plan, source), SourceFactVerdict, SOURCE_FACT_SYSTEM_PROMPT,
+                        service_tier, sleep, counter)
+    except Exception as exc:  # noqa: BLE001 - 탈락 사유 표시용 보조 호출: 어떤 오류도 탈락 메시지를 바꾸지 않는다
+        return SourceFactOutcome(checked=ids, diagnostics=[f"원문 사실 확인 호출 실패: {str(exc)[:160]}"], raw_text=cap.raw_text(),
+                                 unavailable=True, call_retries=counter[0])
+    flagged, diag = evaluate_source_fact(verdict, ids)
+    raw = cap.raw_text()
+    if not raw:
+        raw = verdict.model_dump_json() if hasattr(verdict, "model_dump_json") else str(verdict)
+        diag.append("원래 응답 텍스트 없음: 파싱된 판정을 JSON으로 저장")
+    return SourceFactOutcome(flagged, ids, diag, raw[:RAW_TEXT_MAX_CHARS], (getattr(verdict, "note_ko", "") or "").strip(),
+                             False, counter[0])
+
+
 def run_common_sense_check(
     client: Any,
     *,
@@ -352,6 +439,13 @@ __all__ = [
     "COMMON_SENSE_SYSTEM_PROMPT",
     "CommonSenseOutcome",
     "MATERIAL_FACT_FAMILIES",
+    "SOURCE_FACT_PREFIX",
+    "SOURCE_FACT_SYSTEM_PROMPT",
+    "SourceFactOutcome",
+    "build_source_fact_prompt",
+    "evaluate_source_fact",
+    "run_source_fact_check",
+    "source_fact_sentence_ids",
     "WEAK_WARNING",
     "assess_common_sense",
     "filled_material_sentence",

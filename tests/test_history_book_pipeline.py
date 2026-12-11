@@ -31,6 +31,7 @@ from src.history_book_v1.schemas import (
     ChoiceJudgement,
     CommonSenseJudgement,
     CommonSenseVerdict,
+    SourceFactVerdict,
 )
 from src.history_book_v1.source import SourceNotConfirmedError, SourceSizeError, build_numbered_source
 from src.storage import StorageManager
@@ -52,11 +53,14 @@ class FakeLLM:
 
     wording: ok · foreign(원문 밖 어휘 → 폴백) · 429 · 503 · bad(주체 바꿈 → 재시도)
     solver:  ok · wrong · ambig · noground · 429 · 401
+    fact:    ok · wrong · unsure · 503 · 401 (Gate 2 최종 탈락 뒤 원문 사실 확인)
     common:  agree · disagree · 503 · 401 · none · material_false · material_unsure · material_missing · material_garbled
     """
 
-    def __init__(self, wording: list[str] | None = None, solver: list[str] | None = None, common: list[str] | None = None) -> None:
+    def __init__(self, wording: list[str] | None = None, solver: list[str] | None = None, common: list[str] | None = None,
+                 fact: list[str] | None = None) -> None:
         self.wording, self.solver, self.common = list(wording or []), list(solver or []), list(common or [])
+        self.fact = list(fact or [])
         self.calls: Counter[str] = Counter()
         # 배치 테스트는 이 가짜를 여러 스레드가 함께 쓴다: 카운트(+=)와 '비었는지 보고 pop'을 락 하나로 원자적으로 한다.
         self._lock = threading.Lock()
@@ -90,6 +94,18 @@ class FakeLLM:
                     text = "을지문덕은 " + text.split(" ", 1)[-1]
                 (mats if section == "mat" else chs).append({"key": key, "text": text, "evidence_ids": ev})
             return BookWordingSpec.model_validate({"materials": mats, "choices": chs, "explanation_ko": "원문 문장에 근거한다."})
+        if schema_cls is SourceFactVerdict:
+            step = self._step("fact", self.fact, "ok")
+            if step in ("503", "401"):
+                raise RuntimeError("503 UNAVAILABLE" if step == "503" else "401 API key not valid")
+            ids = re.findall(r"^\[(S\d+)\]", user_prompt, flags=re.M)
+            verdicts = ["참"] * len(ids)
+            if ids and step == "wrong":
+                verdicts[0] = "거짓"
+            if ids and step == "unsure":
+                verdicts[0] = "판단 어려움"
+            return SourceFactVerdict(sentences=[{"sentence_id": i, "verdict": v} for i, v in zip(ids, verdicts)],
+                                     note_ko="원문 서술의 주체가 실제와 다름" if step == "wrong" else "")
         plan = json.loads(user_prompt.split("PLAN=", 1)[1])
         ans, truth, ev = str(plan["ans"]), plan["truth"], plan["ev"]
         if schema_cls is BookBlindVerdict:

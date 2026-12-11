@@ -94,6 +94,18 @@ class CommonSenseVerdict(BaseModel):
     note_ko: str = Field(default="")
 
 
+class SourceSentenceFact(BaseModel):
+    sentence_id: str = ...
+    verdict: Literal["참", "거짓", "판단 어려움"]
+
+
+class SourceFactVerdict(BaseModel):
+    """Gate 2 최종 탈락 문항의 원문 근거 문장을 일반 한국사 지식으로 사실 확인한 결과(탈락 사유 표시에만 쓴다)."""
+
+    sentences: list[SourceSentenceFact] = Field(default_factory=list)
+    note_ko: str = Field(default="")
+
+
 __all__ = [
     "BookBlindVerdict",
     "BookTextBlock",
@@ -107,4 +119,6 @@ __all__ = [
     "EvidenceCard",
     "MATERIAL_FACT_VALUES",
     "SourceExcerpt",
+    "SourceFactVerdict",
+    "SourceSentenceFact",
 ]

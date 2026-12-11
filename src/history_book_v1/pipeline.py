@@ -22,7 +22,12 @@ from src.history_book_v1.assembler import (
     build_template_wording,
     normalize_wording,
 )
-from src.history_book_v1.blind_validator import run_book_blind_check, run_common_sense_check
+from src.history_book_v1.blind_validator import (
+    SOURCE_FACT_PREFIX,
+    run_book_blind_check,
+    run_common_sense_check,
+    run_source_fact_check,
+)
 from src.history_book_v1.bundle import BookBundle
 from src.history_book_v1.grounding_gate import apply_source_fallback, is_fallback_eligible, validate_book_question
 from src.history_book_v1.planner import BookPlanError, BookQuestionPlan, balanced_answer_slots, build_book_plan
@@ -233,6 +238,7 @@ def generate_book_question(
     use_llm: bool = True,
     require_blind_solver: bool = True,
     run_common_sense: bool = True,
+    run_source_fact_check_on_gate2_fail: bool = True,
     client: Any = None,
     max_attempts: int = 2,
     _service_tier: ExecutionTier = "standard",
@@ -263,6 +269,8 @@ def generate_book_question(
     failure: list[str] = []
     last_error = "품질 기준 미달"
     last_api_error = False
+    # 마지막 시도가 Gate 2(원문 Solver) 탈락이면 그 설계도(재설계 전). 다른 이유로 끝나면 None.
+    gate2_failed: BookQuestionPlan | None = None
 
     def _retry(_: BaseException) -> None:
         st["api_retries"] += 1
@@ -286,6 +294,7 @@ def generate_book_question(
             wording = apply_source_fallback(active, wording, [])
             rw = assemble_book_question(active, wording, bundle.source, self_note=note)
         except BookAssemblyError as exc:
+            gate2_failed = None
             failure, last_error = [str(exc)], str(exc)
             st["gate1_rejections"] += 1
             st["gate1_reasons"].append(f"조립: {exc}")
@@ -293,6 +302,7 @@ def generate_book_question(
         except Exception as exc:  # noqa: BLE001
             if is_fatal_api_error(exc):
                 raise
+            gate2_failed = None
             last_error = f"문구 생성 호출 실패: {str(exc)[:200]}"
             last_api_error = is_transient_api_error(exc) or is_parse_failure(exc)
             continue
@@ -308,6 +318,7 @@ def generate_book_question(
                 wording, rw, violations = fixed, fixed_rw, []
                 st["fallbacks"] += 1
         if violations:
+            gate2_failed = None
             st["gate1_rejections"] += 1
             st["gate1_reasons"] += violations
             failure, last_error = violations, " / ".join(violations[:3])
@@ -329,6 +340,7 @@ def generate_book_question(
             if not blind_ok:
                 st["blind_failures"] += 1
                 failure, last_error = [out.note], out.note
+                gate2_failed = active
                 # 감사 1-4: 설계도 결함이면 같은 설계도로 다시 써도 같은 이유로 떨어진다(유료 호출 낭비) → 설계도를 새로 잡는다.
                 replanned = _replan_after_blind_failure(bundle, active, avoid_card_ids, seed, attempt, _claims)
                 if replanned is not None:
@@ -353,7 +365,16 @@ def generate_book_question(
     if last_api_error:
         raise BookGenerationError(f"생성 모델 호출 오류로 {max_attempts}회 시도를 마치지 못했습니다: {last_error}",
                                   held=True, attempts=max_attempts, **st)
-    raise BookGenerationError(f"품질 검수 {max_attempts}회 시도 후 탈락: {last_error}", attempts=max_attempts, **st)
+    message = f"품질 검수 {max_attempts}회 시도 후 탈락: {last_error}"
+    if gate2_failed is not None and run_source_fact_check_on_gate2_fail:
+        # 주인 확정 Q1=B안: Gate 2 최종 탈락 문항만 원문 근거 문장 사실 확인 1회(flex). 탈락은 그대로, 메시지 앞머리만 바꾼다.
+        fact = run_source_fact_check(eff_client, plan=gate2_failed, source=bundle.source, route=rule.common_sense,
+                                     service_tier="flex", sleep=_sleep)
+        st["api_retries"] += fact.call_retries
+        st["source_fact_check"] = fact.to_dict()
+        if fact.flagged:
+            message = SOURCE_FACT_PREFIX + message
+    raise BookGenerationError(message, attempts=max_attempts, **st)
 
 
 def generate_batch_book_questions(
@@ -370,6 +391,7 @@ def generate_batch_book_questions(
     seed: int | None = None,
     avoid_card_ids: set[str] | None = None,
     run_common_sense: bool = True,
+    run_source_fact_check_on_gate2_fail: bool = True,
 ) -> tuple[dict[int, BookGenerationResult], dict[int, str]]:
     """job: {"target_type": str, "difficulty": str}. 설계도는 메인 스레드에서 정답 번호를 고르게 나눠 정한다."""
     require_confirmed(bundle.source)
@@ -417,7 +439,8 @@ def generate_batch_book_questions(
         fut_map = {
             submit_with_usage_context(
                 executor, generate_book_question, api_key, bundle, plan=plans[idx], storage=storage, username=username,
-                use_cache=False, client=eff_client, run_common_sense=run_common_sense, _service_tier=tier, _claims=claims,
+                use_cache=False, client=eff_client, run_common_sense=run_common_sense,
+                run_source_fact_check_on_gate2_fail=run_source_fact_check_on_gate2_fail, _service_tier=tier, _claims=claims,
             ): idx
             for idx in plans
         }
