@@ -97,21 +97,40 @@ class HistoryBookStoreMixin:
             self._drop_pool_sources(uname, set(removed))
         return copy.deepcopy(kept)
 
+    @property
+    def history_book_purge_marker_path(self) -> Path:
+        return Path(self.local_root) / "history_book_purge_at.txt"
+
     def purge_expired_history_books(self, *, now: datetime | None = None) -> dict[str, int]:
         """모든 사용자의 개념서·문항 캐시에서 180일(마지막 사용 기준)·30개 한도를 넘은 것을 실제로 지운다.
 
         다시 오지 않는 사용자의 원문·문항도 남지 않게 한다. 개념서가 하나도 남지 않은 사용자 파일은 삭제한다.
+        - 비어 있지 않은데 'books'를 읽지 못한 파일(깨졌거나 읽기 실패)은 건드리지 않고, 그 사용자의 캐시도 날짜 기준으로만 정리한다
+          (감사 2-D1: 빈 목록으로 읽혀 파일째 지워지던 문제).
+        - 정리 중에 새로 저장된 캐시는 지우지 않는다: 개념서 목록에 없다는 이유로 지우는 것은 정리 시작 전에 저장된 캐시만(감사 2-D2).
         """
-        stats = {"users": 0, "books_removed": 0, "pool_removed": 0, "files_removed": 0}
+        stats = {"users": 0, "books_removed": 0, "pool_removed": 0, "files_removed": 0, "unreadable": 0}
+        started = _now_iso()
         cutoff = ((now or datetime.now()) - timedelta(days=HISTORY_BOOK_MAX_AGE_DAYS)).isoformat(timespec="seconds")
         live: dict[str, set[str]] = {}
+        unreadable: set[str] = set()
         d = self.history_books_dir
         paths = sorted(d.glob("*.json")) if d.exists() else []
         for path in paths:
             uname = path.stem
             stats["users"] += 1
             with self._lock:
-                books = list(read_json_dict(path, _BOOK_TAG, clean_dict_items).get("books") or [])
+                data = read_json_dict(path, _BOOK_TAG, clean_dict_items)
+                if "books" not in data:
+                    try:
+                        size = path.stat().st_size
+                    except OSError:
+                        size = 1  # 크기도 못 읽으면 지우지 않는다
+                    if size > 0:
+                        unreadable.add(uname)
+                        stats["unreadable"] += 1
+                        continue
+                books = list(data.get("books") or [])
                 kept, removed = prune_books(books, now=now)
                 if not kept:
                     try:
@@ -128,8 +147,18 @@ class HistoryBookStoreMixin:
             new_pool: dict[str, Any] = {}
             for uname, items in pool.items():
                 items = list(items or [])
-                alive = live.get(_safe_segment(uname), set())
-                keep = [it for it in items if str(it.get("saved_at") or "") >= cutoff and str(it.get("source_id")) in alive]
+                seg = _safe_segment(uname)
+                alive = live.get(seg, set())
+
+                def _keep(it: dict[str, Any]) -> bool:
+                    saved = str(it.get("saved_at") or "")
+                    if saved < cutoff:
+                        return False
+                    if seg in unreadable or saved >= started:
+                        return True
+                    return str(it.get("source_id")) in alive
+
+                keep = [it for it in items if _keep(it)]
                 stats["pool_removed"] += len(items) - len(keep)
                 if keep:
                     new_pool[uname] = keep
@@ -137,13 +166,30 @@ class HistoryBookStoreMixin:
                 self._save_book_pool_unlocked(new_pool)
         return stats
 
-    def maybe_purge_expired_history_books(self, *, interval_hours: float = 24.0, now: datetime | None = None) -> dict[str, int] | None:
-        """프로세스당 interval_hours에 한 번만 전체 정리를 돈다(개념서 화면을 열 때 호출)."""
-        t = now or datetime.now()
-        last = getattr(self, "_hb_last_purge_at", None)
-        if last is not None and t - last < timedelta(hours=interval_hours):
+    def _read_purge_marker(self) -> datetime | None:
+        try:
+            return datetime.fromisoformat(self.history_book_purge_marker_path.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
             return None
-        self._hb_last_purge_at = t
+
+    def maybe_purge_expired_history_books(self, *, interval_hours: float = 24.0, now: datetime | None = None) -> dict[str, int] | None:
+        """interval_hours에 한 번만 전체 정리를 돈다(개념서 화면을 열 때 호출).
+
+        마지막 정리 시각은 파일(history_book_purge_at.txt)에 둔다. 저장소 객체는 st.cache_resource(ttl=1800)로
+        30분마다 새로 만들어지므로 객체 속성만으로는 하루 1번을 지킬 수 없다(감사 2-D3).
+        """
+        t = now or datetime.now()
+        with self._lock:
+            last = getattr(self, "_hb_last_purge_at", None) or self._read_purge_marker()
+            if last is not None and timedelta(0) <= t - last < timedelta(hours=interval_hours):
+                self._hb_last_purge_at = last
+                return None
+            self._hb_last_purge_at = t
+            try:
+                self.history_book_purge_marker_path.parent.mkdir(parents=True, exist_ok=True)
+                self.history_book_purge_marker_path.write_text(t.isoformat(timespec="seconds"), encoding="utf-8")
+            except OSError:
+                pass
         try:
             return self.purge_expired_history_books(now=now)
         except Exception:  # noqa: BLE001 — 정리 실패가 화면을 막으면 안 된다

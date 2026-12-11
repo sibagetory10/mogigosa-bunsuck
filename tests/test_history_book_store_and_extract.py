@@ -136,6 +136,36 @@ class BookStoreTests(unittest.TestCase):
         self.assertIsNone(self.store.maybe_purge_expired_history_books(now=t + timedelta(hours=3)))
         self.assertIsNotNone(self.store.maybe_purge_expired_history_books(now=t + timedelta(hours=25)))
 
+    def test_purge_once_a_day_survives_new_storage_object(self) -> None:
+        """감사 2-D3: 저장소는 st.cache_resource(ttl=1800)로 30분마다 새로 만들어진다. 마지막 정리 시각은 파일에 남아야 한다."""
+        t = datetime(2026, 12, 11, 9, 0, 0)
+        self.assertIsNotNone(self.store.maybe_purge_expired_history_books(now=t))
+        fresh = StorageManager(local_root=self.store.local_root)
+        self.assertIsNone(fresh.maybe_purge_expired_history_books(now=t + timedelta(hours=1)))
+        self.assertIsNone(StorageManager(local_root=self.store.local_root).maybe_purge_expired_history_books(now=t + timedelta(hours=23)))
+        self.assertIsNotNone(StorageManager(local_root=self.store.local_root).maybe_purge_expired_history_books(now=t + timedelta(hours=25)))
+
+    def test_purge_keeps_unreadable_user_file_and_its_cache(self) -> None:
+        """감사 2-D1: 깨졌거나 'books'를 읽지 못한 파일을 빈 목록으로 보고 파일째 지우면 안 된다."""
+        self.store.save_history_book("alice", BUNDLE.to_dict())
+        self._cache_one("alice")
+        path = self.store._history_book_path("alice")
+        for broken in ('{"books": [ {"source_id": "x"', '{"other": []}', "not json"):
+            path.write_text(broken, encoding="utf-8")
+            stats = self.store.purge_expired_history_books()
+            self.assertTrue(path.exists(), broken)
+            self.assertEqual(path.read_text(encoding="utf-8"), broken)
+            self.assertEqual(stats["unreadable"], 1)
+            self.assertEqual(self.store.count_cached_book_questions("alice"), 1, broken)
+
+    def test_purge_does_not_drop_cache_saved_after_it_started(self) -> None:
+        """감사 2-D2: 개념서 목록을 읽은 뒤 새로 저장된 캐시는 '목록에 없는 개념서'라는 이유로 지우지 않는다."""
+        self._cache_one("bob", now=datetime.now() + timedelta(minutes=5))  # 정리 시작 뒤 저장된 것과 같다
+        self._cache_one("carol", now=datetime.now() - timedelta(days=1))  # 개념서 없는 오래된 캐시는 지운다
+        self.store.purge_expired_history_books()
+        self.assertEqual(self.store.count_cached_book_questions("bob"), 1)
+        self.assertEqual(self.store.count_cached_book_questions("carol"), 0)
+
     def test_find_cached_respects_answer_no(self) -> None:
         res = generate_book_question("k", BUNDLE, target_type=BOOK_TYPE_MATCH, seed=3, use_llm=False)
         p = res.plan
