@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import tempfile
+import threading
 import unittest
 from collections import Counter
 from typing import Any
@@ -57,14 +58,21 @@ class FakeLLM:
     def __init__(self, wording: list[str] | None = None, solver: list[str] | None = None, common: list[str] | None = None) -> None:
         self.wording, self.solver, self.common = list(wording or []), list(solver or []), list(common or [])
         self.calls: Counter[str] = Counter()
+        # 배치 테스트는 이 가짜를 여러 스레드가 함께 쓴다: 카운트(+=)와 '비었는지 보고 pop'을 락 하나로 원자적으로 한다.
+        self._lock = threading.Lock()
+
+    def _step(self, kind: str, script: list[str], default: str) -> str:
+        with self._lock:
+            self.calls[kind] += 1
+            return script.pop(0) if script else default
 
     def __call__(self, client: Any, *, route: Any, user_prompt: str, schema_cls: type, **_: Any) -> Any:
         if schema_cls is CardExtractionSpec:
-            self.calls["cards"] += 1
+            with self._lock:
+                self.calls["cards"] += 1
             return card_spec()
         if schema_cls is BookWordingSpec:
-            self.calls["wording"] += 1
-            step = self.wording.pop(0) if self.wording else "ok"
+            step = self._step("wording", self.wording, "ok")
             if step in ("429", "503"):
                 raise RuntimeError(f"{step} UNAVAILABLE")
             mats, chs = [], []
@@ -85,8 +93,7 @@ class FakeLLM:
         plan = json.loads(user_prompt.split("PLAN=", 1)[1])
         ans, truth, ev = str(plan["ans"]), plan["truth"], plan["ev"]
         if schema_cls is BookBlindVerdict:
-            self.calls["solver"] += 1
-            step = self.solver.pop(0) if self.solver else "ok"
+            step = self._step("solver", self.solver, "ok")
             if step in ("429", "401"):
                 raise RuntimeError("429 RESOURCE_EXHAUSTED" if step == "429" else "401 API key not valid")
             judg = [ChoiceJudgement(choice_no=str(i + 1), verdict="참" if t else "거짓", sentence_ids=ev[i]) for i, t in enumerate(truth)]
@@ -97,8 +104,7 @@ class FakeLLM:
                 judg[(int(ans) % 5)] = judg[(int(ans) % 5)].model_copy(update={"verdict": "근거 없음"})
             amb = [str(int(ans) % 5 + 1)] if step == "ambig" else []
             return BookBlindVerdict(judgements=judg, selected_answer=sel, ambiguous_choices=amb, confidence="high")
-        self.calls["common"] += 1
-        step = self.common.pop(0) if self.common else "agree"
+        step = self._step("common", self.common, "agree")
         if step == "503":
             raise RuntimeError("503 UNAVAILABLE")
         if step == "401":
