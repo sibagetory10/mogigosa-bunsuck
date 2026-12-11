@@ -25,9 +25,35 @@ _INPUT_MODES = ("텍스트 붙여넣기", "PDF", "사진")
 _NEW_BOOK = "➕ 새 개념서 넣기"
 
 
+PAGE_TEXT_KEY = "hb_page_text_{}"
+
+
+def sync_page_widgets(pages: list[Any], state: Any = None) -> None:
+    """쪽 글상자(key 고정)의 위젯 값을 pages 글과 맞춘다.
+
+    Streamlit은 key가 있는 text_area의 value 인자를 무시하고 위젯 상태값을 돌려준다. st.rerun으로 끝난 실행은
+    오래된 위젯 정리도 건너뛴다. 그래서 받아쓰기·새 원문 뒤 이 값을 맞추지 않으면 받아쓴 글이 이전 값('')으로 덮인다.
+    """
+    state = st.session_state if state is None else state
+    for k in [k for k in list(state.keys()) if isinstance(k, str) and k.startswith(PAGE_TEXT_KEY.format(""))]:
+        del state[k]
+    for i, p in enumerate(pages or []):
+        state[PAGE_TEXT_KEY.format(i)] = p.text or ""
+
+
+def set_pages(pages: list[Any] | None, state: Any = None) -> None:
+    state = st.session_state if state is None else state
+    if pages is None:
+        state.pop("hb_pages", None)
+        sync_page_widgets([], state)
+    else:
+        state["hb_pages"] = pages
+        sync_page_widgets(pages, state)
+
+
 def _reset_input() -> None:
-    for k in ("hb_pages", "hb_bundle"):
-        st.session_state.pop(k, None)
+    set_pages(None)
+    st.session_state.pop("hb_bundle", None)
 
 
 def _render_saved_books(ctx: AppContext) -> None:
@@ -57,7 +83,7 @@ def _render_saved_books(ctx: AppContext) -> None:
         bd = dict(book.get("bundle") or {})
         bd["_saved"] = True
         st.session_state["hb_bundle"] = bd
-        st.session_state.pop("hb_pages", None)
+        set_pages(None)
     with c2:
         st.write("")
         if st.button("삭제", key="hb_del_book", icon=":material/delete:", width="stretch"):
@@ -113,7 +139,7 @@ def _render_input(ctx: AppContext) -> None:
             if not (txt or "").strip():
                 st.error("개념서 내용을 붙여 넣어 주세요.")
                 return
-            st.session_state["hb_pages"] = [ExtractedPage(label="붙여 넣은 글", text=txt)]
+            set_pages([ExtractedPage(label="붙여 넣은 글", text=txt)])
             st.rerun()
         return
     if mode == "PDF":
@@ -132,7 +158,7 @@ def _render_input(ctx: AppContext) -> None:
                 from src.pdf_parser import get_pdf_page_count, parse_page_ranges_spec
 
                 ranges = parse_page_ranges_spec(rng, get_pdf_page_count(raw))
-                st.session_state["hb_pages"] = extract_pdf_pages(raw, ranges)
+                set_pages(extract_pdf_pages(raw, ranges))
             except ValueError as exc:
                 st.error(str(exc))
                 return
@@ -149,8 +175,15 @@ def _render_input(ctx: AppContext) -> None:
             st.error(str(exc))
             return
         _run_ocr(ctx, pages)
-        st.session_state["hb_pages"] = pages
+        set_pages(pages)
         st.rerun()
+
+
+def _page_text_area(i: int, page: Any, height: int) -> str:
+    key = PAGE_TEXT_KEY.format(i)
+    if key not in st.session_state:  # value 인자와 상태값을 함께 쓰면 Streamlit 경고가 뜨므로 상태값 하나로만 채운다
+        st.session_state[key] = page.text or ""
+    return st.text_area("추출 텍스트", height=height, key=key, label_visibility="collapsed")
 
 
 def _render_review(ctx: AppContext) -> None:
@@ -167,6 +200,7 @@ def _render_review(ctx: AppContext) -> None:
         st.warning(f"텍스트가 없는 스캔 쪽 {len(pending)}쪽이 있습니다.")
         if st.button(f"스캔 쪽 받아쓰기 ({cost}C)", key="hb_ocr_pending"):
             _run_ocr(ctx, pages)
+            set_pages(pages)  # 받아쓴 글이 글상자 이전 값('')에 덮이지 않게
             st.rerun()
     order = sorted(range(len(pages)), key=lambda i: ("[?]" not in (pages[i].text or ""), i))
     for i in order:
@@ -179,9 +213,9 @@ def _render_review(ctx: AppContext) -> None:
                 with c1:
                     st.image(p.preview_png, width="stretch")
                 with c2:
-                    p.text = st.text_area("추출 텍스트", value=p.text, height=360, key=f"hb_page_text_{i}", label_visibility="collapsed")
+                    p.text = _page_text_area(i, p, 360)
             else:
-                p.text = st.text_area("추출 텍스트", value=p.text, height=280, key=f"hb_page_text_{i}", label_visibility="collapsed")
+                p.text = _page_text_area(i, p, 280)
     merged = merge_pages_text(pages)
     st.caption(f"합계 {len(merged):,} / {MAX_SOURCE_CHARS:,}자")
     c1, c2 = st.columns(2)
@@ -199,7 +233,7 @@ def _render_review(ctx: AppContext) -> None:
                 return
             src = build_numbered_source(merged, confirmed=True, title=title or "내 개념서", note=note)
             st.session_state["hb_bundle"] = BookBundle(source=src, cards=[]).to_dict()
-            st.session_state.pop("hb_pages", None)
+            set_pages(None)
             st.rerun()
     with b2:
         if st.button("처음부터 다시", key="hb_restart", width="stretch"):
@@ -225,7 +259,7 @@ def _render_generate(ctx: AppContext) -> None:
         if st.button("원문 다시 고치기", key="hb_unconfirm"):
             from src.history_book_v1.extract import ExtractedPage
 
-            st.session_state["hb_pages"] = [ExtractedPage(label="확정했던 원문", text=src.text)]
+            set_pages([ExtractedPage(label="확정했던 원문", text=src.text)])
             st.session_state.pop("hb_bundle", None)
             st.rerun()
     feas = feasible_types(src, bundle.cards, bundle.excerpts) if bundle.cards else {}
