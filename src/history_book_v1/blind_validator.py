@@ -5,7 +5,8 @@ Gate 2 (탈락 판정): 번호 붙은 원문 전체 + 정답을 가린 문항. �
          + 참으로 본 선지의 근거 문장이 설계도의 근거 문장과 겹침. 답이 다르면 사고 수준을 올려 1회 독립 재풀이.
 Gate 3 (경고만, 주인 확정 Q2=C안): 원문 없이 일반 한국사 지식으로 푼다. 설계도와 다르게 판단한 선지가 있으면
   탈락시키지 않고 '확인 필요' 표시만 남긴다. 결과는 문항 내용에 쓰지 않는다.
-  빈칸·사료-개념은 '정답을 넣은 자료 문장'도 사실인지 따로 판정받는다(filled_material_fact).
+  빈칸·사료-개념은 '정답을 넣은 자료 문장'이 사실인지도 본다: 빈칸은 정답 선지 판정(같은 문장)을 쓰고 따로 보내지 않으며,
+  사료-개념은 같은 호출에 '[확인할 자료 문장]'으로 넣어 filled_material_fact를 받는다(MATERIAL_FACT_SOURCE).
   판단 어려움·NONE·판정 누락(해석 불가 포함)이면 약한 경고 '확인 필요(판정 불확실)'와 진단을 남긴다.
   모델의 원래 응답 텍스트(raw_text)는 결과에 함께 남긴다(디버깅·감사용).
 원문 사실 확인(주인 확정 Q1=B안): Gate 2에서 최종 탈락한 문항만 원문 근거 문장을 일반 지식으로 1회(flex) 확인한다.
@@ -46,10 +47,10 @@ BOOK_SOLVER_SYSTEM_PROMPT: str = (
 )
 
 COMMON_SENSE_SYSTEM_PROMPT: str = (
-    "당신은 고등학교 한국사 교과서 수준의 일반 지식으로 문항을 점검하는 검수자입니다. 정답은 주어지지 않습니다.\n"
+    "당신은 고등학교 한국사 교과서 수준의 일반 지식으로 문항을 점검하는 검수자입니다. 몇 번 선지가 답인지는 알려 주지 않습니다.\n"
     "선지 1~5마다 발문 조건에 비추어 참/거짓을 판정하고, 확실하지 않으면 '판단 어려움'으로 둡니다. "
-    "[정답을 넣은 자료 문장]이 주어지면 그 문장이 실제 역사와 맞는지 filled_material_fact에 참/거짓/판단 어려움으로 적고, "
-    "주어지지 않으면 '해당 없음'으로 적습니다. "
+    "[확인할 자료 문장]이 있으면 그 문장 자체가 실제 역사와 맞는지 filled_material_fact에 참/거짓/판단 어려움으로 적고, "
+    "없으면 '해당 없음'으로 적습니다. "
     "그다음 selected_answer를 고르고, 문항에 사실 오류나 복수 정답 가능성이 보이면 note_ko에 한국어 1문장으로 적습니다. "
     "JSON만 출력합니다."
 )
@@ -61,8 +62,13 @@ SOURCE_FACT_SYSTEM_PROMPT: str = (
 SOURCE_FACT_PREFIX = "원문 사실 확인 필요: "
 SOURCE_FACT_MAX_SENTENCES = 12
 WEAK_WARNING = "확인 필요(판정 불확실)"
-# '정답을 넣은 자료 문장'을 따로 판정받는 유형(주인 확정: 빈칸형=blank, 사료-개념형=source_concept).
-MATERIAL_FACT_FAMILIES: tuple[str, ...] = ("blank", "source_concept")
+# '정답을 넣은 자료 문장'이 사실인지 보는 유형(주인 확정: 빈칸형=blank, 사료-개념형=source_concept)과 그 판정을 얻는 곳.
+# - answer_choice: 빈칸. (가)에 정답 용어를 넣은 문장 = 정답 선지 판정과 같은 문장이므로 그 선지 판정을 쓴다(따로 보내지 않음, 감사 1회차).
+# - same_call: 사료-개념. 같은 Gate 3 호출에 '[확인할 자료 문장]'으로 넣어 filled_material_fact를 받는다.
+# 사료-개념을 별도 Gate 3 호출로 바꾸려면: 여기 값을 'separate_call'로 바꾸고, run_common_sense_check에서
+# 별도 호출 결과를 assess_common_sense(material_fact=...)로 넘기면 된다(프롬프트 블록은 same_call일 때만 붙는다).
+MATERIAL_FACT_SOURCE: dict[str, str] = {"blank": "answer_choice", "source_concept": "same_call"}
+MATERIAL_FACT_FAMILIES: tuple[str, ...] = tuple(MATERIAL_FACT_SOURCE)
 RAW_TEXT_MAX_CHARS = 6000
 _MATERIAL_RE = re.compile(r"<자료>\n?(.*?)\n?</자료>", re.DOTALL)
 _COMBINED_PARTICLE_RE = re.compile(r"\(가\)(은\(는\)|이\(가\)|을\(를\)|과\(와\)|\(으\)로)")
@@ -146,18 +152,23 @@ def filled_material_sentence(rw: RewrittenQuestion, plan: BookQuestionPlan) -> s
     return f"{material} (이 자료의 (가): {actor})"
 
 
+def material_fact_in_prompt(plan: BookQuestionPlan) -> bool:
+    """자료 문장을 같은 Gate 3 호출의 프롬프트에 넣어 판정받는 유형인지(현재 사료-개념만)."""
+    return MATERIAL_FACT_SOURCE.get(plan.family) == "same_call"
+
+
 def build_common_sense_prompt(rw: RewrittenQuestion, plan: BookQuestionPlan) -> str:
     guide = _JUDGE_GUIDE.get(plan.family, _JUDGE_GUIDE["match"]).replace("원문과 일치하면", "사실이면").replace("원문 연도", "실제 연도").replace("원문의 ", "")
     prompt = f"[판정 방법] {guide}\n\n[문항]\n{_question_block(rw)}"
-    filled = filled_material_sentence(rw, plan)
+    filled = filled_material_sentence(rw, plan) if material_fact_in_prompt(plan) else ""
     if filled:
         prompt += (
-            f"\n\n[정답을 넣은 자료 문장]\n{filled}\n"
+            f"\n\n[확인할 자료 문장]\n{filled}\n"
             "[자료 문장 판정] 위 문장이 실제 역사와 맞으면 filled_material_fact='참', 틀리면 '거짓', "
             "확실하지 않으면 '판단 어려움'."
         )
     else:
-        prompt += "\n\n[자료 문장 판정] 이 문항은 해당 없음: filled_material_fact='해당 없음'."
+        prompt += "\n\n[자료 문장 판정] 확인할 자료 문장 없음: filled_material_fact='해당 없음'."
     return prompt
 
 
@@ -202,8 +213,13 @@ class SourceFactOutcome:
 
 def _call(
     client: Any, route: StageRoute, prompt: str, schema_cls: type, system: str, service_tier: ExecutionTier,
-    sleep: Callable[[float], None] | None, counter: list[int],
+    sleep: Callable[[float], None] | None, counter: list[int], *, max_retries: int | None = None,
+    max_parse_retries: int | None = None,
 ) -> Any:
+    """max_retries·max_parse_retries를 주면 백오프 재시도·파싱 재시도 횟수를 그 값으로 줄인다(보조 호출용)."""
+    extra: dict[str, Any] = {} if max_parse_retries is None else {"max_parse_retries": int(max_parse_retries)}
+    backoff: dict[str, Any] = {} if max_retries is None else {"max_retries": int(max_retries)}
+
     def _on_retry(_: BaseException) -> None:
         counter[0] += 1
 
@@ -211,10 +227,11 @@ def _call(
         return call_with_backoff(
             lambda: call_structured_v3(
                 client, route=route, user_prompt=prompt, schema_cls=schema_cls, service_tier=service_tier,
-                system_instruction_override=system,
+                system_instruction_override=system, **extra,
             ),
             sleep=sleep,
             on_retry=_on_retry,
+            **backoff,
         )
     except Exception as exc:  # noqa: BLE001
         if is_fatal_api_error(exc):
@@ -248,27 +265,35 @@ def run_book_blind_check(
     return BookBlindOutcome(False, f"{note} / 재확인: {note2}", [first, second], True, counter[0])
 
 
-def assess_common_sense(verdict: CommonSenseVerdict, plan: BookQuestionPlan) -> tuple[str, list[str]]:
+def assess_common_sense(
+    verdict: CommonSenseVerdict, plan: BookQuestionPlan, *, material_fact: str | None = None, material_requested: bool = True,
+) -> tuple[str, list[str]]:
     """(경고 문구, 진단 목록). 설계도와 다르게 본 선지·거짓으로 본 자료 문장은 '확인 필요: …'(강한 경고).
 
     그런 어긋남은 없지만 '판단 어려움'·NONE·판정 누락(해석 불가 포함)이 있으면 약한 경고 WEAK_WARNING.
-    진단 목록에는 불확실·누락 내용을 강한 경고 여부와 상관없이 모두 남긴다. 어느 쪽도 문항을 탈락시키지 않는다(Q2).
+    자료 문장 판정: 빈칸은 정답 선지 판정, 사료-개념은 filled_material_fact(material_fact를 주면 그 값, 별도 호출용).
+    material_requested=False(자료 문장을 만들지 못해 묻지 않음)면 자료 문장 판정 누락 진단을 더 붙이지 않는다.
+    어느 쪽도 문항을 탈락시키지 않는다(Q2).
     """
     expect = expected_truths(plan)
+    ans_idx = int(plan.answer_no) - 1
+    mode = MATERIAL_FACT_SOURCE.get(plan.family, "")
     issues: list[str] = []
     diag: list[str] = []
-    seen: set[int] = set()
+    seen: dict[int, str] = {}
     for j in verdict.judgements:
         idx = int(j.choice_no) - 1
-        if not 0 <= idx < len(expect):
+        if not 0 <= idx < len(expect) or idx in seen:
             continue
-        seen.add(idx)
+        seen[idx] = j.verdict
+        if mode == "answer_choice" and idx == ans_idx:
+            continue  # 빈칸 정답 선지 = 자료 문장 판정: 아래에서 한 번만 다룬다
         if j.verdict == "판단 어려움":
             diag.append(f"선지 {CIRCLED_NUMS[idx]} 판단 어려움")
             continue
         if (j.verdict == "참") != expect[idx]:
             issues.append(f"{CIRCLED_NUMS[idx]}번을 '{j.verdict}'(으)로 판단")
-    missing = [CIRCLED_NUMS[i] for i in range(len(expect)) if i not in seen]
+    missing = [CIRCLED_NUMS[i] for i in range(len(expect)) if i not in seen and not (mode == "answer_choice" and i == ans_idx)]
     if missing:
         diag.append(f"선지 판정 누락: {''.join(missing)}")
     sel = str(verdict.selected_answer)
@@ -276,18 +301,25 @@ def assess_common_sense(verdict: CommonSenseVerdict, plan: BookQuestionPlan) -> 
         diag.append("정답 선택 NONE(고르지 못함)")
     elif sel != str(plan.answer_no):
         issues.insert(0, f"일반 지식 풀이는 {sel}번 선택")
-    if plan.family in MATERIAL_FACT_FAMILIES:
-        raw = (verdict.filled_material_fact or "").strip()
+    if mode and material_requested:
+        if mode == "answer_choice":
+            raw = seen.get(ans_idx, "")
+            label = f"자료 문장((가)에 {CIRCLED_NUMS[ans_idx]}번 용어를 넣은 문장)"
+            missing_note = f"{label} 판정 누락({CIRCLED_NUMS[ans_idx]}번 선지 판정 없음)"
+        else:
+            raw = (verdict.filled_material_fact if material_fact is None else material_fact or "").strip()
+            label = "정답을 넣은 자료 문장"
+            missing_note = f"{label} 판정 누락(filled_material_fact 없음)"
         if raw == "거짓":
-            issues.insert(0, "정답을 넣은 자료 문장을 '거짓'(으)로 판단")
+            issues.insert(0, f"{label}을 '거짓'(으)로 판단")
         elif raw == "판단 어려움":
-            diag.append("정답을 넣은 자료 문장: 판단 어려움")
+            diag.append(f"{label}: 판단 어려움")
         elif not raw:
-            diag.append("정답을 넣은 자료 문장 판정 누락(filled_material_fact 없음)")
+            diag.append(missing_note)
         elif raw == "해당 없음":
-            diag.append("정답을 넣은 자료 문장 판정 누락('해당 없음'으로 답함)")
+            diag.append(f"{label} 판정 누락('해당 없음'으로 답함)")
         elif raw != "참":
-            diag.append(f"정답을 넣은 자료 문장 판정 해석 불가: '{raw[:40]}'")
+            diag.append(f"{label} 판정 해석 불가: '{raw[:40]}'")
     if issues:
         note = (verdict.note_ko or "").strip()
         warning = "확인 필요: " + ", ".join(issues[:3]) + " — 개념서 기준 정답과 실제 역사가 다를 수 있습니다." + (f" ({note[:80]})" if note else "")
@@ -346,11 +378,18 @@ def build_source_fact_prompt(plan: BookQuestionPlan, source: BookSource) -> str:
     return "[확인할 개념서 문장]\n" + "\n".join(f"[{sid}] {source.sentence(sid)}" for sid in ids)
 
 
+def normalize_sentence_id(raw: str) -> str:
+    """'[s3]'·'S3'·'3'·' S 3 ' → 'S3'. 알아볼 수 없으면 정리한 원래 값."""
+    t = re.sub(r"\s+", "", str(raw or "")).strip("[]()").upper()
+    m = re.fullmatch(r"S?(\d+)", t)
+    return f"S{int(m.group(1))}" if m else t
+
+
 def evaluate_source_fact(verdict: SourceFactVerdict, ids: list[str]) -> tuple[list[str], list[str]]:
     """(거짓으로 본 문장 번호, 진단). 판단 어려움·누락은 진단만 남긴다."""
     by_id: dict[str, str] = {}
     for s in verdict.sentences:
-        sid = (s.sentence_id or "").strip().strip("[]")
+        sid = normalize_sentence_id(s.sentence_id)
         if sid in ids and sid not in by_id:
             by_id[sid] = s.verdict
     flagged = [sid for sid in ids if by_id.get(sid) == "거짓"]
@@ -380,8 +419,9 @@ def run_source_fact_check(
     counter = [0]
     cap = _RawCaptureClient(client)
     try:
+        # 감사 1회차: 탈락 경로를 늘이지 않게 백오프·파싱 재시도 없이 1번만 부른다.
         verdict = _call(cap, route, build_source_fact_prompt(plan, source), SourceFactVerdict, SOURCE_FACT_SYSTEM_PROMPT,
-                        service_tier, sleep, counter)
+                        service_tier, sleep, counter, max_retries=0, max_parse_retries=0)
     except Exception as exc:  # noqa: BLE001 - 탈락 사유 표시용 보조 호출: 어떤 오류도 탈락 메시지를 바꾸지 않는다
         return SourceFactOutcome(checked=ids, diagnostics=[f"원문 사실 확인 호출 실패: {str(exc)[:160]}"], raw_text=cap.raw_text(),
                                  unavailable=True, call_retries=counter[0])
@@ -406,8 +446,9 @@ def run_common_sense_check(
     """Gate 3. 호출이 끝내 안 되면 문항을 버리지 않고 '확인 필요(상식 경보 미실행)'로 표시한다."""
     counter = [0]
     cap = _RawCaptureClient(client)
-    filled = filled_material_sentence(rw, plan)
-    pre_diag = [] if filled or plan.family not in MATERIAL_FACT_FAMILIES else ["정답을 넣은 자료 문장을 만들지 못해 자료 문장 판정을 요청하지 못함"]
+    filled = filled_material_sentence(rw, plan)  # 빈칸은 보내지 않고 감사용으로만 남긴다(정답 선지 판정이 곧 자료 문장 판정)
+    pre_diag = (["정답을 넣은 자료 문장을 만들지 못해 자료 문장 판정을 요청하지 못함"]
+                if material_fact_in_prompt(plan) and not filled else [])
     try:
         verdict = _call(
             cap, route, build_common_sense_prompt(rw, plan), CommonSenseVerdict, COMMON_SENSE_SYSTEM_PROMPT,
@@ -422,7 +463,7 @@ def run_common_sense_check(
             raise
         return CommonSenseOutcome("확인 필요: 상식 경보 검수를 실행하지 못했습니다(AI 호출 권한·할당량 오류).", None, counter[0], True,
                                   [*pre_diag, f"Gate 3 호출 실패: {str(exc)[:160]}"], cap.raw_text(), filled)
-    warning, diag = assess_common_sense(verdict, plan)
+    warning, diag = assess_common_sense(verdict, plan, material_requested=not pre_diag)
     if pre_diag and not warning:
         warning = WEAK_WARNING
     raw = cap.raw_text()
@@ -439,6 +480,9 @@ __all__ = [
     "COMMON_SENSE_SYSTEM_PROMPT",
     "CommonSenseOutcome",
     "MATERIAL_FACT_FAMILIES",
+    "MATERIAL_FACT_SOURCE",
+    "material_fact_in_prompt",
+    "normalize_sentence_id",
     "SOURCE_FACT_PREFIX",
     "SOURCE_FACT_SYSTEM_PROMPT",
     "SourceFactOutcome",

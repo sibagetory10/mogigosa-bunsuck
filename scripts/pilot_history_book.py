@@ -81,7 +81,10 @@ def _load_key(env_file: str) -> str:
     """
     from src.config import resolve_script_gemini_key
 
-    key, source = resolve_script_gemini_key(env_file)
+    try:
+        key, source = resolve_script_gemini_key(env_file)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     if not key:
         raise SystemExit("GEMINI_API_KEY를 찾지 못했습니다. 앱과 같은 .streamlit/secrets.toml 경로를 넘겨 주세요.")
     print(f"Gemini 키 출처: {source}", file=sys.stderr)

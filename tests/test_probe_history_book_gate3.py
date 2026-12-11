@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 from src.english_v3.transport import _should_fallback_from_flex, call_structured_v3
 from src.history_book_v1.routing import get_book_routing_rule
@@ -58,6 +59,13 @@ class PerMinuteDetectionTests(unittest.TestCase):
         self.assertFalse(probe.is_per_minute_rate_limit(RuntimeError("timeout after 60s")))
         self.assertFalse(probe.is_per_minute_rate_limit(_ApiError(500, {"quotaId": "PerMinute"}, "500 INTERNAL")))
 
+    def test_per_day_marker_wins_over_per_minute(self) -> None:
+        """감사 1회차 7: 일 한도 표시가 있으면 분당 표시가 같이 있어도 분당 한도가 아니다."""
+        both = PER_MINUTE_MSG + " {'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier'}"
+        self.assertFalse(probe.is_per_minute_rate_limit(RuntimeError(both)))
+        self.assertFalse(probe.is_per_minute_rate_limit(RuntimeError("429 RESOURCE_EXHAUSTED requests per day, RPM also")))
+        self.assertFalse(probe.is_per_minute_rate_limit(RuntimeError("429 RESOURCE_EXHAUSTED rpd limit / per minute")))
+
     def test_retry_delay(self) -> None:
         self.assertEqual(probe.retry_delay_seconds(RuntimeError(PER_MINUTE_MSG)), 28.0)
         self.assertEqual(probe.retry_delay_seconds(RuntimeError("429 rate limit. Please retry in 12.5s.")), 13.5)
@@ -67,6 +75,50 @@ class PerMinuteDetectionTests(unittest.TestCase):
     def test_exhausted_error_does_not_trigger_transport_standard_fallback(self) -> None:
         exc = probe.PerMinuteLimitExhausted("분당 요청 한도 대기 후 재시도 3회 소진(같은 등급 유지, 다른 등급으로 다시 보내지 않음)")
         self.assertFalse(_should_fallback_from_flex(exc))
+
+
+class FailureClassificationTests(unittest.TestCase):
+    """감사 1회차 6: 분당 한도 대기 소진은 예외 종류로 rate_limited/held 표시, '품질 검수 … 탈락'으로 두지 않는다."""
+
+    def test_exhausted_message_has_no_rate_limit_words(self) -> None:
+        msg = "분당 요청 한도 대기 후 재시도 3회 소진(같은 등급 유지, 다른 등급으로 다시 보내지 않음)"
+        low = msg.lower()
+        for w in ("429", "rate", "resource_exhausted", "flex", "quota", "timeout"):
+            self.assertNotIn(w, low)
+        self.assertTrue(probe.PerMinuteLimitExhausted.hold_question)
+
+    def test_classify(self) -> None:
+        self.assertEqual(probe.classify_probe_failure(probe.PerMinuteLimitExhausted("x"))["status"], "rate_limited")
+        held = SimpleNamespace(held=True, stats={"api_error_types": ["PerMinuteLimitExhausted"]})
+        c = probe.classify_probe_failure(held)  # type: ignore[arg-type]
+        self.assertEqual((c["status"], c["held"], c["rate_limited"]), ("rate_limited", True, True))
+        self.assertEqual(probe.classify_probe_failure(SimpleNamespace(held=True, stats={}))["status"], "held")  # type: ignore[arg-type]
+        self.assertEqual(probe.classify_probe_failure(SimpleNamespace(held=False, stats={}))["status"], "failed")  # type: ignore[arg-type]
+
+    def test_pipeline_ends_exhausted_wording_call_as_held(self) -> None:
+        from unittest.mock import MagicMock
+
+        from src.history_book_v1.pipeline import BookGenerationError, generate_book_question
+        from test_history_book_pipeline import BASIC, BUNDLE, FakeLLM, _Patched
+
+        fake = FakeLLM()
+
+        def _wording_exhausted(client: Any, **kw: Any) -> Any:
+            from src.history_book_v1.schemas import BookWordingSpec
+
+            if kw.get("schema_cls") is BookWordingSpec:
+                raise probe.PerMinuteLimitExhausted("분당 요청 한도 대기 후 재시도 3회 소진")
+            return fake(client, **kw)
+
+        with _Patched(fake), patch("src.history_book_v1.pipeline.call_structured_v3", side_effect=_wording_exhausted):
+            with self.assertRaises(BookGenerationError) as cm:
+                generate_book_question("k", BUNDLE, target_type="일치 (옳은 것 고르기)", difficulty=BASIC, seed=5,
+                                       client=MagicMock(), _sleep=lambda _s: None)
+        exc = cm.exception
+        self.assertTrue(exc.held)
+        self.assertNotIn("품질 검수", str(exc))
+        self.assertIn("PerMinuteLimitExhausted", exc.stats["api_error_types"])
+        self.assertEqual(probe.classify_probe_failure(exc)["status"], "rate_limited")
 
 
 class PacerTests(unittest.TestCase):

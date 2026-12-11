@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -166,14 +167,24 @@ def resolve_script_gemini_key(secrets_path: str | os.PathLike[str] | None) -> tu
     예전 스크립트는 환경변수를 먼저 봐서, 셸에 다른 프로젝트 키가 있으면 앱과 다른 키로 호출할 수 있었다.
     .env 파일을 주면 같은 우선순위로 그 파일의 GEMINI_API_KEY 줄을 읽되, 앱은 .env를 읽지 않는다는 출처 표시를 남긴다.
     반환: (키, 출처 설명). 출처 설명에는 키 값 대신 마지막 4자만 넣는다. 못 찾으면 ("", "미설정").
+    경로를 줬는데 파일이 없으면 stderr에 경고를 남기고 환경변수로 넘어간다. TOML 문법 오류는 ValueError(내용 없이 위치만).
+    .env에서는 'export GEMINI_API_KEY=…' 줄도 읽는다. 키 값은 어디에도 출력하지 않는다.
     """
     path = Path(secrets_path) if secrets_path else None
+    if path is not None and not path.is_file():
+        import sys
+
+        print(f"경고: Gemini 키 파일이 없습니다: {path} — 환경변수 GEMINI_API_KEY를 찾습니다.", file=sys.stderr)
     if path is not None and path.is_file():
         key = ""
         if path.suffix.lower() == ".toml":
             import tomllib
 
-            data = tomllib.loads(path.read_text(encoding="utf-8"))
+            try:
+                data = tomllib.loads(path.read_text(encoding="utf-8"))
+            except tomllib.TOMLDecodeError as exc:
+                # 오류 문구에는 줄·칸 위치만 있다(값은 넣지 않음).
+                raise ValueError(f"secrets 파일을 TOML로 읽지 못했습니다: {path} ({exc})") from None
             found = ""
             for name in GEMINI_SECRET_KEY_NAMES:
                 v = data.get(name)
@@ -184,6 +195,7 @@ def resolve_script_gemini_key(secrets_path: str | os.PathLike[str] | None) -> tu
         else:
             for line in path.read_text(encoding="utf-8").splitlines():
                 name, sep, val = line.partition("=")
+                name = re.sub(r"^\s*export\s+", "", name)
                 if sep and name.strip() in GEMINI_SECRET_KEY_NAMES:
                     key = val.split(" #", 1)[0].strip().strip('"').strip("'")
                     if key:

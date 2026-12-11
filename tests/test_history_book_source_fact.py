@@ -136,3 +136,51 @@ class SourceFactUnitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AuditRound1Tests(unittest.TestCase):
+    """감사 1회차: 보조 호출은 재시도 없이 1번 · sentence_id 정규화 · Gemini 스키마 필수 필드."""
+
+    def test_failing_fact_check_is_attempted_once_and_message_unchanged(self) -> None:
+        base = str(_fail(FakeLLM(solver=list(FAIL_GATE2)), run_source_fact_check_on_gate2_fail=False))
+        for step in ("503", "401"):
+            slept: list[float] = []
+            fake = FakeLLM(solver=list(FAIL_GATE2), fact=[step] * 10)
+            from src.history_book_v1.pipeline import generate_book_question
+
+            with _Patched(fake), self.assertRaises(BookGenerationError) as cm:
+                generate_book_question("k", BUNDLE, target_type=BOOK_TYPE_MATCH, difficulty=BASIC, seed=5, _sleep=slept.append)
+            self.assertEqual(fake.calls["fact"], 1, step)  # 백오프 재시도 없음
+            self.assertEqual(str(cm.exception), base, step)
+            self.assertEqual(slept, [], step)  # 탈락 경로에서 기다리지 않는다
+
+    def test_unparseable_fact_check_no_parse_retries(self) -> None:
+        plan = plan_book_job(BookBundle(source=SOURCE, cards=list(CARDS)), target_type=BOOK_TYPE_MATCH, difficulty=BASIC, seed=5)
+        client = _RawClient(["판정 불가"] * 5)
+        out = run_source_fact_check(client, plan=plan, source=SOURCE, route=get_book_routing_rule().common_sense, sleep=NO_SLEEP)
+        self.assertEqual(client.calls, 1)
+        self.assertTrue(out.unavailable)
+        self.assertEqual(out.flagged, [])
+
+    def test_sentence_id_normalized(self) -> None:
+        from src.history_book_v1.blind_validator import normalize_sentence_id
+
+        for raw in ("S3", "s3", "[s3]", "3", " S 3 ", "S03", "(3)"):
+            self.assertEqual(normalize_sentence_id(raw), "S3", raw)
+        v = SourceFactVerdict(sentences=[{"sentence_id": "s1", "verdict": "거짓"}, {"sentence_id": "2", "verdict": "참"}])
+        self.assertEqual(evaluate_source_fact(v, ["S1", "S2"]), (["S1"], []))
+
+    def test_genai_schema_requires_filled_material_fact(self) -> None:
+        from unittest.mock import MagicMock
+
+        from google.genai import _transformers as t
+
+        from src.history_book_v1.schemas import CommonSenseVerdict
+
+        api = MagicMock()
+        api.vertexai = False
+        schema = t.t_schema(api, CommonSenseVerdict)
+        self.assertIn("filled_material_fact", schema.required)
+        self.assertIn("selected_answer", schema.required)
+        # 파이썬 파싱은 그대로 관대하다: 빠져도 응답 전체를 버리지 않는다
+        self.assertEqual(CommonSenseVerdict.model_validate_json('{"selected_answer": "1"}').filled_material_fact, "")

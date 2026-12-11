@@ -84,6 +84,7 @@ class BookGenerationResult:
     filled_material: str = ""  # Gate 3에 보낸 '정답을 넣은 자료 문장'(빈칸·사료-개념)
     api_retries: int = 0
     replans: int = 0  # 원문 Solver 탈락 뒤 설계도를 새로 잡은 횟수
+    api_error_types: list[str] = field(default_factory=list)  # 생성·검수 호출에서 난 예외 종류(진단용)
 
 
 def _context_ids(plan: BookQuestionPlan, bundle: BookBundle) -> list[str]:
@@ -265,7 +266,8 @@ def generate_book_question(
     rule = get_book_routing_rule()
     eff_client = client if client is not None else build_v3_client(api_key, timeout_seconds=60)
     st: dict[str, Any] = {"gate1_rejections": 0, "gate1_reasons": [], "fallbacks": 0, "blind_failures": 0, "blind_runs": 0,
-                          "blind_rechecks": 0, "common_sense_runs": 0, "api_retries": 0, "replans": 0}
+                          "blind_rechecks": 0, "common_sense_runs": 0, "api_retries": 0, "replans": 0,
+                          "api_error_types": []}
     failure: list[str] = []
     last_error = "품질 기준 미달"
     last_api_error = False
@@ -304,7 +306,9 @@ def generate_book_question(
                 raise
             gate2_failed = None
             last_error = f"문구 생성 호출 실패: {str(exc)[:200]}"
-            last_api_error = is_transient_api_error(exc) or is_parse_failure(exc)
+            st["api_error_types"].append(type(exc).__name__)
+            # hold_question=True인 예외(예: 프로브의 분당 한도 대기 소진)는 품질 탈락이 아니라 보류로 끝낸다.
+            last_api_error = is_transient_api_error(exc) or is_parse_failure(exc) or bool(getattr(exc, "hold_question", False))
             continue
         violations = validate_book_question(active, wording, rw, bundle.source, bundle.cards)
         if is_fallback_eligible(violations):
@@ -332,6 +336,7 @@ def generate_book_question(
                 )
             except BlindSolverUnavailable as exc:
                 st["api_retries"] += exc.retries
+                st["api_error_types"].append(type(exc.__cause__ or exc).__name__)
                 raise BookGenerationError(str(exc), held=True, attempts=attempt + 1, **st) from exc
             st["api_retries"] += out.call_retries
             st["blind_runs"] += 1

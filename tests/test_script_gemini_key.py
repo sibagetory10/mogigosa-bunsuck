@@ -95,6 +95,32 @@ class ScriptKeyTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 pilot._load_key(str(self.dir / "missing.toml"))
 
+    def test_missing_explicit_path_warns_on_stderr_without_key(self) -> None:
+        err = io.StringIO()
+        with patch.dict(os.environ, {"GEMINI_API_KEY": ENV_KEY}), contextlib.redirect_stderr(err):
+            key, _ = resolve_script_gemini_key(self.dir / "nope" / "secrets.toml")
+        self.assertEqual(key, ENV_KEY)
+        self.assertIn("경고", err.getvalue())
+        self.assertIn("secrets.toml", err.getvalue())
+        self.assertNotIn(ENV_KEY, err.getvalue())
+
+    def test_toml_parse_error_is_clear_and_hides_values(self) -> None:
+        p = self._toml(f'GEMINI_API_KEY = "{FILE_KEY}"\nBROKEN = = \n')
+        with self.assertRaises(ValueError) as cm:
+            resolve_script_gemini_key(p)
+        self.assertIn("TOML로 읽지 못했습니다", str(cm.exception))
+        self.assertNotIn(FILE_KEY, str(cm.exception))
+        with self.assertRaises(SystemExit) as cm2:
+            pilot._load_key(str(p))
+        self.assertNotIn(FILE_KEY, str(cm2.exception))
+
+    def test_dotenv_export_line(self) -> None:
+        p = self.dir / ".env"
+        p.write_text(f'export GEMINI_API_KEY="{FILE_KEY}"\n', encoding="utf-8")
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GEMINI_API_KEY", None)
+            self.assertEqual(resolve_script_gemini_key(p)[0], FILE_KEY)
+
     def test_mask(self) -> None:
         self.assertEqual(mask_api_key(FILE_KEY), "…AAAA")
         self.assertEqual(mask_api_key(""), "(없음)")

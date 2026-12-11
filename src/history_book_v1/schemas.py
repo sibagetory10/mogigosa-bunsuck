@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
 
 CardKind = Literal["사건", "인물", "제도·정책", "단체·기구", "문화·유산", "개념"]
 CARD_KINDS: tuple[str, ...] = ("사건", "인물", "제도·정책", "단체·기구", "문화·유산", "개념")
@@ -77,6 +79,12 @@ class CommonSenseJudgement(BaseModel):
     verdict: Literal["참", "거짓", "판단 어려움"]
 
 
+def _require(schema: dict[str, Any], name: str) -> None:
+    req = schema.setdefault("required", [])
+    if name not in req:
+        req.append(name)
+
+
 MATERIAL_FACT_VALUES: tuple[str, ...] = ("참", "거짓", "판단 어려움", "해당 없음")
 
 
@@ -87,6 +95,9 @@ class CommonSenseVerdict(BaseModel):
     값이 빠지거나 허용값이 아니어도 응답 전체를 버리지 않도록 str로 받고(스키마에는 enum 힌트만),
     판정은 blind_validator.assess_common_sense가 한다(빈 값 = 누락, 허용값 밖 = 해석 불가 → 약한 경고).
     """
+
+    # Gemini에 보내는 스키마에서는 filled_material_fact를 필수로 둔다(빠뜨리지 않게). 파이썬 파싱은 기본값 ""로 관대하게 받는다.
+    model_config = ConfigDict(json_schema_extra=lambda schema, _cls: _require(schema, "filled_material_fact"))
 
     judgements: list[CommonSenseJudgement] = Field(default_factory=list)
     filled_material_fact: str = Field(default="", json_schema_extra={"enum": list(MATERIAL_FACT_VALUES)})

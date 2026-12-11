@@ -61,6 +61,8 @@ _HTTP_429_RE = re.compile(r"(?<![\w.])429(?![\w.])")
 _PER_MINUTE_RE = re.compile(
     r"per\s*minute|perminute|per_minute|_per_min\b|\brpm\b|\btpm\b|requests?\s+per\s+min", re.IGNORECASE
 )
+# 일 한도(PerDay·RPD) 표시가 있으면 분당 표시가 같이 있어도 분당 한도로 보지 않는다(기다려도 안 풀림).
+_PER_DAY_RE = re.compile(r"per\s*day|perday|per_day|\brpd\b|requests?\s+per\s+day", re.IGNORECASE)
 _RETRY_DELAY_RES = (
     re.compile(r"retry_?delay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)\s*s", re.IGNORECASE),
     re.compile(r"retry in\s+(\d+(?:\.\d+)?)\s*s", re.IGNORECASE),
@@ -90,11 +92,14 @@ def is_rate_limit_429(exc: BaseException) -> bool:
 def is_per_minute_rate_limit(exc: BaseException) -> bool:
     """분당 한도(RPM·TPM) 초과 429인지. 429이면서 본문에 분당 할당량 표시가 있어야 참이다.
 
-    일 한도(PerDay)·표시 없는 429(flex 처리 용량 부족 등)는 거짓 → 기존 standard 폴백 대상.
+    일 한도(PerDay, 분당 표시와 함께 있어도)·표시 없는 429(flex 처리 용량 부족 등)는 거짓 → 기존 standard 폴백 대상.
     """
     if not is_rate_limit_429(exc):
         return False
-    return bool(_PER_MINUTE_RE.search(_error_text(exc)))
+    text = _error_text(exc)
+    if _PER_DAY_RE.search(text):
+        return False
+    return bool(_PER_MINUTE_RE.search(text))
 
 
 def retry_delay_seconds(exc: BaseException, default: float = DEFAULT_PER_MINUTE_WAIT_S) -> float:
@@ -108,7 +113,22 @@ def retry_delay_seconds(exc: BaseException, default: float = DEFAULT_PER_MINUTE_
 
 
 class PerMinuteLimitExhausted(RuntimeError):
-    """분당 한도 대기·재시도를 다 썼다. 메시지에 transport 폴백 낱말(429·flex 등)을 넣지 않아 standard로 넘어가지 않는다."""
+    """분당 한도 대기·재시도를 다 썼다. 메시지에 transport 폴백 낱말(429·flex 등)을 넣지 않아 standard로 넘어가지 않는다.
+
+    hold_question=True: 파이프라인은 이 예외를 품질 탈락이 아니라 보류(held)로 끝낸다. 결과 행은 예외 종류로 표시한다.
+    """
+
+    hold_question = True
+
+
+def classify_probe_failure(exc: BaseException) -> dict[str, Any]:
+    """결과 행용 실패 분류: rate_limited(분당 한도 대기 소진) · held(호출 오류 보류) · failed(품질 탈락)."""
+    stats = getattr(exc, "stats", None) or {}
+    types = [str(t) for t in stats.get("api_error_types") or []]
+    rate_limited = isinstance(exc, PerMinuteLimitExhausted) or PerMinuteLimitExhausted.__name__ in types
+    held = bool(getattr(exc, "held", False)) or rate_limited
+    status = "rate_limited" if rate_limited else ("held" if held else "failed")
+    return {"status": status, "held": held, "rate_limited": rate_limited, "api_error_types": types}
 
 
 class RequestPacer:
@@ -263,9 +283,11 @@ def main(argv: list[str] | None = None) -> None:
                 r = generate_book_question("", b, plan=plan, client=client, use_cache=False, _service_tier=args.tier)
                 row = {"type": t, "family": plan.family, "ok": True, "warning": r.warning, "filled_material": r.filled_material,
                        "diagnostics": r.common_sense_diagnostics, "gate3_raw": r.common_sense_raw,
-                       "stem": r.rw.rewritten_stem, "choices": r.rw.rewritten_choices, "answer": r.rw.preserved_answer}
+                       "stem": r.rw.rewritten_stem, "choices": r.rw.rewritten_choices, "answer": r.rw.preserved_answer,
+                       "api_error_types": r.api_error_types}
             except Exception as e:  # noqa: BLE001
-                row = {"type": t, "family": plan.family, "ok": False, "error": f"{type(e).__name__}: {str(e)[:300]}"}
+                row = {"type": t, "family": plan.family, "ok": False, **classify_probe_failure(e),
+                       "error": f"{type(e).__name__}: {str(e)[:300]}"}
             out.append(row)
             _save()
             print(json.dumps(row, ensure_ascii=False))

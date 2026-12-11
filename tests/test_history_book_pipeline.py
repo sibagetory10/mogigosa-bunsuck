@@ -54,7 +54,7 @@ class FakeLLM:
     wording: ok · foreign(원문 밖 어휘 → 폴백) · 429 · 503 · bad(주체 바꿈 → 재시도)
     solver:  ok · wrong · ambig · noground · 429 · 401
     fact:    ok · wrong · unsure · 503 · 401 (Gate 2 최종 탈락 뒤 원문 사실 확인)
-    common:  agree · disagree · 503 · 401 · none · material_false · material_unsure · material_missing · material_garbled
+    common:  agree · disagree · 503 · 401 · none · answer_false · answer_unsure · answer_missing · material_false · material_unsure · material_missing · material_garbled
     """
 
     def __init__(self, wording: list[str] | None = None, solver: list[str] | None = None, common: list[str] | None = None,
@@ -129,6 +129,11 @@ class FakeLLM:
         if step == "disagree":
             k = int(ans) % 5
             judg[k] = judg[k].model_copy(update={"verdict": "참" if not truth[k] else "거짓"})
+        k_ans = int(ans) - 1  # 빈칸은 정답 선지 판정이 곧 자료 문장 판정이다
+        if step in ("answer_false", "answer_unsure"):
+            judg[k_ans] = judg[k_ans].model_copy(update={"verdict": "거짓" if step == "answer_false" else "판단 어려움"})
+        if step == "answer_missing":
+            judg = [j for i, j in enumerate(judg) if i != k_ans]
         fact = {"material_false": "거짓", "material_unsure": "판단 어려움", "material_missing": "", "material_garbled": "아마도"}.get(step, "참")
         if step == "none":
             ans = "NONE"
