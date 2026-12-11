@@ -1,0 +1,318 @@
+"""개념서 기반 한국사 변형 2단계(API 없음): 원문 번호·분량·카드 검증·설계도 5유형·조립·Gate 1·정답 분포."""
+
+from __future__ import annotations
+
+import random
+import unittest
+from collections import Counter
+
+from history_book_fixtures import CARDS, EXCERPT, SOURCE, SOURCE_TEXT, card_spec
+
+from src.history_book_v1.assembler import (
+    RECONSTRUCTED_NOTE,
+    assemble_book_question,
+    build_template_wording,
+)
+from src.history_book_v1.cards import actor_groups, validate_cards
+from src.history_book_v1.grounding_gate import (
+    apply_source_fallback,
+    is_fallback_eligible,
+    unknown_tokens,
+    validate_book_question,
+)
+from src.history_book_v1.planner import (
+    BookPlanError,
+    BookQuestionPlan,
+    balanced_answer_slots,
+    build_book_plan,
+    feasible_types,
+    order_statement,
+)
+from src.history_book_v1.routing import (
+    BOOK_TRANSFORM_TYPES,
+    BOOK_TYPE_BLANK,
+    BOOK_TYPE_MATCH,
+    BOOK_TYPE_MISMATCH,
+    BOOK_TYPE_ORDER,
+    BOOK_TYPE_SOURCE,
+)
+from src.history_book_v1.schemas import BookTextBlock, BookWordingSpec, EvidenceCard
+from src.history_book_v1.source import (
+    MAX_SOURCE_CHARS,
+    build_numbered_source,
+    check_source_size,
+    josa,
+    parse_year_text,
+    replace_with_particle,
+)
+
+BASIC = "수능 한국사 (기본)"
+ADV = "한능검 심화"
+
+
+def _make(t: str, seed: int = 3, diff: str = BASIC, **kw):
+    plan = build_book_plan(SOURCE, CARDS, target_type=t, difficulty=diff, seed=seed, topic="고려 초기 국왕들의 정책", **kw)
+    wording = build_template_wording(plan)
+    rw = assemble_book_question(plan, wording, SOURCE)
+    return plan, wording, rw
+
+
+class SourceTests(unittest.TestCase):
+    def test_numbering_is_deterministic_and_line_aware(self) -> None:
+        a = build_numbered_source(SOURCE_TEXT)
+        b = build_numbered_source(SOURCE_TEXT + "\n\n")
+        self.assertEqual(a.source_id, b.source_id)
+        self.assertEqual(a.sentences, b.sentences)
+        self.assertEqual(a.sentence("S1"), "고려 초기 국왕들의 정책")
+        self.assertTrue(a.sentence("S5").startswith("광종은 956년에"))
+        self.assertIn("[S2] 고려 태조 왕건은", a.numbered_text())
+        self.assertFalse(a.has_sentence("S99"))
+
+    def test_size_limits(self) -> None:
+        self.assertEqual(check_source_size(SOURCE_TEXT), [])
+        too_long = ("가나다라마바사아자차. " * 1200)
+        self.assertGreater(len(too_long), MAX_SOURCE_CHARS)
+        self.assertTrue(any("12,000자" in e for e in check_source_size(too_long)))
+        exactly = ("가" * 99 + ".\n") * 100  # 100줄 × 101자 + 줄바꿈 → 정규화 후 12,000자 이하인지 경계 확인
+        norm_len = len(build_numbered_source(exactly).text)
+        self.assertEqual(norm_len <= MAX_SOURCE_CHARS, not any("상한" in e for e in check_source_size(exactly)))
+        self.assertTrue(any("짧습니다" in e for e in check_source_size("고려는 918년에 세워졌다.")))
+
+    def test_year_parsing_covers_three_digit_and_bc(self) -> None:
+        self.assertEqual(parse_year_text("956년"), 956)
+        self.assertEqual(parse_year_text("기원전 108년"), -108)
+        self.assertEqual(parse_year_text("1018년"), 1018)
+        self.assertIsNone(parse_year_text("1930년대"))
+        self.assertIsNone(parse_year_text("918년과 936년"))
+
+    def test_josa_and_particle_replacement(self) -> None:
+        self.assertEqual(josa("광종", "은"), "은")
+        self.assertEqual(josa("태조", "은"), "는")
+        self.assertEqual(josa("12목", "을"), "을")
+        self.assertEqual(replace_with_particle("12목을 설치하였다", "12목", "(가)", combined=True), "(가)을(를) 설치하였다")
+        self.assertEqual(replace_with_particle("5도 양계로 정비", "5도 양계", "(가)", combined=True), "(가)(으)로 정비")
+        self.assertEqual(replace_with_particle("노비안검법을 실시", "노비안검법", "어떤 제도"), "어떤 제도를 실시")
+
+
+class CardValidationTests(unittest.TestCase):
+    def test_hand_cards_all_pass(self) -> None:
+        res = validate_cards(card_spec(), SOURCE)
+        self.assertEqual(len(res.cards), len(CARDS))
+        self.assertEqual(res.discarded, [])
+        self.assertFalse(res.needs_owner_warning)
+
+    def test_non_verbatim_cards_dropped_and_warn_over_30_percent(self) -> None:
+        res = validate_cards(card_spec(extra_bad=5), SOURCE)
+        self.assertEqual(len(res.cards), len(CARDS))
+        self.assertEqual(len(res.discarded), 5)
+        self.assertTrue(res.needs_owner_warning)
+        self.assertIn("인식 오류", res.warning_text())
+
+    def test_specific_rejections(self) -> None:
+        spec = card_spec()
+        bad = [
+            EvidenceCard(card_id="A", kind="사건", name="노비안검법", actor="광종", predicate_span="노비안검법을 실시하여", sentence_ids=["S5"]),
+            EvidenceCard(card_id="B", kind="사건", name="노비안검법", actor="성종", predicate_span="노비안검법을 실시하여 불법으로 노비가 된 사람을 양인으로 해방하였다", sentence_ids=["S5"]),
+            EvidenceCard(card_id="C", kind="사건", name="노비안검법", actor="광종", predicate_span="노비안검법을 실시하여 불법으로 노비가 된 사람을 양인으로 해방하였다", year_text="957년", sentence_ids=["S5"]),
+            EvidenceCard(card_id="D", kind="사건", name="노비안검법", actor="광종", predicate_span="노비안검법을 실시하여 불법으로 노비가 된 사람을 양인으로 해방하였다", sentence_ids=["S77"]),
+        ]
+        res = validate_cards(spec.model_copy(update={"cards": bad}), SOURCE)
+        self.assertEqual(res.cards, [])
+        reasons = " / ".join(r for _, r in res.discarded)
+        self.assertIn("'~다'로 끝나지", reasons)
+        self.assertIn("actor '성종'", reasons)
+        self.assertIn("year_text '957년'", reasons)
+        self.assertIn("없는 문장 번호", reasons)
+
+    def test_actor_grouping(self) -> None:
+        rep = actor_groups(CARDS)
+        self.assertEqual(rep["고려 태조 왕건"], "태조")
+        self.assertEqual(rep["광종"], "광종")
+
+
+class PlanAndGateTests(unittest.TestCase):
+    def test_all_five_types_template_pass_gate1_many_seeds(self) -> None:
+        for t in BOOK_TRANSFORM_TYPES:
+            for diff in (BASIC, ADV):
+                for seed in range(1, 25):
+                    plan, wording, rw = _make(t, seed, diff)
+                    self.assertEqual(validate_book_question(plan, wording, rw, SOURCE, CARDS), [], (t, diff, seed))
+                    self.assertEqual(len(rw.rewritten_choices), 5)
+                    self.assertEqual(rw.preserved_answer, str(plan.answer_no))
+                    self.assertEqual(rw.subject_domain, "한국사")
+                    self.assertNotIn("[S1]", rw.rewritten_stem)  # 원문은 문제지에 싣지 않음 (Q6)
+
+    def test_assembly_is_deterministic(self) -> None:
+        for t in BOOK_TRANSFORM_TYPES:
+            self.assertEqual(_make(t, 11)[2].model_dump(), _make(t, 11)[2].model_dump())
+
+    def test_answer_no_is_respected_for_each_type(self) -> None:
+        for t in BOOK_TRANSFORM_TYPES:
+            for k in range(1, 6):
+                plan, _, rw = _make(t, 5, answer_no=k)
+                self.assertEqual(plan.answer_no, k)
+                self.assertTrue(plan.choices[k - 1].is_answer)
+
+    def test_match_distractors_are_cross_combinations_from_source(self) -> None:
+        plan, _, rw = _make(BOOK_TYPE_MATCH, 7)
+        by_id = {c.card_id: c for c in CARDS}
+        rep = actor_groups(CARDS)
+        for slot in plan.choices:
+            card = by_id[slot.card_id]
+            if slot.is_answer:
+                self.assertTrue(slot.truth)
+                self.assertEqual(rep[card.actor], rep.get(slot.actor, slot.actor))
+            else:
+                self.assertFalse(slot.truth)
+                self.assertNotEqual(rep[card.actor], slot.actor)
+                self.assertIn(card.predicate_span.rstrip("."), slot.template)
+        self.assertIn("옳은 것은?", rw.rewritten_stem)
+        self.assertIn("[원문 근거]", rw.pdf_grounded_explanation)
+        self.assertIn("「", rw.pdf_grounded_explanation)  # 근거 문장 인용
+
+    def test_mismatch_has_exactly_one_false(self) -> None:
+        plan, _, rw = _make(BOOK_TYPE_MISMATCH, 4)
+        self.assertEqual([c.truth for c in plan.choices].count(False), 1)
+        self.assertFalse(plan.choices[plan.answer_no - 1].truth)
+        self.assertIn("옳지 않은 것은?", rw.rewritten_stem)
+
+    def test_blank_hides_answer_and_uses_same_kind_terms(self) -> None:
+        plan, _, rw = _make(BOOK_TYPE_BLANK, 2, ADV)
+        ans = plan.choices[plan.answer_no - 1].template
+        self.assertIn("(가)", rw.rewritten_stem)
+        self.assertNotIn(ans, rw.rewritten_stem)
+        kinds = {next(c.kind for c in CARDS if c.name == ch) for ch in rw.rewritten_choices}
+        self.assertEqual(len(kinds), 1)  # 심화는 같은 종류 용어만
+
+    def test_source_concept_reconstructed_label_and_no_leak(self) -> None:
+        plan, _, rw = _make(BOOK_TYPE_SOURCE, 3)
+        self.assertTrue(plan.reconstructed)
+        self.assertIn(RECONSTRUCTED_NOTE, rw.rewritten_stem)
+        data = rw.rewritten_stem.split("<자료>")[1].split("</자료>")[0]
+        for term in plan.hidden_terms:
+            self.assertNotIn(term, data)
+
+    def test_source_concept_prefers_excerpt_box(self) -> None:
+        ex = EXCERPT.model_copy(update={"text": "불법으로 노비가 된 사람을 양인으로 해방하였다", "sentence_ids": ["S5"]})
+        found = False
+        for seed in range(1, 30):
+            plan = build_book_plan(SOURCE, CARDS, target_type=BOOK_TYPE_SOURCE, difficulty=BASIC, seed=seed, excerpts=[ex])
+            ans_card = next(c for c in CARDS if c.card_id == plan.correct_card_id)
+            if ans_card.actor == "광종":
+                found = True
+                self.assertTrue(plan.materials[0].is_excerpt)
+                self.assertFalse(plan.reconstructed)
+                rw = assemble_book_question(plan, build_template_wording(plan), SOURCE)
+                self.assertIn("개념서에 실린 자료", rw.rewritten_stem)
+        self.assertTrue(found)
+
+    def test_order_sorted_by_source_years_without_years_in_material(self) -> None:
+        plan, _, rw = _make(BOOK_TYPE_ORDER, 9)
+        data = rw.rewritten_stem.split("<자료>")[1].split("</자료>")[0]
+        for y in ("918", "956", "958", "983", "1018"):
+            self.assertNotIn(y, data)
+        years = {m.label: parse_year_text(next(c for c in CARDS if c.card_id == m.card_id).year_text) for m in plan.materials}
+        self.assertEqual(plan.order_labels, sorted(years, key=lambda k: years[k]))
+        self.assertEqual(rw.rewritten_choices[plan.answer_no - 1], " - ".join(plan.order_labels))
+
+    def test_order_requires_four_year_cards(self) -> None:
+        three = [c for c in CARDS if c.card_id not in ("C5", "C8")]  # 연도 카드 918·956·1018만 남김
+        feas = feasible_types(SOURCE, three)
+        self.assertFalse(feas[BOOK_TYPE_ORDER][0])
+        self.assertIn("4개 이상", feas[BOOK_TYPE_ORDER][1])
+        with self.assertRaises(BookPlanError):
+            build_book_plan(SOURCE, three, target_type=BOOK_TYPE_ORDER, difficulty=BASIC, seed=1)
+        self.assertTrue(feasible_types(SOURCE, CARDS)[BOOK_TYPE_ORDER][0])
+        self.assertIsNotNone(order_statement(CARDS[9]))  # '5도 양계'의 5는 연도가 아니므로 허용
+
+    def test_match_infeasible_with_single_actor(self) -> None:
+        only_gwangjong = [c for c in CARDS if c.actor == "광종"]
+        feas = feasible_types(SOURCE, only_gwangjong)
+        self.assertFalse(feas[BOOK_TYPE_MATCH][0])
+        self.assertFalse(feas[BOOK_TYPE_MISMATCH][0])
+
+    def test_plan_roundtrip(self) -> None:
+        plan, _, _ = _make(BOOK_TYPE_SOURCE, 6)
+        again = BookQuestionPlan.from_dict(plan.to_dict())
+        self.assertEqual(again.to_dict(), plan.to_dict())
+
+
+class Gate1ViolationTests(unittest.TestCase):
+    def _with_choice(self, plan, wording, key, text):
+        chs = [BookTextBlock(key=b.key, text=(text if b.key == key else b.text), evidence_ids=b.evidence_ids) for b in wording.choices]
+        w = BookWordingSpec(materials=wording.materials, choices=chs, explanation_ko=wording.explanation_ko)
+        return w, assemble_book_question(plan, w, SOURCE)
+
+    def test_outside_vocabulary_and_numbers_rejected_then_fallback(self) -> None:
+        plan, wording, _ = _make(BOOK_TYPE_MATCH, 3)
+        key = plan.choices[1].key
+        w, rw = self._with_choice(plan, wording, key, f"{plan.choices[1].actor}는 1592년에 임진왜란을 극복하였다.")
+        v = validate_book_question(plan, w, rw, SOURCE, CARDS)
+        self.assertTrue(any("원문 밖 어휘" in x for x in v), v)
+        self.assertTrue(any("원문에 없는 숫자" in x for x in v), v)
+        self.assertTrue(is_fallback_eligible(v))
+        fixed = apply_source_fallback(plan, w, v)
+        self.assertEqual(validate_book_question(plan, fixed, assemble_book_question(plan, fixed, SOURCE), SOURCE, CARDS), [])
+
+    def test_actor_swap_by_llm_rejected(self) -> None:
+        plan, wording, _ = _make(BOOK_TYPE_MATCH, 3)
+        slot = next(c for c in plan.choices if not c.is_answer)
+        other = next(g for g in ("태조", "광종", "성종", "현종") if g != slot.actor)
+        w, rw = self._with_choice(plan, wording, slot.key, slot.template.replace(slot.actor, other, 1))
+        v = validate_book_question(plan, w, rw, SOURCE, CARDS)
+        self.assertTrue(any("주체" in x for x in v), v)
+
+    def test_leak_in_source_concept_material(self) -> None:
+        plan, wording, _ = _make(BOOK_TYPE_SOURCE, 3)
+        mats = [BookTextBlock(key="M1", text="(가)는 광종으로 노비안검법을 실시하였다.", evidence_ids=["S5"])]
+        w = BookWordingSpec(materials=mats, choices=wording.choices)
+        v = validate_book_question(plan, w, assemble_book_question(plan, w, SOURCE), SOURCE, CARDS)
+        self.assertTrue(any("숨길 이름 유출" in x for x in v), v)
+
+    def test_year_in_order_material_rejected(self) -> None:
+        plan, wording, _ = _make(BOOK_TYPE_ORDER, 3)
+        m0 = wording.materials[0]
+        mats = [BookTextBlock(key=m0.key, text="광종은 958년에 과거제를 실시하였다.", evidence_ids=m0.evidence_ids), *wording.materials[1:]]
+        w = BookWordingSpec(materials=mats, choices=wording.choices)
+        v = validate_book_question(plan, w, assemble_book_question(plan, w, SOURCE), SOURCE, CARDS)
+        self.assertTrue(any("연도" in x for x in v), v)
+
+    def test_wrong_evidence_ids_and_choice_number_in_explanation(self) -> None:
+        plan, wording, _ = _make(BOOK_TYPE_MISMATCH, 3)
+        b0 = wording.choices[0]
+        chs = [BookTextBlock(key=b0.key, text=b0.text, evidence_ids=["S99"]), *wording.choices[1:]]
+        w = BookWordingSpec(materials=wording.materials, choices=chs, explanation_ko="정답은 ③이다.")
+        v = validate_book_question(plan, w, assemble_book_question(plan, w, SOURCE), SOURCE, CARDS)
+        self.assertTrue(any("없는 근거 문장 번호" in x for x in v), v)
+        self.assertTrue(any("선지 번호" in x for x in v), v)
+
+    def test_tampered_plan_is_not_fallback_eligible(self) -> None:
+        plan, wording, rw = _make(BOOK_TYPE_MATCH, 3)
+        wrong = (plan.answer_no % 5) + 1
+        plan.choices[wrong - 1].is_answer = True
+        v = validate_book_question(plan, wording, rw, SOURCE, CARDS)
+        self.assertTrue(v)
+        self.assertFalse(is_fallback_eligible(v))
+
+    def test_known_tokens(self) -> None:
+        self.assertEqual(unknown_tokens("광종은 과거제를 실시하였다.", SOURCE), [])
+        self.assertIn("임진왜란", " ".join(unknown_tokens("광종은 임진왜란을 극복하였다.", SOURCE)))
+
+
+class AnswerDistributionTests(unittest.TestCase):
+    def test_balanced_slots(self) -> None:
+        for n in (1, 4, 5, 7, 13, 50):
+            slots = balanced_answer_slots(n, random.Random(n))
+            cnt = Counter(slots)
+            self.assertEqual(len(slots), n)
+            self.assertLessEqual(max(cnt.values()) - min(cnt.get(k, 0) for k in range(1, 6)), 1)
+
+    def test_each_type_distribution_follows_slots(self) -> None:
+        for t in BOOK_TRANSFORM_TYPES:
+            slots = balanced_answer_slots(20, random.Random(3))
+            got = [build_book_plan(SOURCE, CARDS, target_type=t, difficulty=BASIC, seed=i + 1, answer_no=s).answer_no for i, s in enumerate(slots)]
+            self.assertEqual(Counter(got), Counter({1: 4, 2: 4, 3: 4, 4: 4, 5: 4}), t)
+
+
+if __name__ == "__main__":
+    unittest.main()

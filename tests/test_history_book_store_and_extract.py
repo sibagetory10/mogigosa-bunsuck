@@ -1,0 +1,249 @@
+"""개념서 저장(사용자별 비공개 30개·180일)·문항 캐시·PDF/사진 추출·받아쓰기 크레딧·자동 경고·화면 도우미."""
+
+from __future__ import annotations
+
+import io
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from typing import Any
+from unittest.mock import MagicMock
+
+from history_book_fixtures import CARDS, SOURCE, SOURCE_TEXT
+
+from src.auth import CREDIT_COST_HISTORY_BOOK_OCR, CREDIT_COST_HISTORY_BOOK_VARIANT, HISTORY_BOOK_OCR_PAGES_PER_UNIT
+from src.history_book_v1.bundle import BookBundle
+from src.history_book_v1.extract import (
+    MAX_PDF_PAGES,
+    OCR_SYSTEM_PROMPT,
+    ExtractedPage,
+    clean_transcription,
+    detect_text_warnings,
+    extract_pdf_pages,
+    merge_pages_text,
+    ocr_credit_cost,
+    photos_to_pages,
+    transcribe_pages,
+)
+from src.history_book_v1.pipeline import generate_book_question
+from src.history_book_v1.routing import BOOK_TYPE_MATCH, BOOK_TYPE_SOURCE
+from src.history_book_v1.source import build_numbered_source
+from src.storage import StorageManager
+from src.storage.history_book_store import HISTORY_BOOK_MAX_PER_USER, build_book_cache_key, prune_books
+
+BUNDLE = BookBundle(source=SOURCE, cards=list(CARDS), topic="고려 초기 국왕들의 정책")
+
+
+def _bundle_for(i: int) -> dict[str, Any]:
+    src = build_numbered_source(SOURCE_TEXT + f"\n추가 메모 {i}번 문장이다.", confirmed=True, title=f"책{i}")
+    return BookBundle(source=src, cards=list(CARDS)).to_dict()
+
+
+class CreditTests(unittest.TestCase):
+    def test_constants_match_owner_decisions(self) -> None:
+        self.assertEqual(CREDIT_COST_HISTORY_BOOK_VARIANT, 3)  # Q3
+        self.assertEqual((CREDIT_COST_HISTORY_BOOK_OCR, HISTORY_BOOK_OCR_PAGES_PER_UNIT), (3, 5))  # Q4
+
+    def test_ocr_cost_per_five_pages(self) -> None:
+        self.assertEqual([ocr_credit_cost(n) for n in (0, 1, 5, 6, 10, 11, 20)], [0, 3, 3, 6, 6, 9, 12])
+
+
+class BookStoreTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.store = StorageManager(local_root=self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_save_list_get_delete_private_per_user(self) -> None:
+        entry, removed = self.store.save_history_book("alice", BUNDLE.to_dict())
+        self.assertEqual(removed, [])
+        self.assertEqual(entry["source_id"], SOURCE.source_id)
+        self.assertEqual(len(self.store.list_history_books("alice")), 1)
+        self.assertEqual(self.store.list_history_books("bob"), [])
+        got = self.store.get_history_book("alice", SOURCE.source_id)
+        again = BookBundle.from_dict(got["bundle"])
+        self.assertEqual(again.source.sentences, SOURCE.sentences)
+        self.assertEqual(len(again.cards), len(CARDS))
+        self.assertNotIn("pdf", str(got).lower().replace("pdf_grounded", ""))  # 원본 파일 없음
+        self.assertTrue(self.store.delete_history_book("alice", SOURCE.source_id))
+        self.assertEqual(self.store.list_history_books("alice"), [])
+
+    def test_unconfirmed_source_cannot_be_saved(self) -> None:
+        raw = BookBundle(source=build_numbered_source(SOURCE_TEXT), cards=[]).to_dict()
+        with self.assertRaises(ValueError):
+            self.store.save_history_book("alice", raw)
+
+    def test_resave_same_source_updates_not_duplicates(self) -> None:
+        self.store.save_history_book("alice", BUNDLE.to_dict())
+        self.store.save_history_book("alice", BUNDLE.to_dict())
+        self.assertEqual(len(self.store.list_history_books("alice")), 1)
+
+    def test_thirty_book_limit_evicts_least_recently_used(self) -> None:
+        base = datetime(2026, 12, 1, 9, 0, 0)
+        for i in range(HISTORY_BOOK_MAX_PER_USER):
+            self.store.save_history_book("alice", _bundle_for(i), now=base + timedelta(minutes=i))
+        first_id = BookBundle.from_dict(_bundle_for(0)).source.source_id
+        self.store.touch_history_book("alice", first_id, now=base + timedelta(hours=5))
+        _, removed = self.store.save_history_book("alice", _bundle_for(99), now=base + timedelta(hours=6))
+        books = self.store.list_history_books("alice", now=base + timedelta(hours=6))
+        self.assertEqual(len(books), HISTORY_BOOK_MAX_PER_USER)
+        self.assertEqual(removed, [BookBundle.from_dict(_bundle_for(1)).source.source_id])
+        self.assertIn(first_id, {b["source_id"] for b in books})
+        self.assertEqual(self.store.history_book_slots_left("alice"), 0)
+
+    def test_180_day_expiry(self) -> None:
+        old = datetime.now() - timedelta(days=181)
+        self.store.save_history_book("alice", BUNDLE.to_dict(), now=old)
+        self.assertEqual(self.store.list_history_books("alice"), [])
+        kept, removed = prune_books([{"source_id": "a", "last_used_at": (datetime.now() - timedelta(days=179)).isoformat()}])
+        self.assertEqual((len(kept), removed), (1, []))
+
+    def test_cache_dropped_when_book_deleted(self) -> None:
+        self.store.save_history_book("alice", BUNDLE.to_dict())
+        res = generate_book_question("k", BUNDLE, target_type=BOOK_TYPE_MATCH, seed=3, use_llm=False)
+        self.store.save_cached_book_question("alice", SOURCE.source_id, res.plan.target_type, res.plan.correct_card_id,
+                                             res.plan.difficulty, res.rw, res.plan.to_dict(), "확인 필요: 테스트")
+        self.assertEqual(self.store.count_cached_book_questions("alice"), 1)
+        hit = self.store.get_cached_book_question("alice", SOURCE.source_id, res.plan.target_type, res.plan.correct_card_id, res.plan.difficulty)
+        self.assertEqual(hit[2], "확인 필요: 테스트")
+        self.store.delete_history_book("alice", SOURCE.source_id)
+        self.assertEqual(self.store.count_cached_book_questions("alice"), 0)
+
+    def test_mark_served(self) -> None:
+        res = generate_book_question("k", BUNDLE, target_type=BOOK_TYPE_SOURCE, seed=3, use_llm=False)
+        p = res.plan
+        self.store.save_cached_book_question("alice", p.source_id, p.target_type, p.correct_card_id, p.difficulty, res.rw, p.to_dict())
+        key = build_book_cache_key(p.source_id, p.target_type, p.correct_card_id, p.difficulty)
+        self.assertEqual(self.store.mark_book_questions_served("alice", [(key, res.rw.rewritten_stem)]), 1)
+        self.assertEqual(self.store.find_cached_book_questions("alice", p.source_id, p.target_type, p.difficulty), [])
+
+
+def _make_pdf(pages: list[str]) -> bytes:
+    import pymupdf
+
+    doc = pymupdf.open()
+    for txt in pages:
+        page = doc.new_page()
+        if txt:
+            page.insert_text((72, 72), txt, fontname="korea", fontsize=11)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+class ExtractTests(unittest.TestCase):
+    def test_pdf_text_layer_and_scan_detection(self) -> None:
+        pdf = _make_pdf(["광종은 956년에 노비안검법을 실시하였다. 성종은 12목을 설치하였다.", ""])
+        pages = extract_pdf_pages(pdf, [(1, 2)], render_preview=False)
+        self.assertEqual(len(pages), 2)
+        self.assertFalse(pages[0].needs_ocr)
+        self.assertIn("노비안검법", pages[0].text)
+        self.assertTrue(pages[1].needs_ocr)
+        self.assertTrue(pages[1].image_bytes)
+
+    def test_pdf_page_limit(self) -> None:
+        pdf = _make_pdf(["가"] * (MAX_PDF_PAGES + 1))
+        with self.assertRaises(ValueError):
+            extract_pdf_pages(pdf, render_preview=False)
+
+    def test_photos_exif_and_limits(self) -> None:
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (40, 20), (255, 255, 255)).save(buf, format="PNG")
+        pages = photos_to_pages([("a.png", buf.getvalue())])
+        self.assertTrue(pages[0].needs_ocr)
+        self.assertEqual(pages[0].image_mime, "image/jpeg")
+        with self.assertRaises(ValueError):
+            photos_to_pages([("a.png", buf.getvalue())] * 11)
+        with self.assertRaises(ValueError):
+            photos_to_pages([("big.png", b"x" * (10 * 1024 * 1024 + 1))])
+
+    def test_transcribe_pages_uses_high_resolution_and_counts_success(self) -> None:
+        from google.genai import types
+
+        client = MagicMock()
+        seen: list[Any] = []
+
+        def _gen(model: str, contents: Any, config: Any) -> Any:
+            seen.append(config)
+            r = MagicMock()
+            r.text = "```\n광종은 노비안검법을 실시하였다.\n12\n```"
+            r.usage_metadata = None
+            return r
+
+        client.models.generate_content.side_effect = _gen
+        pages = [ExtractedPage(label="사진 1", needs_ocr=True, image_bytes=b"img"), ExtractedPage(label="p.2", text="이미 있음")]
+        done = transcribe_pages(client, pages, sleep=lambda _s: None)
+        self.assertEqual(done, 1)
+        self.assertEqual(pages[0].text, "광종은 노비안검법을 실시하였다.")
+        self.assertEqual(seen[0].media_resolution, types.MediaResolution.MEDIA_RESOLUTION_HIGH)
+        self.assertEqual(seen[0].temperature, 0.0)
+        self.assertIn("[?]", OCR_SYSTEM_PROMPT)
+        self.assertEqual(merge_pages_text(pages), "광종은 노비안검법을 실시하였다.\n이미 있음")
+
+    def test_transcribe_failure_is_not_counted(self) -> None:
+        client = MagicMock()
+        client.models.generate_content.side_effect = RuntimeError("503 UNAVAILABLE")
+        pages = [ExtractedPage(label="사진 1", needs_ocr=True, image_bytes=b"img")]
+        self.assertEqual(transcribe_pages(client, pages, sleep=lambda _s: None), 0)
+        self.assertFalse(pages[0].ocr_done)
+        self.assertTrue(pages[0].ocr_error)
+
+    def test_auto_warnings(self) -> None:
+        txt = "광종은 [?]년에 노비안검법을 [?]하였다.\nabc def ghi jkl\n1 9 1 9년에 운동이 일어났다.\n3019년에 일이 있었다.\n" + "같은 줄이 반복된다요\n" * 3
+        w = " / ".join(detect_text_warnings(txt))
+        for needle in ("[?] 2곳", "한글 비율", "띄어진 숫자", "3019", "반복"):
+            self.assertIn(needle, w)
+        self.assertIn("글자가 아주 적은 쪽", " ".join(detect_text_warnings("짧다")))
+        self.assertEqual(detect_text_warnings(SOURCE_TEXT), [])
+        self.assertEqual(clean_transcription("본문\n- 3 -\n끝"), "본문\n끝")
+
+
+class UiHelperTests(unittest.TestCase):
+    def test_jobs_items_and_serialization_roundtrip(self) -> None:
+        from src.ui.common import _deserialize_matched_items, _serialize_matched_items
+        from src.ui.tab2_history_book_runner import book_regen_avoid_ids, build_book_jobs, build_history_book_item
+
+        jobs = build_book_jobs(["A", "B"], 2, "한능검 심화")
+        self.assertEqual([j["target_type"] for j in jobs], ["A", "B", "A", "B"])
+        res = generate_book_question("k", BUNDLE, target_type=BOOK_TYPE_MATCH, seed=3, use_llm=False)
+        item = build_history_book_item(0, res.rw, res.plan, title="고려 초기", warning="확인 필요: x")
+        self.assertEqual(item["rewritten"].subject_domain, "한국사")
+        self.assertEqual(item["history_book_meta"]["warning"], "확인 필요: x")
+        self.assertNotIn("[S", item["question"].question_text)
+        avoid = book_regen_avoid_ids([item], 0)
+        self.assertIn(res.plan.correct_card_id, avoid)
+        store = MagicMock()
+        store.get_crop_bytes.return_value = None
+        back = _deserialize_matched_items(_serialize_matched_items([item]), store)
+        self.assertEqual(back[0]["history_book_meta"]["source_id"], SOURCE.source_id)
+
+    def test_tutor_uses_source_guard_for_book_items(self) -> None:
+        from src.history_v1 import tutor
+
+        res = generate_book_question("k", BUNDLE, target_type=BOOK_TYPE_MATCH, seed=3, use_llm=False)
+        self.assertIs(tutor._guard_for(res.rw), tutor._BOOK_GUARD)
+
+    def test_book_pdf_renders(self) -> None:
+        from src.pdf.exam_pdf import generate_custom_exam_pdf
+        from src.ui.tab2_history_book_runner import build_history_book_item
+
+        items = []
+        for i, t in enumerate((BOOK_TYPE_MATCH, BOOK_TYPE_SOURCE)):
+            res = generate_book_question("k", BUNDLE, target_type=t, seed=3 + i, use_llm=False)
+            items.append(build_history_book_item(i, res.rw, res.plan, title="고려 초기"))
+        try:
+            pdf = generate_custom_exam_pdf(items=items, exam_title="t", source_label="s", whitelist=None, two_column=True,
+                                           include_original_for_rewritten=False)
+        except Exception as exc:  # noqa: BLE001
+            if "playwright" in str(exc).lower() or "chromium" in str(exc).lower() or "weasy" in str(exc).lower():
+                self.skipTest(f"PDF 렌더러 없음: {exc}")
+            raise
+        self.assertTrue(pdf[:4] == b"%PDF")
+
+
+if __name__ == "__main__":
+    unittest.main()

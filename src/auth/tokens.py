@@ -40,6 +40,9 @@ MONTHLY_CREDIT_LIMITS: dict[str, int] = {
 # 기능별 정액 크레딧 단가 (신규 생성 · 공용 캐시 풀 히트 동일 차감)
 CREDIT_COST_ENGLISH_VARIANT = 2          # 영어 변형 1문항
 CREDIT_COST_HISTORY_VARIANT = 2          # 한국사 연표 변형 1문항
+CREDIT_COST_HISTORY_BOOK_VARIANT = 3     # 한국사 개념서 기반 변형 1문항 (카드 추출 포함 · 개별 재생성 동일)
+CREDIT_COST_HISTORY_BOOK_OCR = 3         # 한국사 개념서 사진·스캔 받아쓰기 (HISTORY_BOOK_OCR_PAGES_PER_UNIT쪽당)
+HISTORY_BOOK_OCR_PAGES_PER_UNIT = 5
 CREDIT_COST_ENGLISH_ANALYSIS = 4         # 영어 정밀 지문 분석지 1지문
 CREDIT_COST_KOREAN_SET_TRANSFORM = 10    # 국어 세트 변형 1세트
 CREDIT_COST_KOREAN_ANALYSIS = 10         # 국어 심층 분석지 1세트
