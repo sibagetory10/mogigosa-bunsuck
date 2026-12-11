@@ -458,6 +458,49 @@ class AuditRound1Gate1VocabularyTests(unittest.TestCase):
         self.assertEqual(foreign_negations("광종은 호족의 반발에도 굴하지 않았다.", src), [])
 
 
+class AuditRound2NegationTests(unittest.TestCase):
+    """감사 2-B: '-지는/-지도 않-', '-ㄴ 바 없다', '안 실시하였다'가 원문 밖 부정인데 Gate 1을 통과하던 구멍."""
+
+    TEXT = (
+        "고려 태조는 호족을 통합하였다.\n태조는 북진 정책을 추진하였다.\n광종은 노비안검법을 실시하였다.\n"
+        "광종은 과거제를 실시하였다.\n성종은 최승로의 시무 28조를 받아들였다.\n성종은 12목을 설치하였다.\n"
+        "고려는 거란의 침입을 물리쳤다.\n광종은 호족의 반발에도 굴하지 않았다.\n"
+        "고구려는 안시성 싸움에서 당을 물리쳤다.\n성종은 지방 통치를 안정시켰다.\n공민왕은 안동으로 피란하였다."
+    )
+
+    def setUp(self) -> None:
+        self.src = build_numbered_source(self.TEXT, confirmed=True)
+
+    def _errs(self, text: str, where: str = "선지[K1]") -> list[str]:
+        from src.history_book_v1.grounding_gate import _block_checks
+
+        return [e for e in _block_checks(where, text, self.src) if "원문 밖 어휘" in e or "부정 표현" in e]
+
+    def test_foreign_negations_are_rejected_even_if_source_has_negation(self) -> None:
+        bad = ("광종은 노비안검법을 실시하지는 않았다.", "광종은 노비안검법을 실시하지도 않았다.",
+               "고려는 거란의 침입을 물리친 바 없다.", "광종은 노비안검법을 안 실시하였다.",
+               "광종은 과거제를 실시한 적 없다.", "성종은 12목을 설치할 수 없었다.", "광종은 과거제를 실시하지만 않았다.")
+        for where in ("선지[K1]", "자료[M1]"):
+            for text in bad:
+                self.assertTrue(self._errs(text, where), (where, text))
+
+    def test_eopda_needs_the_source_even_without_any_negation_in_source(self) -> None:
+        src = build_numbered_source(self.TEXT.replace("광종은 호족의 반발에도 굴하지 않았다.\n", ""), confirmed=True)
+        from src.history_book_v1.grounding_gate import _block_checks
+
+        self.assertTrue(_block_checks("선지[K1]", "고려는 거란의 침입을 물리친 바 없다.", src))
+
+    def test_normal_conjugations_still_pass(self) -> None:
+        for ok in ("광종은 노비안검법을 실시했다.", "광종은 과거제를 실시하였으며 노비안검법도 실시하였다.",
+                   "광종은 과거제를 실시함.", "성종은 최승로의 시무 28조를 받아들였습니다.", "고려는 거란의 침입을 물리쳤다.",
+                   "태조는 호족을 통합하였다.", "광종은 호족의 반발에도 굴하지 않았다."):
+            self.assertEqual(self._errs(ok), [], ok)
+
+    def test_words_with_an_syllable_in_source_are_not_negations(self) -> None:
+        for ok in ("고구려는 안시성 싸움에서 당을 물리쳤다.", "성종은 지방 통치를 안정시켰다.", "공민왕은 안동으로 피란하였다."):
+            self.assertEqual(self._errs(ok), [], ok)
+
+
 class AuditRound1ActorGroupTests(unittest.TestCase):
     """감사 1-3: '태조 왕건'·'태조'·'왕건'을 이어서 한 주체로 묶어야 참인 오답이 생기지 않는다."""
 
