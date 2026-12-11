@@ -277,6 +277,19 @@ def _blank_material(ctx: _Ctx, target: EvidenceCard) -> tuple[str, str] | None:
     return None
 
 
+def _blank_distractor_ok(ctx: _Ctx, target: EvidenceCard, cand: EvidenceCard, sent: str) -> bool:
+    """빈칸 오답 용어가 실제로는 정답이 될 수 있으면 뺀다(감사 1-4).
+
+    1) 정답 카드와 같은 주체 그룹의 카드: '광종은 (가)을(를) 실시하였다'에 광종의 다른 정책(과거제)을 넣으면 참이다.
+    2) 오답 용어를 빈칸에 넣은 문장이 원문 어느 문장과 같으면(조사 차이 무시) 참이다.
+    """
+    if target.actor and cand.actor and ctx.group(cand) == ctx.group(target):
+        return False
+    filled = compact(replace_with_particle(sent, target.name, cand.name))
+    plain = compact(sent.replace(target.name, cand.name))
+    return not any(f in compact(other) for other in ctx.source.sentences for f in (filled, plain))
+
+
 def _plan_blank(ctx: _Ctx, rng: random.Random, answer_no: int, adv: bool, avoid: set[str]) -> dict[str, Any]:
     cands = [c for c in ctx.cards if len(compact(c.name)) >= 2]
     rng.shuffle(cands)
@@ -286,8 +299,10 @@ def _plan_blank(ctx: _Ctx, rng: random.Random, answer_no: int, adv: bool, avoid:
         if mat is None:
             continue
         text, sid = mat
-        sent_c = compact(ctx.source.sentence(sid))
-        others = [c for c in cands if c.card_id != target.card_id and compact(c.name) not in sent_c]
+        sent = ctx.source.sentence(sid)
+        sent_c = compact(sent)
+        others = [c for c in cands if c.card_id != target.card_id and compact(c.name) not in sent_c
+                  and _blank_distractor_ok(ctx, target, c, sent)]
         same = [c for c in others if c.kind == target.kind]
         diff = [c for c in others if c.kind != target.kind]
         order = same if adv else same + diff

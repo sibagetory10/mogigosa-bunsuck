@@ -74,6 +74,7 @@ class BookGenerationResult:
     blind_passed: bool | None = None
     common_sense_runs: int = 0
     api_retries: int = 0
+    replans: int = 0  # 원문 Solver 탈락 뒤 설계도를 새로 잡은 횟수
 
 
 def _context_ids(plan: BookQuestionPlan, bundle: BookBundle) -> list[str]:
@@ -168,6 +169,22 @@ def plan_book_job(
     raise BookPlanError(last)
 
 
+def _replan_after_blind_failure(
+    bundle: BookBundle, failed: BookQuestionPlan, avoid_card_ids: set[str] | None, seed: int | None, attempt: int
+) -> BookQuestionPlan | None:
+    """원문 Solver에서 떨어진 설계도 대신 같은 유형·난이도·정답 번호로 다른 카드 조합을 고른다. 없으면 None(같은 설계도 재시도)."""
+    avoid = set(avoid_card_ids or set()) | {failed.correct_card_id}
+    base = (int(seed) if seed is not None else random.SystemRandom().randrange(1, 2**31)) + 7919 * (attempt + 1)
+    try:
+        plan = plan_book_job(bundle, target_type=failed.target_type, difficulty=failed.difficulty, seed=base,
+                             answer_no=failed.answer_no, avoid_card_ids=avoid)
+    except BookPlanError:
+        return None
+    if plan.correct_card_id == failed.correct_card_id and [c.template for c in plan.choices] == [c.template for c in failed.choices]:
+        return None
+    return plan
+
+
 def _with_note(rw: RewrittenQuestion, extra: str) -> RewrittenQuestion:
     return rw.model_copy(update={"self_verification_note": f"{rw.self_verification_note} | {extra}"})
 
@@ -213,7 +230,7 @@ def generate_book_question(
     rule = get_book_routing_rule()
     eff_client = client if client is not None else build_v3_client(api_key, timeout_seconds=60)
     st: dict[str, Any] = {"gate1_rejections": 0, "gate1_reasons": [], "fallbacks": 0, "blind_failures": 0, "blind_runs": 0,
-                          "blind_rechecks": 0, "common_sense_runs": 0, "api_retries": 0}
+                          "blind_rechecks": 0, "common_sense_runs": 0, "api_retries": 0, "replans": 0}
     failure: list[str] = []
     last_error = "품질 기준 미달"
     last_api_error = False
@@ -283,6 +300,11 @@ def generate_book_question(
             if not blind_ok:
                 st["blind_failures"] += 1
                 failure, last_error = [out.note], out.note
+                # 감사 1-4: 설계도 결함이면 같은 설계도로 다시 써도 같은 이유로 떨어진다(유료 호출 낭비) → 설계도를 새로 잡는다.
+                replanned = _replan_after_blind_failure(bundle, active, avoid_card_ids, seed, attempt)
+                if replanned is not None:
+                    active, failure = replanned, []
+                    st["replans"] += 1
                 continue
             rw = _with_note(rw, "Gate 1 + 원문 Blind Solver Passed" + (" (재확인)" if out.rechecked else ""))
         warning = ""

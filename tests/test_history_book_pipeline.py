@@ -212,6 +212,14 @@ class SingleQuestionTests(unittest.TestCase):
         self.assertFalse(cm.exception.held)
         self.assertIn("복수 정답", str(cm.exception))
 
+    def test_gate2_failure_replans_with_other_cards(self) -> None:
+        """감사 1-4: 원문 Solver 탈락 뒤에는 같은 설계도가 아니라 다른 카드 조합으로 다시 만든다."""
+        first = plan_book_job(BUNDLE, target_type=BOOK_TYPE_MATCH, difficulty=BASIC, seed=5)
+        res = _gen(FakeLLM(solver=["noground", "ok"]))
+        self.assertEqual(res.replans, 1)
+        self.assertNotEqual(res.plan.correct_card_id, first.correct_card_id)
+        self.assertEqual(res.plan.answer_no, first.answer_no)
+
     def test_gate3_disagreement_only_warns(self) -> None:
         res = _gen(FakeLLM(common=["disagree"]))
         self.assertTrue(res.blind_passed)

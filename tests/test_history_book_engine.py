@@ -41,6 +41,7 @@ from src.history_book_v1.source import (
     MAX_SOURCE_CHARS,
     build_numbered_source,
     check_source_size,
+    compact,
     josa,
     parse_year_text,
     replace_with_particle,
@@ -503,3 +504,49 @@ class AuditRound1ActorGroupTests(unittest.TestCase):
                 for ch in plan.choices:
                     if not ch.truth and ch.card_id in ("C1", "C2", "C3"):  # 태조(왕건)의 일을 태조·왕건 이름으로 오답 처리하면 안 된다
                         self.assertNotIn(ch.actor, ("태조", "왕건", "태조 왕건"), (t, seed, ch.template))
+
+
+class AuditRound1BlankDistractorTests(unittest.TestCase):
+    """감사 1-4: '광종은 (가)을(를) 실시하였다'의 오답 '과거제'도 원문상 참이면 안 된다."""
+
+    def test_same_actor_or_same_frame_terms_are_not_blank_distractors(self) -> None:
+        t = AuditRound1ActorGroupTests
+        src = build_numbered_source(t.TEXT, confirmed=True)
+        cards = t._cards(t())
+        by_id = {c.card_id: c for c in cards}
+        from src.history_book_v1.planner import _Ctx
+
+        ctx = _Ctx(src, cards)
+        seen = 0
+        for seed in range(1, 40):
+            try:
+                plan = build_book_plan(src, cards, target_type=BOOK_TYPE_BLANK, difficulty=BASIC, seed=seed)
+            except BookPlanError:
+                continue
+            seen += 1
+            target = by_id[plan.correct_card_id]
+            filled_ok = plan.materials[0].template
+            for ch in plan.choices:
+                if ch.is_answer:
+                    continue
+                c = by_id[ch.card_id]
+                self.assertFalse(target.actor and ctx.group(c) == ctx.group(target), (seed, target.name, c.name))
+                filled = compact(filled_ok.replace("(가)을(를)", c.name + "을").replace("(가)", c.name))
+                self.assertFalse(any(filled.rstrip(".") in compact(x) for x in src.sentences), (seed, filled))
+        self.assertGreater(seen, 0)
+
+    def test_gwajeo_is_never_a_distractor_for_nobi(self) -> None:
+        from src.history_book_v1.planner import _blank_distractor_ok, _Ctx
+
+        t = AuditRound1ActorGroupTests
+        src = build_numbered_source(t.TEXT, confirmed=True)
+        cards = t._cards(t())
+        ctx = _Ctx(src, cards)
+        nobi, gwageo, mok = cards[3], cards[4], cards[5]
+        self.assertFalse(_blank_distractor_ok(ctx, nobi, gwageo, src.sentence("S5")))
+        self.assertTrue(_blank_distractor_ok(ctx, nobi, mok, src.sentence("S5")))
+        # 주체 없는 같은 틀 문장도 원문 문장과 같아지면 뺀다
+        src2 = build_numbered_source("고려의 제도\n노비안검법이 실시되었다.\n과거제가 실시되었다.\n" + t.TEXT, confirmed=True)
+        a = EvidenceCard(card_id="A", kind="제도·정책", name="노비안검법", actor="", predicate_span="노비안검법이 실시되었다", sentence_ids=["S2"])
+        b = EvidenceCard(card_id="B", kind="제도·정책", name="과거제", actor="", predicate_span="과거제가 실시되었다", sentence_ids=["S3"])
+        self.assertFalse(_blank_distractor_ok(_Ctx(src2, [a, b]), a, b, src2.sentence("S2")))
