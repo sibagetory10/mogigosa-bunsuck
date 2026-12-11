@@ -74,6 +74,9 @@ class BookGenerationResult:
     blind_rechecks: int = 0
     blind_passed: bool | None = None
     common_sense_runs: int = 0
+    common_sense_diagnostics: list[str] = field(default_factory=list)  # Gate 3 판정 불확실·누락·호출 실패 사유
+    common_sense_raw: str = ""  # Gate 3 모델의 원래 응답 텍스트(디버깅·감사용, 캐시 적중 문항은 빈 값)
+    filled_material: str = ""  # Gate 3에 보낸 '정답을 넣은 자료 문장'(빈칸·사료-개념)
     api_retries: int = 0
     replans: int = 0  # 원문 Solver 탈락 뒤 설계도를 새로 잡은 횟수
 
@@ -334,16 +337,19 @@ def generate_book_question(
                 continue
             rw = _with_note(rw, "Gate 1 + 원문 Blind Solver Passed" + (" (재확인)" if out.rechecked else ""))
         warning = ""
+        gate3: dict[str, Any] = {}
         if run_common_sense:
             cs = run_common_sense_check(eff_client, rw=rw, plan=active, route=rule.common_sense, service_tier=_service_tier, sleep=_sleep)
             st["api_retries"] += cs.call_retries
             st["common_sense_runs"] += int(not cs.unavailable)
             warning = cs.warning
+            gate3 = {"common_sense_diagnostics": list(cs.diagnostics), "common_sense_raw": cs.raw_text,
+                     "filled_material": cs.filled_material}
             rw = _with_note(rw, f"{WARNING_TAG} {warning}" if warning else "상식 경보 없음")
         if storage is not None and hasattr(storage, "save_cached_book_question"):
             storage.save_cached_book_question(username, active.source_id, active.target_type, active.correct_card_id,
                                               active.difficulty, rw, active.to_dict(), warning)
-        return BookGenerationResult(rw=rw, plan=active, warning=warning, attempts=attempt + 1, blind_passed=blind_ok, **st)
+        return BookGenerationResult(rw=rw, plan=active, warning=warning, attempts=attempt + 1, blind_passed=blind_ok, **gate3, **st)
     if last_api_error:
         raise BookGenerationError(f"생성 모델 호출 오류로 {max_attempts}회 시도를 마치지 못했습니다: {last_error}",
                                   held=True, attempts=max_attempts, **st)

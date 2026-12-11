@@ -77,10 +77,19 @@ class CommonSenseJudgement(BaseModel):
     verdict: Literal["참", "거짓", "판단 어려움"]
 
 
+MATERIAL_FACT_VALUES: tuple[str, ...] = ("참", "거짓", "판단 어려움", "해당 없음")
+
+
 class CommonSenseVerdict(BaseModel):
-    """원문 없이 일반 한국사 지식으로 푼 결과. 내용 생성에는 쓰지 않고 '확인 필요' 표시에만 쓴다."""
+    """원문 없이 일반 한국사 지식으로 푼 결과. 내용 생성에는 쓰지 않고 '확인 필요' 표시에만 쓴다.
+
+    filled_material_fact: '정답을 넣은 자료 문장이 사실인가'(빈칸·사료-개념만, 다른 유형은 '해당 없음').
+    값이 빠지거나 허용값이 아니어도 응답 전체를 버리지 않도록 str로 받고(스키마에는 enum 힌트만),
+    판정은 blind_validator.assess_common_sense가 한다(빈 값 = 누락, 허용값 밖 = 해석 불가 → 약한 경고).
+    """
 
     judgements: list[CommonSenseJudgement] = Field(default_factory=list)
+    filled_material_fact: str = Field(default="", json_schema_extra={"enum": list(MATERIAL_FACT_VALUES)})
     selected_answer: Literal["1", "2", "3", "4", "5", "NONE"]
     note_ko: str = Field(default="")
 
@@ -96,5 +105,6 @@ __all__ = [
     "CommonSenseJudgement",
     "CommonSenseVerdict",
     "EvidenceCard",
+    "MATERIAL_FACT_VALUES",
     "SourceExcerpt",
 ]

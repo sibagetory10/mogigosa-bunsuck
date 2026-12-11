@@ -5,10 +5,14 @@ Gate 2 (탈락 판정): 번호 붙은 원문 전체 + 정답을 가린 문항. �
          + 참으로 본 선지의 근거 문장이 설계도의 근거 문장과 겹침. 답이 다르면 사고 수준을 올려 1회 독립 재풀이.
 Gate 3 (경고만, 주인 확정 Q2=C안): 원문 없이 일반 한국사 지식으로 푼다. 설계도와 다르게 판단한 선지가 있으면
   탈락시키지 않고 '확인 필요' 표시만 남긴다. 결과는 문항 내용에 쓰지 않는다.
+  빈칸·사료-개념은 '정답을 넣은 자료 문장'도 사실인지 따로 판정받는다(filled_material_fact).
+  판단 어려움·NONE·판정 누락(해석 불가 포함)이면 약한 경고 '확인 필요(판정 불확실)'와 진단을 남긴다.
+  모델의 원래 응답 텍스트(raw_text)는 결과에 함께 남긴다(디버깅·감사용).
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -17,7 +21,7 @@ from src.english_v3.routing import ExecutionTier, StageRoute
 from src.english_v3.transport import call_structured_v3
 from src.history_book_v1.planner import BookQuestionPlan
 from src.history_book_v1.schemas import BookBlindVerdict, CommonSenseVerdict
-from src.history_book_v1.source import BookSource
+from src.history_book_v1.source import BookSource, josa, replace_with_particle
 from src.history_v1.blind_validator import (
     RECHECK_THINKING_LEVEL,
     BlindSolverUnavailable,
@@ -42,9 +46,18 @@ BOOK_SOLVER_SYSTEM_PROMPT: str = (
 COMMON_SENSE_SYSTEM_PROMPT: str = (
     "당신은 고등학교 한국사 교과서 수준의 일반 지식으로 문항을 점검하는 검수자입니다. 정답은 주어지지 않습니다.\n"
     "선지 1~5마다 발문 조건에 비추어 참/거짓을 판정하고, 확실하지 않으면 '판단 어려움'으로 둡니다. "
+    "[정답을 넣은 자료 문장]이 주어지면 그 문장이 실제 역사와 맞는지 filled_material_fact에 참/거짓/판단 어려움으로 적고, "
+    "주어지지 않으면 '해당 없음'으로 적습니다. "
     "그다음 selected_answer를 고르고, 문항에 사실 오류나 복수 정답 가능성이 보이면 note_ko에 한국어 1문장으로 적습니다. "
     "JSON만 출력합니다."
 )
+WEAK_WARNING = "확인 필요(판정 불확실)"
+# '정답을 넣은 자료 문장'을 따로 판정받는 유형(주인 확정: 빈칸형=blank, 사료-개념형=source_concept).
+MATERIAL_FACT_FAMILIES: tuple[str, ...] = ("blank", "source_concept")
+RAW_TEXT_MAX_CHARS = 6000
+_MATERIAL_RE = re.compile(r"<자료>\n?(.*?)\n?</자료>", re.DOTALL)
+_COMBINED_PARTICLE_RE = re.compile(r"\(가\)(은\(는\)|이\(가\)|을\(를\)|과\(와\)|\(으\)로)")
+_COMBINED_BASE = {"은(는)": "은", "이(가)": "이", "을(를)": "을", "과(와)": "과", "(으)로": "으로"}
 
 _JUDGE_GUIDE: dict[str, str] = {
     "match": "선지마다 원문과 일치하면 참, 어긋나면 거짓.",
@@ -70,6 +83,9 @@ class CommonSenseOutcome:
     verdict: Any = None
     call_retries: int = 0
     unavailable: bool = False
+    diagnostics: list[str] = field(default_factory=list)  # 판정 불확실·누락·호출 실패 사유
+    raw_text: str = ""  # 모델의 원래 응답 텍스트(여러 번 받았으면 '\n---\n'으로 이음)
+    filled_material: str = ""  # Gate 3에 보낸 '정답을 넣은 자료 문장'(빈칸·사료-개념)
 
 
 def expected_truths(plan: BookQuestionPlan) -> list[bool]:
@@ -89,9 +105,51 @@ def build_book_solver_prompt(rw: RewrittenQuestion, plan: BookQuestionPlan, sour
     )
 
 
+def _fill_blank_mark(text: str, word: str) -> str:
+    """'(가)'(및 '(가)을(를)' 같은 겹조사 꼴)를 word로 바꾸고 조사를 받침에 맞춘다."""
+    out = _COMBINED_PARTICLE_RE.sub(lambda m: word + josa(word, _COMBINED_BASE[m.group(1)]), text)
+    return replace_with_particle(out, "(가)", word, count=out.count("(가)")) if "(가)" in out else out
+
+
+def filled_material_sentence(rw: RewrittenQuestion, plan: BookQuestionPlan) -> str:
+    """빈칸: 자료의 (가)에 정답 용어를 넣은 문장. 사료-개념: 자료의 (가)를 정답 주체로 바꾼 문장.
+
+    다른 유형이거나 만들 수 없으면 빈 문자열(→ 판정 불확실 진단).
+    """
+    if plan.family not in MATERIAL_FACT_FAMILIES:
+        return ""
+    m = _MATERIAL_RE.search(rw.rewritten_stem or "")
+    material = " ".join(x.strip() for x in (m.group(1) if m else "").split("\n") if x.strip())
+    if not material:
+        return ""
+    idx = int(plan.answer_no) - 1
+    if plan.family == "blank":
+        if not 0 <= idx < len(rw.rewritten_choices):
+            return ""
+        answer = rw.rewritten_choices[idx].strip()
+        return _fill_blank_mark(material, answer) if answer and "(가)" in material else ""
+    slot = plan.choices[idx] if 0 <= idx < len(plan.choices) else None
+    actor = (slot.true_actor if slot else "") or (plan.hidden_terms[0] if plan.hidden_terms else "")
+    if not actor:
+        return ""
+    if "(가)" in material:
+        return _fill_blank_mark(material, actor)
+    return f"{material} (이 자료의 (가): {actor})"
+
+
 def build_common_sense_prompt(rw: RewrittenQuestion, plan: BookQuestionPlan) -> str:
     guide = _JUDGE_GUIDE.get(plan.family, _JUDGE_GUIDE["match"]).replace("원문과 일치하면", "사실이면").replace("원문 연도", "실제 연도").replace("원문의 ", "")
-    return f"[판정 방법] {guide}\n\n[문항]\n{_question_block(rw)}"
+    prompt = f"[판정 방법] {guide}\n\n[문항]\n{_question_block(rw)}"
+    filled = filled_material_sentence(rw, plan)
+    if filled:
+        prompt += (
+            f"\n\n[정답을 넣은 자료 문장]\n{filled}\n"
+            "[자료 문장 판정] 위 문장이 실제 역사와 맞으면 filled_material_fact='참', 틀리면 '거짓', "
+            "확실하지 않으면 '판단 어려움'."
+        )
+    else:
+        prompt += "\n\n[자료 문장 판정] 이 문항은 해당 없음: filled_material_fact='해당 없음'."
+    return prompt
 
 
 def evaluate_book_verdict(verdict: BookBlindVerdict, plan: BookQuestionPlan) -> tuple[bool, str]:
@@ -164,23 +222,89 @@ def run_book_blind_check(
     return BookBlindOutcome(False, f"{note} / 재확인: {note2}", [first, second], True, counter[0])
 
 
-def evaluate_common_sense(verdict: CommonSenseVerdict, plan: BookQuestionPlan) -> str:
-    """설계도와 다르게 본 선지를 '확인 필요' 문구로 돌려준다(빈 문자열이면 경고 없음)."""
+def assess_common_sense(verdict: CommonSenseVerdict, plan: BookQuestionPlan) -> tuple[str, list[str]]:
+    """(경고 문구, 진단 목록). 설계도와 다르게 본 선지·거짓으로 본 자료 문장은 '확인 필요: …'(강한 경고).
+
+    그런 어긋남은 없지만 '판단 어려움'·NONE·판정 누락(해석 불가 포함)이 있으면 약한 경고 WEAK_WARNING.
+    진단 목록에는 불확실·누락 내용을 강한 경고 여부와 상관없이 모두 남긴다. 어느 쪽도 문항을 탈락시키지 않는다(Q2).
+    """
     expect = expected_truths(plan)
     issues: list[str] = []
+    diag: list[str] = []
+    seen: set[int] = set()
     for j in verdict.judgements:
         idx = int(j.choice_no) - 1
-        if not 0 <= idx < len(expect) or j.verdict == "판단 어려움":
+        if not 0 <= idx < len(expect):
+            continue
+        seen.add(idx)
+        if j.verdict == "판단 어려움":
+            diag.append(f"선지 {CIRCLED_NUMS[idx]} 판단 어려움")
             continue
         if (j.verdict == "참") != expect[idx]:
             issues.append(f"{CIRCLED_NUMS[idx]}번을 '{j.verdict}'(으)로 판단")
+    missing = [CIRCLED_NUMS[i] for i in range(len(expect)) if i not in seen]
+    if missing:
+        diag.append(f"선지 판정 누락: {''.join(missing)}")
     sel = str(verdict.selected_answer)
-    if sel != str(plan.answer_no) and sel != "NONE":
+    if sel == "NONE":
+        diag.append("정답 선택 NONE(고르지 못함)")
+    elif sel != str(plan.answer_no):
         issues.insert(0, f"일반 지식 풀이는 {sel}번 선택")
-    if not issues:
-        return ""
-    note = (verdict.note_ko or "").strip()
-    return "확인 필요: " + ", ".join(issues[:3]) + " — 개념서 기준 정답과 실제 역사가 다를 수 있습니다." + (f" ({note[:80]})" if note else "")
+    if plan.family in MATERIAL_FACT_FAMILIES:
+        raw = (verdict.filled_material_fact or "").strip()
+        if raw == "거짓":
+            issues.insert(0, "정답을 넣은 자료 문장을 '거짓'(으)로 판단")
+        elif raw == "판단 어려움":
+            diag.append("정답을 넣은 자료 문장: 판단 어려움")
+        elif not raw:
+            diag.append("정답을 넣은 자료 문장 판정 누락(filled_material_fact 없음)")
+        elif raw == "해당 없음":
+            diag.append("정답을 넣은 자료 문장 판정 누락('해당 없음'으로 답함)")
+        elif raw != "참":
+            diag.append(f"정답을 넣은 자료 문장 판정 해석 불가: '{raw[:40]}'")
+    if issues:
+        note = (verdict.note_ko or "").strip()
+        warning = "확인 필요: " + ", ".join(issues[:3]) + " — 개념서 기준 정답과 실제 역사가 다를 수 있습니다." + (f" ({note[:80]})" if note else "")
+        return warning, diag
+    return (WEAK_WARNING if diag else ""), diag
+
+
+def evaluate_common_sense(verdict: CommonSenseVerdict, plan: BookQuestionPlan) -> str:
+    """경고 문구만 돌려준다(빈 문자열이면 경고 없음). 진단까지 필요하면 assess_common_sense."""
+    return assess_common_sense(verdict, plan)[0]
+
+
+class _RawCaptureModels:
+    def __init__(self, owner: "_RawCaptureClient") -> None:
+        self._owner = owner
+
+    def generate_content(self, *args: Any, **kwargs: Any) -> Any:
+        resp = self._owner._client.models.generate_content(*args, **kwargs)
+        try:
+            text = getattr(resp, "text", None)
+        except Exception:  # noqa: BLE001 - 응답에 text가 없거나 접근이 실패해도 호출 자체는 그대로 쓴다
+            text = None
+        self._owner.texts.append(text if isinstance(text, str) else "")
+        return resp
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._owner._client.models, name)
+
+
+class _RawCaptureClient:
+    """Gate 3 호출의 원래 응답 텍스트를 받아 두는 얇은 래퍼(공용 transport는 건드리지 않는다)."""
+
+    def __init__(self, client: Any) -> None:
+        self._client = client
+        self.texts: list[str] = []
+        self.models = _RawCaptureModels(self)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._client, name)
+
+    def raw_text(self) -> str:
+        joined = "\n---\n".join(t for t in self.texts if t)
+        return joined[:RAW_TEXT_MAX_CHARS]
 
 
 def run_common_sense_check(
@@ -194,19 +318,32 @@ def run_common_sense_check(
 ) -> CommonSenseOutcome:
     """Gate 3. 호출이 끝내 안 되면 문항을 버리지 않고 '확인 필요(상식 경보 미실행)'로 표시한다."""
     counter = [0]
+    cap = _RawCaptureClient(client)
+    filled = filled_material_sentence(rw, plan)
+    pre_diag = [] if filled or plan.family not in MATERIAL_FACT_FAMILIES else ["정답을 넣은 자료 문장을 만들지 못해 자료 문장 판정을 요청하지 못함"]
     try:
         verdict = _call(
-            client, route, build_common_sense_prompt(rw, plan), CommonSenseVerdict, COMMON_SENSE_SYSTEM_PROMPT,
+            cap, route, build_common_sense_prompt(rw, plan), CommonSenseVerdict, COMMON_SENSE_SYSTEM_PROMPT,
             service_tier, sleep, counter,
         )
-    except BlindSolverUnavailable:
-        return CommonSenseOutcome("확인 필요: 상식 경보 검수를 실행하지 못했습니다(일시적 AI 호출 오류).", None, counter[0], True)
+    except BlindSolverUnavailable as exc:
+        return CommonSenseOutcome("확인 필요: 상식 경보 검수를 실행하지 못했습니다(일시적 AI 호출 오류).", None, counter[0], True,
+                                  [*pre_diag, f"Gate 3 호출 실패: {str(exc)[:160]}"], cap.raw_text(), filled)
     except Exception as exc:  # noqa: BLE001
         # 감사 1-10: Gate 3는 경고만(주인 확정 Q2). 401·403 같은 치명 오류도 Gate 1·2를 통과한 문항을 버리지 않는다.
         if not is_fatal_api_error(exc):
             raise
-        return CommonSenseOutcome("확인 필요: 상식 경보 검수를 실행하지 못했습니다(AI 호출 권한·할당량 오류).", None, counter[0], True)
-    return CommonSenseOutcome(evaluate_common_sense(verdict, plan), verdict, counter[0])
+        return CommonSenseOutcome("확인 필요: 상식 경보 검수를 실행하지 못했습니다(AI 호출 권한·할당량 오류).", None, counter[0], True,
+                                  [*pre_diag, f"Gate 3 호출 실패: {str(exc)[:160]}"], cap.raw_text(), filled)
+    warning, diag = assess_common_sense(verdict, plan)
+    if pre_diag and not warning:
+        warning = WEAK_WARNING
+    raw = cap.raw_text()
+    if not raw:
+        # 클라이언트가 응답 텍스트를 주지 않으면(구조화 parsed만 있는 경우 등) 받은 값을 JSON으로 남긴다.
+        raw = verdict.model_dump_json() if hasattr(verdict, "model_dump_json") else str(verdict)
+        diag = [*diag, "원래 응답 텍스트 없음: 파싱된 판정을 JSON으로 저장"]
+    return CommonSenseOutcome(warning, verdict, counter[0], False, [*pre_diag, *diag], raw[:RAW_TEXT_MAX_CHARS], filled)
 
 
 __all__ = [
@@ -214,6 +351,10 @@ __all__ = [
     "BookBlindOutcome",
     "COMMON_SENSE_SYSTEM_PROMPT",
     "CommonSenseOutcome",
+    "MATERIAL_FACT_FAMILIES",
+    "WEAK_WARNING",
+    "assess_common_sense",
+    "filled_material_sentence",
     "build_book_solver_prompt",
     "build_common_sense_prompt",
     "evaluate_book_verdict",

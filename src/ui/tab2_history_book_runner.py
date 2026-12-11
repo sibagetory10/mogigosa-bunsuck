@@ -42,8 +42,13 @@ def build_book_jobs(types: list[str], count_per_type: int, difficulty: str) -> l
     return [{"target_type": t, "difficulty": difficulty} for _ in range(max(1, int(count_per_type))) for t in types]
 
 
-def build_history_book_item(idx: int, rw: RewrittenQuestion, plan: Any, *, title: str, warning: str = "", now_iso: str = "") -> dict[str, Any]:
-    """생성 결과를 실전 풀이·PDF·자동 저장이 쓰는 matched_items 항목으로 바꾼다. 원문은 싣지 않는다(Q6)."""
+def build_history_book_item(
+    idx: int, rw: RewrittenQuestion, plan: Any, *, title: str, warning: str = "", now_iso: str = "", result: Any = None,
+) -> dict[str, Any]:
+    """생성 결과를 실전 풀이·PDF·자동 저장이 쓰는 matched_items 항목으로 바꾼다. 원문은 싣지 않는다(Q6).
+
+    result(BookGenerationResult)를 주면 Gate 3 진단·원래 응답 텍스트도 meta에 남긴다(디버깅·감사용, 학생 화면·PDF에는 쓰지 않음).
+    """
     q = QuestionRecord(
         id=f"histbook_{plan.family}_{plan.seed}_{idx + 1:02d}",
         exam_name=f"한국사 개념서 변형 ({title or '내 개념서'})",
@@ -73,6 +78,9 @@ def build_history_book_item(idx: int, rw: RewrittenQuestion, plan: Any, *, title
             "difficulty": plan.difficulty,
             "plan": plan.to_dict(),
             "warning": warning,
+            "common_sense_diagnostics": list(getattr(result, "common_sense_diagnostics", None) or []),
+            "common_sense_raw": str(getattr(result, "common_sense_raw", "") or ""),
+            "filled_material": str(getattr(result, "filled_material", "") or ""),
         },
     }
 
@@ -232,7 +240,8 @@ def execute_history_book_jobs(ctx: AppContext, bundle_or_source: Any, jobs: list
                 if r is None:
                     continue
                 ok_results.append(r)
-                assembled.append(build_history_book_item(len(assembled), r.rw, r.plan, title=bundle.source.title, warning=r.warning, now_iso=now_iso))
+                assembled.append(build_history_book_item(len(assembled), r.rw, r.plan, title=bundle.source.title, warning=r.warning, now_iso=now_iso,
+                                                          result=r))
         actual = len(assembled) * CREDIT_COST_HISTORY_BOOK_VARIANT
     finally:
         settle_credits(ctx, reservation, actual, detail_note=f"한국사 개념서 변형 ({len(assembled)}/{total}문항 성공 · {actual:,}C 확정)")
@@ -314,7 +323,8 @@ def handle_history_book_regen(ctx: AppContext, seq_num: int, item: dict[str, Any
                     api_key, bundle, target_type=str(meta.get("target_type") or ""), difficulty=str(meta.get("difficulty") or ""),
                     avoid_card_ids=avoid, storage=ctx.storage, username=uname, use_cache=False,
                 )
-        new_item = build_history_book_item(seq_num - 1, res.rw, res.plan, title=str(meta.get("title") or ""), warning=res.warning)
+        new_item = build_history_book_item(seq_num - 1, res.rw, res.plan, title=str(meta.get("title") or ""), warning=res.warning,
+                                           result=res)
         new_item["question"] = new_item["question"].model_copy(update={"id": q.id})
         st.session_state["matched_items"][seq_num - 1] = new_item
         st.session_state["ai_explanations"].pop(q.id, None)
