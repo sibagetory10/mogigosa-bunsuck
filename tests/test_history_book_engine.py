@@ -455,3 +455,51 @@ class AuditRound1Gate1VocabularyTests(unittest.TestCase):
 
         src = build_numbered_source("광종은 호족의 반발에도 굴하지 않았다.\n" + self.TEXT, confirmed=True)
         self.assertEqual(foreign_negations("광종은 호족의 반발에도 굴하지 않았다.", src), [])
+
+
+class AuditRound1ActorGroupTests(unittest.TestCase):
+    """감사 1-3: '태조 왕건'·'태조'·'왕건'을 이어서 한 주체로 묶어야 참인 오답이 생기지 않는다."""
+
+    TEXT = (
+        "고려 국왕들의 정책\n태조 왕건은 918년에 고려를 세웠다.\n태조는 호족과 혼인 관계를 맺었다.\n"
+        "왕건은 북진 정책을 추진하였다.\n광종은 노비안검법을 실시하였다.\n광종은 과거제를 실시하였다.\n"
+        "성종은 12목을 설치하였다.\n성종은 최승로의 시무 28조를 받아들였다."
+    )
+
+    def _cards(self):
+        def c(cid, name, actor, pred, sid, year=""):
+            return EvidenceCard(card_id=cid, kind="제도·정책", name=name, actor=actor, predicate_span=pred, year_text=year, sentence_ids=[sid])
+
+        return [
+            c("C1", "고려", "태조 왕건", "918년에 고려를 세웠다", "S2", "918년"),
+            c("C2", "혼인 관계", "태조", "호족과 혼인 관계를 맺었다", "S3"),
+            c("C3", "북진 정책", "왕건", "북진 정책을 추진하였다", "S4"),
+            c("C4", "노비안검법", "광종", "노비안검법을 실시하였다", "S5"),
+            c("C5", "과거제", "광종", "과거제를 실시하였다", "S6"),
+            c("C6", "12목", "성종", "12목을 설치하였다", "S7"),
+            c("C7", "시무 28조", "성종", "최승로의 시무 28조를 받아들였다", "S8"),
+        ]
+
+    def test_chained_containment_forms_one_group(self) -> None:
+        rep = actor_groups(self._cards())
+        self.assertEqual(rep["태조"], rep["왕건"])
+        self.assertEqual(rep["태조"], rep["태조 왕건"])
+        self.assertNotEqual(rep["태조"], rep["광종"])
+
+    def test_taejo_with_wanggeon_fact_is_never_a_false_choice(self) -> None:
+        from src.history_book_v1.planner import _Ctx
+
+        src = build_numbered_source(self.TEXT, confirmed=True)
+        cards = self._cards()
+        ctx = _Ctx(src, cards)
+        bukjin = cards[2]
+        self.assertFalse(ctx.false_ok(ctx.group(cards[1]), bukjin))
+        for t in (BOOK_TYPE_MATCH, BOOK_TYPE_MISMATCH):
+            for seed in range(1, 30):
+                try:
+                    plan = build_book_plan(src, cards, target_type=t, difficulty=BASIC, seed=seed)
+                except BookPlanError:
+                    continue
+                for ch in plan.choices:
+                    if not ch.truth and ch.card_id in ("C1", "C2", "C3"):  # 태조(왕건)의 일을 태조·왕건 이름으로 오답 처리하면 안 된다
+                        self.assertNotIn(ch.actor, ("태조", "왕건", "태조 왕건"), (t, seed, ch.template))

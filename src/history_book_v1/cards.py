@@ -213,19 +213,36 @@ def extract_cards(
 
 
 def actor_groups(cards: list[EvidenceCard]) -> dict[str, str]:
-    """actor 문자열 → 대표 actor. '태조 왕건'과 '태조'처럼 한쪽이 다른 쪽을 품으면 같은 주체로 본다."""
+    """actor 문자열 → 대표 actor. 한쪽이 다른 쪽을 품으면 같은 주체로 보고, 그 관계를 이어서 묶는다(union-find).
+
+    감사 1-3: '태조 왕건'·'태조'·'왕건'이 '태조'와 '왕건' 두 그룹으로 갈려 "태조는 (왕건의 일)"이 오답으로 설계됐다.
+    한 actor가 대표 둘을 품으면 두 그룹을 합친다. 잘못 합쳐지는 쪽은 오답 후보가 줄 뿐 참인 오답은 생기지 않으므로
+    더 많이 묶는 쪽이 안전하다.
+    """
     actors = sorted({c.actor for c in cards if c.actor}, key=lambda a: (len(compact(a)), a))
-    rep: dict[str, str] = {}
-    for a in actors:
+    parent = {a: a for a in actors}
+
+    def find(a: str) -> str:
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            return
+        # 대표는 더 짧은(같으면 사전순 앞선) actor
+        keep, drop = sorted((ra, rb), key=lambda x: (len(compact(x)), x))
+        parent[drop] = keep
+
+    for i, a in enumerate(actors):
         ca = compact(a)
-        for r in list(dict.fromkeys(rep.values())):
-            cr = compact(r)
-            if cr in ca or ca in cr:
-                rep[a] = r
-                break
-        else:
-            rep[a] = a
-    return rep
+        for b in actors[i + 1:]:
+            cb = compact(b)
+            if ca and cb and (ca in cb or cb in ca):
+                union(a, b)
+    return {a: find(a) for a in actors}
 
 
 def actor_aliases(cards: list[EvidenceCard], group: str) -> list[str]:
