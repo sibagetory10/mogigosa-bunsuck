@@ -222,6 +222,14 @@ def main(argv: list[str] | None = None) -> None:
     client = PacedClient(build_v3_client(_load_key(args.secrets), timeout_seconds=90), pacer=RequestPacer(args.rpm))
     src = build_numbered_source(TEXT, confirmed=True, title="오류 원문")
     out: list[dict[str, Any]] = []
+
+    def _save() -> dict[str, Any]:
+        """문항마다 결과를 파일에 바로 쓴다(중간에 죽어도 앞 결과가 남게)."""
+        summary = {"tier": args.tier, "calls": dict(client.calls), "events": client.events,
+                   "pacer_wait_s": round(client.pacer.waited, 1), "krw": round(cost[0] * rate, 2)}
+        Path(args.out).write_text(json.dumps({"questions": out, **summary}, ensure_ascii=False, indent=1), encoding="utf-8")
+        return summary
+
     with bind_usage_tracker(lambda u: cost.__setitem__(0, cost[0] + u.cost_usd)):
         cache = Path(args.out + ".bundle.json")
         if cache.exists():
@@ -248,6 +256,7 @@ def main(argv: list[str] | None = None) -> None:
         for plan in jobs:
             if cost[0] * rate > args.budget_krw:
                 out.append({"type": plan.target_type, "skipped": f"비용 상한 {args.budget_krw}원 초과"})
+                _save()
                 continue
             t = plan.target_type
             try:
@@ -258,12 +267,9 @@ def main(argv: list[str] | None = None) -> None:
             except Exception as e:  # noqa: BLE001
                 row = {"type": t, "family": plan.family, "ok": False, "error": f"{type(e).__name__}: {str(e)[:300]}"}
             out.append(row)
+            _save()
             print(json.dumps(row, ensure_ascii=False))
-    krw = cost[0] * rate
-    summary = {"tier": args.tier, "calls": dict(client.calls), "events": client.events,
-               "pacer_wait_s": round(client.pacer.waited, 1), "krw": round(krw, 2)}
-    print(json.dumps(summary, ensure_ascii=False))
-    Path(args.out).write_text(json.dumps({"questions": out, **summary}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(_save(), ensure_ascii=False))
 
 
 if __name__ == "__main__":
