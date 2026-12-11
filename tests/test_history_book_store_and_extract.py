@@ -158,6 +158,18 @@ class BookStoreTests(unittest.TestCase):
             self.assertEqual(stats["unreadable"], 1)
             self.assertEqual(self.store.count_cached_book_questions("alice"), 1, broken)
 
+    def test_purge_treats_empty_json_object_as_empty_list(self) -> None:
+        """감사 3회차 W5: 읽히는 '{}' 파일은 읽지 못한 파일이 아니라 빈 목록 → 정리한다. 다른 키만 있는 dict는 남긴다."""
+        path = self.store._history_book_path("ghost")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
+        stats = self.store.purge_expired_history_books()
+        self.assertFalse(path.exists())
+        self.assertEqual((stats["unreadable"], stats["files_removed"]), (0, 1))
+        path.write_text('{"other": []}', encoding="utf-8")
+        self.assertEqual(self.store.purge_expired_history_books()["unreadable"], 1)
+        self.assertTrue(path.exists())
+
     def test_purge_does_not_drop_cache_saved_after_it_started(self) -> None:
         """감사 2-D2: 개념서 목록을 읽은 뒤 새로 저장된 캐시는 '목록에 없는 개념서'라는 이유로 지우지 않는다."""
         self._cache_one("bob", now=datetime.now() + timedelta(minutes=5))  # 정리 시작 뒤 저장된 것과 같다

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -47,6 +48,18 @@ def prune_books(
     kept_ids = {str(b.get("source_id")) for b in kept}
     removed = [str(b.get("source_id")) for b in books if str(b.get("source_id")) not in kept_ids]
     return kept, removed
+
+
+def _is_empty_json_object(path: Path) -> bool:
+    """파일이 읽히는 빈 JSON 객체('{}')인지. 그런 파일은 빈 목록으로 보고 정리한다(감사 3회차 W5).
+
+    깨진 JSON·dict가 아닌 값·'books' 없이 다른 키가 있는 dict는 False(읽지 못한 파일로 남겨 둔다).
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return False
+    return isinstance(data, dict) and not data
 
 
 def build_book_cache_key(source_id: str, target_type: str, correct_card_id: str, difficulty: str) -> str:
@@ -121,7 +134,7 @@ class HistoryBookStoreMixin:
             stats["users"] += 1
             with self._lock:
                 data = read_json_dict(path, _BOOK_TAG, clean_dict_items)
-                if "books" not in data:
+                if "books" not in data and not _is_empty_json_object(path):
                     try:
                         size = path.stat().st_size
                     except OSError:

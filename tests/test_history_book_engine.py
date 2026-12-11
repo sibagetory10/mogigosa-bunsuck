@@ -549,6 +549,43 @@ class AuditRound1ActorGroupTests(unittest.TestCase):
                         self.assertNotIn(ch.actor, ("태조", "왕건", "태조 왕건"), (t, seed, ch.template))
 
 
+class AuditRound3NegationWarningTests(unittest.TestCase):
+    """감사 3회차 경고 W1~W4: 원문에 '없었다'·'아니라'·'적은'이 있어 낱말 검사를 통과하던 원문 밖 부정 표현."""
+
+    TEXT = (
+        "고려 태조는 호족을 통합하였다.\n광종은 노비안검법을 실시하였다.\n광종은 과거제를 실시하였다.\n"
+        "성종은 최승로의 시무 28조를 받아들였다.\n성종은 12목을 설치하였다.\n"
+        "고려 초에는 왕권을 견제할 세력이 없었다.\n과거제는 무예가 아니라 유교 경전으로 관리를 뽑았다.\n"
+        "적은 수의 관리가 지방을 다스렸다.\n고려는 거란의 침입을 물리쳤다.\n"
+        "태조는 호족과 혼인하는 일이 많았다.\n광종은 왕권을 강화한 왕이다.\n이는 고려의 기틀을 다진 것이었다."
+    )  # '일이'·'왕이'·'것이'가 원문에 있어 낱말 검사로는 못 막는 조건(감사원장 재현 조건)
+
+    def setUp(self) -> None:
+        self.src = build_numbered_source(self.TEXT, confirmed=True)
+
+    def _errs(self, text: str, where: str = "선지[K1]") -> list[str]:
+        from src.history_book_v1.grounding_gate import _block_checks
+
+        return [e for e in _block_checks(where, text, self.src) if "원문 밖 어휘" in e or "부정 표현" in e]
+
+    def test_w1_to_w4_foreign_negations_are_rejected(self) -> None:
+        bad = (
+            "광종은 과거제를 실시한 일이 없었다.",  # W1
+            "광종은 과거제를 실시하지 아니했다.", "광종은 과거제를 실시하지 아니한 왕이다.", "광종은 과거제를 실시하지 아니함.",  # W2
+            "광종은 과거제를 실시한 적은 없었다.",  # W3
+            "과거제를 실시한 것이 아니다.", "광종은 과거제를 실시한 왕이 아니다.",  # W4
+        )
+        for where in ("선지[K1]", "자료[M1]"):
+            for text in bad:
+                self.assertTrue(self._errs(text, where), (where, text))
+
+    def test_source_expressions_and_normal_conjugations_still_pass(self) -> None:
+        for ok in ("고려 초에는 왕권을 견제할 세력이 없었다.", "과거제는 무예가 아니라 유교 경전으로 관리를 뽑았다.",
+                   "적은 수의 관리가 지방을 다스렸다.", "광종은 노비안검법을 실시했다.", "광종은 과거제를 실시하였으며 노비안검법도 실시하였다.",
+                   "광종은 과거제를 실시함.", "성종은 최승로의 시무 28조를 받아들였습니다.", "고려는 거란의 침입을 물리쳤다."):
+            self.assertEqual(self._errs(ok), [], ok)
+
+
 class AuditRound2MixedActorGroupTests(unittest.TestCase):
     """감사 2-C: 칭호만 있는 '태조'가 왕건과 이성계를 한 그룹으로 이어, 사료-개념 유형에서 자료·정답이 다른 인물로 짝지어지던 위험."""
 
