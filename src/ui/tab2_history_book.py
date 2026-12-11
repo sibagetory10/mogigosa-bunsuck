@@ -296,6 +296,9 @@ def _render_generate(ctx: AppContext) -> None:
 
 def render_history_book_workspace(ctx: AppContext) -> None:
     st.caption("개념서 내용을 넣으면 그 안의 내용만으로 수능·한능검형 변형 문제를 만듭니다. 원문은 문제지에 싣지 않고 해설에 근거 문장으로만 인용합니다.")
+    purge = getattr(ctx.storage, "maybe_purge_expired_history_books", None) if hasattr(ctx, "storage") else None
+    if callable(purge):
+        purge()  # 다시 오지 않는 사용자의 원문·문항도 180일 뒤 실제로 지운다(하루 한 번)
     _render_saved_books(ctx)
     if st.session_state.get("hb_bundle"):
         _render_generate(ctx)

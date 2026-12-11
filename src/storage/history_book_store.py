@@ -89,8 +89,65 @@ class HistoryBookStoreMixin:
         if not uname:
             return []
         with self._lock:
-            kept, _ = prune_books(self._read_books_unlocked(uname), now=now)
+            books = self._read_books_unlocked(uname)
+            kept, removed = prune_books(books, now=now)
+            if removed:  # 감사 1-5: 걸러 보여 주기만 하면 파일에 영원히 남는다 → 실제로 지운다
+                self._write_books_unlocked(uname, kept)
+        if removed:
+            self._drop_pool_sources(uname, set(removed))
         return copy.deepcopy(kept)
+
+    def purge_expired_history_books(self, *, now: datetime | None = None) -> dict[str, int]:
+        """모든 사용자의 개념서·문항 캐시에서 180일(마지막 사용 기준)·30개 한도를 넘은 것을 실제로 지운다.
+
+        다시 오지 않는 사용자의 원문·문항도 남지 않게 한다. 개념서가 하나도 남지 않은 사용자 파일은 삭제한다.
+        """
+        stats = {"users": 0, "books_removed": 0, "pool_removed": 0, "files_removed": 0}
+        cutoff = ((now or datetime.now()) - timedelta(days=HISTORY_BOOK_MAX_AGE_DAYS)).isoformat(timespec="seconds")
+        live: dict[str, set[str]] = {}
+        d = self.history_books_dir
+        paths = sorted(d.glob("*.json")) if d.exists() else []
+        for path in paths:
+            uname = path.stem
+            stats["users"] += 1
+            with self._lock:
+                books = list(read_json_dict(path, _BOOK_TAG, clean_dict_items).get("books") or [])
+                kept, removed = prune_books(books, now=now)
+                if not kept:
+                    try:
+                        path.unlink()
+                        stats["files_removed"] += 1
+                    except OSError:
+                        save_json_dict(path, _BOOK_TAG, {"books": []}, indent=1, cleaner=clean_dict_items)
+                elif removed:
+                    save_json_dict(path, _BOOK_TAG, {"books": kept}, indent=1, cleaner=clean_dict_items)
+            stats["books_removed"] += len(removed)
+            live[uname] = {str(b.get("source_id")) for b in kept}
+        with self._lock:
+            pool = self._read_book_pool_unlocked()
+            new_pool: dict[str, Any] = {}
+            for uname, items in pool.items():
+                items = list(items or [])
+                alive = live.get(_safe_segment(uname), set())
+                keep = [it for it in items if str(it.get("saved_at") or "") >= cutoff and str(it.get("source_id")) in alive]
+                stats["pool_removed"] += len(items) - len(keep)
+                if keep:
+                    new_pool[uname] = keep
+            if stats["pool_removed"] or len(new_pool) != len(pool):
+                self._save_book_pool_unlocked(new_pool)
+        return stats
+
+    def maybe_purge_expired_history_books(self, *, interval_hours: float = 24.0, now: datetime | None = None) -> dict[str, int] | None:
+        """프로세스당 interval_hours에 한 번만 전체 정리를 돈다(개념서 화면을 열 때 호출)."""
+        t = now or datetime.now()
+        last = getattr(self, "_hb_last_purge_at", None)
+        if last is not None and t - last < timedelta(hours=interval_hours):
+            return None
+        self._hb_last_purge_at = t
+        try:
+            return self.purge_expired_history_books(now=now)
+        except Exception:  # noqa: BLE001 — 정리 실패가 화면을 막으면 안 된다
+            return None
 
     def get_history_book(self, username: str, source_id: str) -> dict[str, Any] | None:
         for b in self.list_history_books(username):

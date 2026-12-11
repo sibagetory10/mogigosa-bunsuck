@@ -100,6 +100,42 @@ class BookStoreTests(unittest.TestCase):
         kept, removed = prune_books([{"source_id": "a", "last_used_at": (datetime.now() - timedelta(days=179)).isoformat()}])
         self.assertEqual((len(kept), removed), (1, []))
 
+    def _cache_one(self, user: str, now: datetime | None = None) -> None:
+        res = generate_book_question("k", BUNDLE, target_type=BOOK_TYPE_MATCH, seed=3, use_llm=False)
+        p = res.plan
+        self.store.save_cached_book_question(user, p.source_id, p.target_type, p.correct_card_id, p.difficulty, res.rw, p.to_dict(), now=now)
+
+    def test_180_day_expiry_really_deletes_file_and_cache_on_list(self) -> None:
+        """감사 1-5: 목록에서 걸러 보여 주기만 하지 않고 파일·문항 캐시에서도 실제로 지운다."""
+        old = datetime.now() - timedelta(days=181)
+        self.store.save_history_book("alice", BUNDLE.to_dict(), now=old)
+        self._cache_one("alice")
+        self.assertEqual(self.store.count_cached_book_questions("alice"), 1)
+        self.assertIn(SOURCE.source_id, self.store._history_book_path("alice").read_text(encoding="utf-8"))
+        self.assertEqual(self.store.list_history_books("alice"), [])
+        raw = self.store._history_book_path("alice").read_text(encoding="utf-8")
+        self.assertNotIn(SOURCE.source_id, raw)
+        self.assertEqual(self.store.count_cached_book_questions("alice"), 0)
+
+    def test_purge_sweeps_users_who_never_come_back(self) -> None:
+        old = datetime.now() - timedelta(days=200)
+        self.store.save_history_book("ghost", BUNDLE.to_dict(), now=old)
+        self._cache_one("ghost", now=old)
+        self.store.save_history_book("alice", BUNDLE.to_dict())
+        self._cache_one("alice")
+        stats = self.store.purge_expired_history_books()
+        self.assertEqual((stats["books_removed"], stats["files_removed"], stats["pool_removed"]), (1, 1, 1))
+        self.assertFalse(self.store._history_book_path("ghost").exists())
+        self.assertEqual(self.store.count_cached_book_questions("ghost"), 0)
+        self.assertEqual(len(self.store.list_history_books("alice")), 1)
+        self.assertEqual(self.store.count_cached_book_questions("alice"), 1)
+
+    def test_purge_runs_at_most_once_a_day(self) -> None:
+        t = datetime(2026, 12, 11, 9, 0, 0)
+        self.assertIsNotNone(self.store.maybe_purge_expired_history_books(now=t))
+        self.assertIsNone(self.store.maybe_purge_expired_history_books(now=t + timedelta(hours=3)))
+        self.assertIsNotNone(self.store.maybe_purge_expired_history_books(now=t + timedelta(hours=25)))
+
     def test_cache_dropped_when_book_deleted(self) -> None:
         self.store.save_history_book("alice", BUNDLE.to_dict())
         res = generate_book_question("k", BUNDLE, target_type=BOOK_TYPE_MATCH, seed=3, use_llm=False)
