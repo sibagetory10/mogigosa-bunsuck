@@ -647,6 +647,7 @@ def _serialize_matched_items(items: list[dict[str, Any]]) -> list[dict[str, Any]
                 "english_meta": dict(it.get("english_meta") or {}) if it.get("english_meta") else None,
                 "korean_meta": dict(it.get("korean_meta") or {}) if it.get("korean_meta") else None,
                 "history_meta": dict(it.get("history_meta") or {}) if it.get("history_meta") else None,
+                "history_book_meta": dict(it.get("history_book_meta") or {}) if it.get("history_book_meta") else None,
                 "study_material_meta": dict(it.get("study_material_meta") or {}) if it.get("study_material_meta") else None,
             }
         )
@@ -700,6 +701,7 @@ def _deserialize_matched_items(raw_items: list[dict[str, Any]], storage: Storage
                 "english_meta": raw.get("english_meta"),
                 "korean_meta": raw.get("korean_meta"),
                 "history_meta": raw.get("history_meta"),
+                "history_book_meta": raw.get("history_book_meta"),
                 "study_material_meta": sm_meta,
             }
         )

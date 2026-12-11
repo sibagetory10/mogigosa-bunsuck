@@ -15,6 +15,20 @@ _GUARD = (
     "연표 근거에 없는 새 연도는 쓰지 말고, 고등학교 한국사 교과서 공통 내용만 사용하세요."
 )
 
+# 개념서 기반 문항(해설이 '[원문 근거]'로 시작)은 정답이 학생이 넣은 개념서 원문 기준이다.
+_BOOK_GUARD = (
+    "아래 [원문 근거]는 학생이 공부한 개념서 문장이며, 정답은 이 원문을 기준으로 검증되었습니다. "
+    "정답을 바꾸거나 반박하지 말고, 원문 근거에 없는 새 사실·연도는 쓰지 마세요."
+)
+
+
+def _is_book_question(rw: RewrittenQuestion) -> bool:
+    return "[원문 근거]" in (rw.pdf_grounded_explanation or "")
+
+
+def _guard_for(rw: RewrittenQuestion) -> str:
+    return _BOOK_GUARD if _is_book_question(rw) else _GUARD
+
 
 def _question_block(rw: RewrittenQuestion) -> str:
     choices = "\n".join(f"{CIRCLED_NUMS[i]} {c}" for i, c in enumerate(rw.rewritten_choices[:5]))
@@ -43,8 +57,12 @@ def generate_history_explanation(api_key: str, rw: RewrittenQuestion, user_answe
     """자료 판별 → 연대 근거 → 선지별 정오 분석 순서의 한국어 해설을 만든다."""
     prompt = (
         "다음 한국사 변형 문항의 해설을 학생 눈높이로 작성하세요.\n"
-        f"{_GUARD}\n"
-        "구성: 1. **자료 판별** (자료가 가리키는 사건·시기와 핵심 단서) 2. **연대 근거** 3. **①~⑤ 선지 분석** 4. **함께 알아 둘 개념**\n"
+        f"{_guard_for(rw)}\n"
+        + (
+            "구성: 1. **문항 요지** 2. **원문 근거** 3. **①~⑤ 선지 분석** 4. **함께 알아 둘 개념**\n"
+            if _is_book_question(rw)
+            else "구성: 1. **자료 판별** (자료가 가리키는 사건·시기와 핵심 단서) 2. **연대 근거** 3. **①~⑤ 선지 분석** 4. **함께 알아 둘 개념**\n"
+        )
         + (f"(학생 제출 답: {user_answer}번. 오답이면 왜 틀렸는지 1줄 짚어 주세요.)\n" if user_answer else "")
         + "\n"
         + _question_block(rw)
@@ -64,7 +82,7 @@ def chat_followup_with_history(
     )
     prompt = (
         "당신은 고등학교 한국사 선생님입니다. 아래 문항을 근거로 학생 질문에 친절하고 정확하게 답하세요.\n"
-        f"{_GUARD}\n\n{_question_block(rw)}\n"
+        f"{_guard_for(rw)}\n\n{_question_block(rw)}\n"
         + (f"\n[이전 대화]\n{history_txt}\n" if history_txt else "")
         + f"\n[학생 질문]: {user_query}"
     )

@@ -12,6 +12,7 @@ from src.ui.context import AppContext
 from src.ui_styles import render_page_header
 
 REGIME_TYPE = KOREAN_HISTORY_TRANSFORM_TYPES[4]
+HISTORY_MODES: tuple[str, ...] = ("연표 기반", "개념서 기반")
 
 
 def build_history_jobs(
@@ -45,8 +46,20 @@ def render_history_workspace_page(ctx: AppContext) -> None:
 
     render_page_header(
         "한국사",
-        "시대를 고르면 연표 데이터로 연도를 검증한 수능·한능검형 변형 문제를 만듭니다.",
+        "시대를 고르면 연표 데이터로, 개념서를 넣으면 그 원문으로 검증한 수능·한능검형 변형 문제를 만듭니다.",
     )
+    # st.tabs는 두 탭을 모두 그리므로 영어 페이지처럼 segmented_control로 모드를 나눈다(설계안 10장).
+    if "tab2_hist_mode" not in st.session_state:
+        st.session_state["tab2_hist_mode"] = HISTORY_MODES[0]
+    mode = (
+        st.segmented_control("한국사 출제 방식", options=list(HISTORY_MODES), required=True, label_visibility="collapsed", key="tab2_hist_mode")
+        or HISTORY_MODES[0]
+    )
+    if mode == HISTORY_MODES[1]:
+        from src.ui.tab2_history_book import render_history_book_workspace
+
+        render_history_book_workspace(ctx)
+        return
     tl = load_timeline()
     avail_eras = tl.eras_with_data()
     if not avail_eras:

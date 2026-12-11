@@ -10,6 +10,7 @@ import streamlit as st
 from src.auth import (
     CREDIT_COST_CONCEPT_REWRITE,
     CREDIT_COST_ENGLISH_VARIANT,
+    CREDIT_COST_HISTORY_BOOK_VARIANT,
     CREDIT_COST_HISTORY_VARIANT,
     MAX_CHAT_TURNS_PER_QUESTION,
     consume_daily_free_ai_quota,
@@ -165,6 +166,11 @@ def _handle_regen_question_click(
 ) -> None:
     if not active_gemini_key:
         st.error(f"사용 가능한 Gemini API 키({active_key_label})가 설정되지 않았습니다.")
+        return
+    if item.get("history_book_meta"):
+        from src.ui.tab2_history_book_runner import handle_history_book_regen
+
+        handle_history_book_regen(ctx, seq_num, item, q, active_gemini_key, uname_quiz)
         return
     if getattr(rw, "subject_domain", "") == "한국사" or item.get("history_meta"):
         from src.ui.tab2_history_actions import handle_history_regen
@@ -362,7 +368,9 @@ def render_question_ai_actions_and_chat(
     """AI 해설, 개별 문항 재변환 버튼 및 1:1 추가 질문 채팅 UI를 렌더링한다."""
     is_hist_item = getattr(rw, "subject_domain", "") == "한국사" or bool(item.get("history_meta"))
     regen_cost = (
-        CREDIT_COST_HISTORY_VARIANT
+        CREDIT_COST_HISTORY_BOOK_VARIANT
+        if item.get("history_book_meta")
+        else CREDIT_COST_HISTORY_VARIANT
         if is_hist_item
         else (CREDIT_COST_ENGLISH_VARIANT if is_eng_item else CREDIT_COST_CONCEPT_REWRITE)
     )

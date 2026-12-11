@@ -27,7 +27,7 @@
 - **핵심 도메인 로직**:
   - **수학 · 사회 · 과학**: 개념서·교과서 PDF(또는 공용 DB)에 등장한 핵심 원리(`core_principles`)·용어(`required_terms`/`basic_terms`)만 허용하고, 상위 학년·선택과목 전문 용어(`advanced_terms`) 포함 기출을 학생 수준 용어로 자동 개조(`RewrittenQuestion`)한다.
   - **영어**: 수능 독해 지문 기반 11종 변형(`ENGLISH_TRANSFORM_TYPES`, `src/english_v3/` — `[S0]~[Sn-1]` 인덱싱·좌표/델타 스키마, `순서`/`삽입` 0토큰 조립, Gate 1+Blind Solver Gate 2, `thinking_level` 라우팅, 3문항+ Flex 50%·Batch, `v3` 풀 격리) 및 **지문 분석지**(AI 0% PDF 원문/해설 매칭, `analysis_version=5`/PDF `v7`).
-  - **한국사**: 전용 페이지(`history`)에서 시대만 골라 정본 연표로 5종(`KOREAN_HISTORY_TRANSFORM_TYPES`) 신규 출제. 연도·정답은 파이썬, LLM은 연도 없는 문장만 작성.
+  - **한국사**: 전용 페이지(`history`)에서 시대만 골라 정본 연표로 5종(`KOREAN_HISTORY_TRANSFORM_TYPES`) 신규 출제. 연도·정답은 파이썬, LLM은 연도 없는 문장만 작성. 개념서 모드는 확정 원문 [S#]만 근거(Gate 3 상식 경보는 경고만).
   - **국어**: 독서·문학·화작·언매 지문 정제(`clean_korean_exam_passage`) 후 분석·시각 구조도(`diagram_renderer.py`)·분석지 PDF(`korean_analysis_pdf.py`) 생성. 세트 변형은 2-Gate(하드규칙+Blind Solver+슬롯 재출제)+정답 분산기(`balance_korean_answer_distribution`)로 출제하며, `shared_passage` 분리로 PDF(`exam_pdf.py`)·웹(`tab2_quiz.py`)에 무손실 조판한다.
 - **기술 스택**: Python, Streamlit (`>=1.50.0`), PyMuPDF (`pymupdf`), Google GenAI SDK (`google-genai`), Pydantic v2 (`pydantic`), Pillow (`pillow`), Requests, BeautifulSoup4.
 
@@ -52,7 +52,7 @@
 | `ADMIN` | 최고 관리자 | 무제한 | 무제한 | 무제한 | 기본 관리자 `sibagetory10`, 공용 DB 수정·삭제·NCIC 관리 단독 권한 |
 
 - **단일 서버 키 & `CUSTOM` 폐지**: 레거시 `CUSTOM`/`BYOK` 계정은 로드 시 `FREE`로 이관, `custom_api_key`는 파기.
-- **정액 크레딧 단가 (신규 생성 · 캐시 풀 히트 동일)**: 영어 변형 `2C/문항`, 영어 분석지 `4C/지문`, 국어 세트 변형·분석지 각 `10C/세트`, 한국사 연표 변형 `2C/문항`(`CREDIT_COST_HISTORY_VARIANT`), 수·사·과 `개조 3C / 무개조 1C`, **수·사·과 학습지 자체 변형(쌍둥이·개념 신규) `3C/문항`**, 개인 개념서 PDF 추출 `3C/회`, 개별 재변환 `영어·한국사 2C / 수·사·과·학습지 3C`, 수업 기록 `4C/녹음 10분`(PRO 이상). AI 해설·1:1 채팅·영단어 사전은 `0C` 무료(단, 시드/캐시 히트 외 신규 AI 호출 시 일일 무료 한도 차감).
+- **정액 크레딧 단가 (신규 생성 · 캐시 풀 히트 동일)**: 영어 변형 `2C/문항`, 영어 분석지 `4C/지문`, 국어 세트 변형·분석지 각 `10C/세트`, 한국사 연표 `2C`·개념서 `3C/문항`(받아쓰기 `3C/5쪽`), 수·사·과 `개조 3C / 무개조 1C`, **수·사·과 학습지 자체 변형(쌍둥이·개념 신규) `3C/문항`**, 개인 개념서 PDF 추출 `3C/회`, 개별 재변환 `영어·한국사 2C / 수·사·과·학습지 3C`, 수업 기록 `4C/녹음 10분`(PRO 이상). AI 해설·1:1 채팅·영단어 사전은 `0C` 무료(단, 시드/캐시 히트 외 신규 AI 호출 시 일일 무료 한도 차감).
 - **원자적 선예치·환불 & 원장**: `acquire_credit_reservation`/`settle_credit_reservation` — 동시 실행 차단, 월간 기본→`bonus_credits` 순 차감, 미성공분 자동 환불, `exam_db/credit_ledger.jsonl` 기록.
 - **무통장입금·송금 링크 결제 수명주기 (`src/auth/payments.py`)**: 계좌이체/카카오·토스 링크 → 입금 확인 신청(`PENDING`; 3분 쿨다운·일 3회·일 2회 반려 시 당일 잠금) → Discord 웹훅 → 관리자 승인(`APPROVED`·당월 `0C` 리셋·동일 등급 `+30일` 합산/타 등급 `승인일+30일`)·반려(`REJECTED`). `tier_expires_at` 도래 시 `get_effective_tier()` 즉시 `FREE` + 60초·자정 스윕(`maybe_sweep_expired_users`). 환불(`REFUNDED`) 시 직전 구독 복원·소비량 역산(`refund_credit_debt` 상계)으로 이중 수령 차단, 관리자 수동 승급은 무기한·실매출 제외.
 - **인증 방식**: 로컬 ID/PW 로그인(PBKDF2-HMAC-SHA256 + 서명된 세션 토큰 유지) 및 Google OAuth 2.0 웹 로그인(`src/auth/oauth.py`) 동시 지원.
@@ -77,7 +77,7 @@
 - **`src/gemini/rewrite.py`**: 금지 상위 용어 제거 문항 개조(`rewrite_question_for_pdf` + Gate 2 정답은닉 Blind Solver 검증), 개념서 근거 해설, 후속 질의응답.
 - **`src/english_v3/` (`__init__.py` PEP 562 지연 export, `routing.py`, `schemas.py`, `preprocessor.py`, `discourse.py`, `transport.py`, `assembler.py`, `rules_gate.py`, `blind_validator.py`, `pipeline.py`, `batch_runner.py`)**: 수능 영어 11종 변형 엔진 v3 (2장 개요 참조; `transport.py`의 Flex→Standard 폴백은 `history_v1`도 재사용).
 - **`src/gemini/english_tagging.py`, `english_transform.py`, `english_validators/`(`passage_utils`·`exam_text_cleanup`·`exam_context`·`analysis_validate`), `english.py`(지연 파사드)**: 영어 문항 태깅(텍스트+델타·스캔 시 비전·Flex 50%)·문맥 복원·분석지 PDF(`generate_english_passage_analysis`) 전용; 변형·해설·채팅은 `src/english_v3/pipeline.py` 연결.
-- **`src/history_v1/` (PEP 562 지연 export; `timeline`·`routing`·`selector`·`schemas`·`assembler`·`rules_gate`·`render`·`blind_validator`·`pipeline`·`tutor`)**: 한국사 연표 변형 엔진 — 연표 무결성 검증, 파이썬 사건 선택·정답(경계 모호 차단, 오답 `DISTRACTOR_MARGIN_YEARS=3`), Gate 1(연도·연대·연호·왕명·상대연도·id·유출·해설 번호·문장 품질→템플릿 폴백)+Blind Solver, 해설/채팅. 검수표: `scripts/export_history_timeline_review.py`→`docs/`.
+- **`src/history_v1/` (PEP 562 지연 export; `timeline`·`routing`·`selector`·`schemas`·`assembler`·`rules_gate`·`render`·`blind_validator`·`pipeline`·`tutor`)**: 한국사 연표 변형 엔진 — 연표 무결성 검증, 파이썬 사건 선택·정답(경계 모호 차단, 오답 `DISTRACTOR_MARGIN_YEARS=3`), Gate 1(연도·연대·연호·왕명·상대연도·id·유출·해설 번호·문장 품질→템플릿 폴백)+Blind Solver, 해설/채팅. 검수표: `scripts/export_history_timeline_review.py`→`docs/`. 개념서 엔진 `src/history_book_v1/`(설계: `docs/proposals/`).
 - **`src/gemini/korean/` (`__init__.py` PEP 562 지연 export, `tagging.py`, `validators.py`, `transform.py`, `analysis.py`)**: 국어 지문 노이즈 정제, 세트 지문 동기화, 문학 작품 웹 브리프 조회, 지문 심층 분석·교열, 시각 다이어그램, 2-Gate(하드규칙+Blind Solver) 세트 문항 재구성 및 정답 분산·모드 B 해설/채팅/단일 재출제.
 - **`src/gemini/lesson_audio.py`**: 수업 녹음 File API 업로드·ACTIVE 폴링, 60분 이하 단일 패스 전사(초과·`MAX_TOKENS` 시 20분 구간+Context Cache, 실패 시 일반 분할), 텍스트 요약, 원격 파일·캐시 정리.
 - **`src/gemini/dictionary.py`**: 영단어 Gemini 사전 조회(`lookup_english_word_with_gemini`).
@@ -87,7 +87,7 @@
 ### 4.3 코어 스키마 · 인증 · 저장소 · PDF · 교육과정 엔진 (`src/`)
 - **`src/models/` (`question`·`concept`·`study_material`·`korean`·`english`·`user`·`payment`·`vocab`·`tagging_audit`·`lesson`)**: PEP 562 지연 export 기반 Pydantic v2 스키마 패키지(연관 기출 추천 `find_related_exam_passages_for_material` 포함).
 - **`src/auth/` (`tokens`·`oauth`·`accounts`·`quota`·`payments`)**: PBKDF2 인증, 서명 세션 토큰, Google OAuth 2.0, 30일 유료 만료·환불 부채 상계·결제 승인 서비스, 등급·크레딧 쿼터 관리.
-- **`src/storage/` (`base.py` 상한 256 캐시, `media_opt.py` PNG/PDF 압축·중복 정리, `exam_store.py` 단일 저장 & `load_db_readonly`/`load_users_readonly`, `audit_store.py`, `study_material_store.py`, `user_exams_store.py`, `payment_store.py`, `lesson_store.py`, `english_pool_store.py`, `korean_pool_store.py`, `history_pool_store.py`, `analysis_pool_store.py`, `vocab_store.py`, `__init__.py`)**: `StorageManager` — `threading.RLock`, `_atomic_write_text`/`_bytes`, `mtime_ns` 캐시, `get_db_summary_counts()` (`scripts/compact_exam_storage.py` 정리 지원).
+- **`src/storage/` (`base.py` 상한 256 캐시, `media_opt.py` PNG/PDF 압축·중복 정리, `exam_store.py` 단일 저장 & `load_db_readonly`/`load_users_readonly`, `audit_store.py`, `study_material_store.py`, `user_exams_store.py`, `payment_store.py`, `lesson_store.py`, `english_pool_store.py`, `korean_pool_store.py`, `history_pool_store.py`, `history_book_store.py`, `analysis_pool_store.py`, `vocab_store.py`, `__init__.py`)**: `StorageManager` — `threading.RLock`, `_atomic_write_text`/`_bytes`, `mtime_ns` 캐시, `get_db_summary_counts()` (`scripts/compact_exam_storage.py` 정리 지원).
 - **`src/tagging_audit/` (`__init__.py` PEP 562 지연 export, `permissions.py`, `fingerprint.py`, `rules_l1.py`, `rules_l1_checks.py`←`rules_l1_exam`/`rules_l1_question`, `autofix.py`, `ai_auditor.py`)**: `ADMIN` 전용 태깅 무결성 L1/L2 검사·자동 보정·Diff 반영.
 - **`src/curriculum_2022/` (`catalog`·`grade_subjects`·`importers`·`seed_builder`·`grounding`)**: 2022/2015 교육과정 편제표·학년×대분류×소분류 3단 매핑 및 자동 분류·NCIC 성취기준 자동 시드 병합·파싱·검증.
 - **`src/pdf_parser/` (`common`·`metadata_and_pairing`·`concept_slicer`·`study_material_parser`·`exam_cropper`←`_layout`·`english_pdf_layout`·`english_problem_extractor`·`english_translation_extractor`·`english_sentence_aligner`·`english_source_extractor`)**: PyMuPDF 문항 크롭, 2단 파싱, 개념서 슬라이싱, 학습지 파싱, 해설지 매칭, 영어 `[해석]` DP 정렬.
@@ -115,7 +115,7 @@
   - `exam_db/fx_rate_cache.json`: 일일 USD→KRW 환율 캐시
   - `exam_db/english_question_pool.json`, `english_analysis_pool.json`, `english_analysis_pdfs/`, `user_english_history.json`, `english_dict_cache.json`, `user_vocab/`
   - `exam_db/korean_question_pool.json`, `user_korean_history.json`, `korean_analysis_pool.json`, `korean_analysis_pdfs/`
-  - `exam_db/history_question_pool.json`, `user_history_variants.json`
+  - `exam_db/history_question_pool.json`, `user_history_variants.json`, `history_book_pool.json`, `history_books/`(사용자별 30개·180일)
   - `exam_db/lesson_records/<user>.json`, `lesson_audio/<user>/<id>.<ext>`: 수업 기록(수업·회차) 및 원본 녹음(성공 즉시·실패 7일 후 삭제)
   - `exam_db/saved_exams/`: 사용자별 자동 저장된 맞춤형 시험지 및 PDF
   - `exam_db/ncic_standards.json`: 런타임에 추가된 NCIC 성취기준 (자동 업데이트 시 `data/curriculum_2022.json` 충돌 방지를 위해 우선 이관됨)

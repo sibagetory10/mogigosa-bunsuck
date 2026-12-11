@@ -258,6 +258,11 @@ def _render_single_quiz_question_card(
                     else f"출처: {q.exam_name} [{kor_gid}번]"
                 )
                 st.caption(kor_src_caption)
+            elif item.get("history_book_meta"):
+                st.caption(f"출처: {q.exam_name} · 개념서 원문 기반 출제")
+                from src.ui.tab2_history_book_runner import render_book_warning
+
+                render_book_warning(item)
             elif is_hist_item:
                 st.caption(f"출처: {q.exam_name} · 연표 정본 기반 출제")
             elif sm_meta:
@@ -271,6 +276,8 @@ def _render_single_quiz_question_card(
                     badge_txt = f"✨ 수능형 변형 · {_html.escape(eng_target_type)}"
                 elif is_kor_item:
                     badge_txt = f"✨ 수능형 변형 · {_html.escape(kor_target_type)}"
+                elif item.get("history_book_meta"):
+                    badge_txt = "✨ 한국사 개념서 변형"
                 elif is_hist_item:
                     badge_txt = "✨ 한국사 연표 변형"
                 elif sm_meta:
