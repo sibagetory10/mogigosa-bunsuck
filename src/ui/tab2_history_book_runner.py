@@ -107,6 +107,29 @@ def render_book_warning(item: dict[str, Any]) -> None:
         st.warning(f"⚠️ {warn}", icon=":material/fact_check:")
 
 
+def count_book_warnings(items: list[dict[str, Any]]) -> tuple[int, int]:
+    """(강한 경고 문항 수, 판정 불확실 약한 경고 문항 수). 약한 경고는 WEAK_WARNING 문구 그대로인 것."""
+    from src.history_book_v1.blind_validator import WEAK_WARNING
+
+    strong = weak = 0
+    for it in items or []:
+        warn = str(((it or {}).get("history_book_meta") or {}).get("warning") or "")
+        if not warn:
+            continue
+        if warn == WEAK_WARNING:
+            weak += 1
+        else:
+            strong += 1
+    return strong, weak
+
+
+def book_warning_summary(items: list[dict[str, Any]]) -> str:
+    """완료 배너용: ' (확인 필요 N문항 · 판정 불확실 M문항)', 0인 쪽은 뺀다. 둘 다 0이면 빈 문자열."""
+    strong, weak = count_book_warnings(items)
+    parts = ([f"확인 필요 {strong}문항"] if strong else []) + ([f"판정 불확실 {weak}문항"] if weak else [])
+    return f" ({' · '.join(parts)})" if parts else ""
+
+
 def _mark_served(ctx: AppContext, results: list[Any]) -> None:
     if ctx.current_user is None or not results:
         return
@@ -290,9 +313,8 @@ def _publish_exam(ctx: AppContext, assembled: list[dict[str, Any]], source_label
         except Exception:  # noqa: BLE001
             pre_pdf = None
     _auto_save_current_exam(ctx, assembled, title=HISTORY_BOOK_EXAM_TITLE, pdf_bytes=pre_pdf, sig=_build_exam_sig(assembled))
-    n_warn = sum(1 for it in assembled if (it.get("history_book_meta") or {}).get("warning"))
     rem = format_credit_balance_inline(ctx.storage, ctx.current_user.username if ctx.current_user is not None else "", charged=actual)
-    done = f"🎯 개념서 기반 변형 {len(assembled)}문항 출제 완료" + (f" (확인 필요 표시 {n_warn}문항)" if n_warn else "") + f".{rem}"
+    done = f"🎯 개념서 기반 변형 {len(assembled)}문항 출제 완료" + book_warning_summary(assembled) + f".{rem}"
     if ctx.pages and "solve" in ctx.pages:
         st.session_state["solve_flash_banner"] = done
         navigate_to(ctx, "solve")

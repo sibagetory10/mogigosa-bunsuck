@@ -307,7 +307,7 @@ class SingleQuestionTests(unittest.TestCase):
         ok2, note2 = evaluate_book_verdict(BookBlindVerdict(judgements=judg_wrong_ids, selected_answer="4", confidence="high"), plan)
         self.assertFalse(ok2)
         self.assertIn("근거 문장", note2)
-        # Gate 3 보강: 판단 어려움·판정 누락은 이제 경고 없음이 아니라 약한 경고(탈락은 아님, Q2)
+        # Gate 3 보강: 정답 선지(4번)의 판단 어려움은 약한 경고(탈락은 아님, Q2). 다른 선지만이면 진단만(감사 4)
         cs = CommonSenseVerdict(judgements=[CommonSenseJudgement(choice_no="4", verdict="판단 어려움")], selected_answer="4")
         self.assertEqual(evaluate_common_sense(cs, plan), "확인 필요(판정 불확실)")
 

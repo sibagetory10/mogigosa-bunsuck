@@ -168,20 +168,45 @@ class AssessTests(unittest.TestCase):
         self.assertTrue(any("filled_material_fact 없음" in d for d in diag), diag)
 
     def test_none_answer_and_choice_unsure_and_missing_choice(self) -> None:
+        """주인 확정(감사 4): 약한 경고는 정답 선지 불확실·누락, NONE, 자료 문장 불확실일 때만. 다른 선지는 진단만."""
         plan, _ = _plan_rw(BOOK_TYPE_MATCH)
-        w, d = assess_common_sense(_agree(plan, selected_answer="NONE"), plan)
+        k = plan.answer_no - 1
+        w, d = assess_common_sense(_agree(plan, selected_answer="NONE"), plan)  # (b)
         self.assertEqual(w, WEAK_WARNING)
         self.assertIn("정답 선택 NONE(고르지 못함)", d)
         v = _agree(plan)
-        v.judgements[0] = v.judgements[0].model_copy(update={"verdict": "판단 어려움"})
-        w2, d2 = assess_common_sense(v, plan)
+        v.judgements[k] = v.judgements[k].model_copy(update={"verdict": "판단 어려움"})
+        w2, d2 = assess_common_sense(v, plan)  # (a) 정답 선지 판단 어려움
         self.assertEqual(w2, WEAK_WARNING)
-        self.assertIn("선지 ① 판단 어려움", d2)
+        self.assertIn(f"선지 {'①②③④⑤'[k]} 판단 어려움 (정답 선지)", d2)
         v3 = _agree(plan)
-        v3.judgements.pop()
-        w3, d3 = assess_common_sense(v3, plan)
+        v3.judgements.pop(k)
+        w3, d3 = assess_common_sense(v3, plan)  # (a) 정답 선지 판정 누락
         self.assertEqual(w3, WEAK_WARNING)
         self.assertTrue(any("선지 판정 누락" in x for x in d3), d3)
+
+    def test_other_choice_unsure_or_missing_is_diagnostic_only(self) -> None:
+        plan, _ = _plan_rw(BOOK_TYPE_MATCH)
+        other = plan.answer_no % 5  # 정답이 아닌 선지 인덱스
+        v = _agree(plan)
+        v.judgements[other] = v.judgements[other].model_copy(update={"verdict": "판단 어려움"})
+        w, d = assess_common_sense(v, plan)
+        self.assertEqual(w, "")
+        self.assertIn(f"선지 {'①②③④⑤'[other]} 판단 어려움", d)
+        v2 = _agree(plan)
+        v2.judgements.pop(other)
+        w2, d2 = assess_common_sense(v2, plan)
+        self.assertEqual(w2, "")
+        self.assertEqual(d2, [f"선지 판정 누락: {'①②③④⑤'[other]}"])
+        # 빈칸·사료-개념도 같다: 자료 문장이 확실하면 다른 선지 불확실은 진단만
+        for t in (BLANK, SOURCE_CONCEPT):
+            p2, _ = _plan_rw(t)
+            o = p2.answer_no % 5
+            v3 = _agree(p2, filled_material_fact="참")
+            v3.judgements[o] = v3.judgements[o].model_copy(update={"verdict": "판단 어려움"})
+            w3, d3 = assess_common_sense(v3, p2)
+            self.assertEqual(w3, "", t)
+            self.assertTrue(d3, t)
 
     def test_match_family_ignores_material_field(self) -> None:
         plan, _ = _plan_rw(BOOK_TYPE_MATCH)
@@ -288,3 +313,19 @@ class PipelineGate3Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BannerCountTests(unittest.TestCase):
+    def test_banner_counts_strong_and_weak_separately(self) -> None:
+        from src.ui.tab2_history_book_runner import book_warning_summary, count_book_warnings
+
+        def _it(w: str) -> dict[str, Any]:
+            return {"history_book_meta": {"warning": w}}
+
+        items = [_it("확인 필요: ①번을 '거짓'(으)로 판단"), _it(WEAK_WARNING), _it(WEAK_WARNING), _it(""),
+                 _it("확인 필요: 상식 경보 검수를 실행하지 못했습니다(일시적 AI 호출 오류)."), {"history_book_meta": None}]
+        self.assertEqual(count_book_warnings(items), (2, 2))
+        self.assertEqual(book_warning_summary(items), " (확인 필요 2문항 · 판정 불확실 2문항)")
+        self.assertEqual(book_warning_summary([_it(WEAK_WARNING)]), " (판정 불확실 1문항)")
+        self.assertEqual(book_warning_summary([_it("확인 필요: x")]), " (확인 필요 1문항)")
+        self.assertEqual(book_warning_summary([_it("")]), "")

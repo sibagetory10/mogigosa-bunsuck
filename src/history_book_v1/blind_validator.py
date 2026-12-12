@@ -270,7 +270,11 @@ def assess_common_sense(
 ) -> tuple[str, list[str]]:
     """(경고 문구, 진단 목록). 설계도와 다르게 본 선지·거짓으로 본 자료 문장은 '확인 필요: …'(강한 경고).
 
-    그런 어긋남은 없지만 '판단 어려움'·NONE·판정 누락(해석 불가 포함)이 있으면 약한 경고 WEAK_WARNING.
+    약한 경고 WEAK_WARNING(주인 확정, 감사 4)은 강한 어긋남이 없을 때 다음 경우에만 붙인다:
+      (a) 의도한 정답 선지가 '판단 어려움'이거나 판정 누락
+      (b) selected_answer가 NONE
+      (c) 빈칸·사료-개념의 자료 문장 판정이 불확실(판단 어려움·누락·'해당 없음'·해석 불가)
+    다른 선지의 '판단 어려움'·누락은 진단에만 남기고 화면 경고는 붙이지 않는다.
     자료 문장 판정: 빈칸은 정답 선지 판정, 사료-개념은 filled_material_fact(material_fact를 주면 그 값, 별도 호출용).
     material_requested=False(자료 문장을 만들지 못해 묻지 않음)면 자료 문장 판정 누락 진단을 더 붙이지 않는다.
     어느 쪽도 문항을 탈락시키지 않는다(Q2).
@@ -280,6 +284,7 @@ def assess_common_sense(
     mode = MATERIAL_FACT_SOURCE.get(plan.family, "")
     issues: list[str] = []
     diag: list[str] = []
+    weak = False  # 화면에 약한 경고를 붙일 사유(a·b·c)가 있는지
     seen: dict[int, str] = {}
     for j in verdict.judgements:
         idx = int(j.choice_no) - 1
@@ -289,16 +294,19 @@ def assess_common_sense(
         if mode == "answer_choice" and idx == ans_idx:
             continue  # 빈칸 정답 선지 = 자료 문장 판정: 아래에서 한 번만 다룬다
         if j.verdict == "판단 어려움":
-            diag.append(f"선지 {CIRCLED_NUMS[idx]} 판단 어려움")
+            diag.append(f"선지 {CIRCLED_NUMS[idx]} 판단 어려움" + (" (정답 선지)" if idx == ans_idx else ""))
+            weak = weak or idx == ans_idx  # (a)
             continue
         if (j.verdict == "참") != expect[idx]:
             issues.append(f"{CIRCLED_NUMS[idx]}번을 '{j.verdict}'(으)로 판단")
-    missing = [CIRCLED_NUMS[i] for i in range(len(expect)) if i not in seen and not (mode == "answer_choice" and i == ans_idx)]
-    if missing:
-        diag.append(f"선지 판정 누락: {''.join(missing)}")
+    missing_idx = [i for i in range(len(expect)) if i not in seen and not (mode == "answer_choice" and i == ans_idx)]
+    if missing_idx:
+        diag.append(f"선지 판정 누락: {''.join(CIRCLED_NUMS[i] for i in missing_idx)}")
+        weak = weak or ans_idx in missing_idx  # (a)
     sel = str(verdict.selected_answer)
     if sel == "NONE":
         diag.append("정답 선택 NONE(고르지 못함)")
+        weak = True  # (b)
     elif sel != str(plan.answer_no):
         issues.insert(0, f"일반 지식 풀이는 {sel}번 선택")
     if mode and material_requested:
@@ -310,21 +318,25 @@ def assess_common_sense(
             raw = (verdict.filled_material_fact if material_fact is None else material_fact or "").strip()
             label = "정답을 넣은 자료 문장"
             missing_note = f"{label} 판정 누락(filled_material_fact 없음)"
+        uncertain = ""
         if raw == "거짓":
             issues.insert(0, f"{label}을 '거짓'(으)로 판단")
         elif raw == "판단 어려움":
-            diag.append(f"{label}: 판단 어려움")
+            uncertain = f"{label}: 판단 어려움"
         elif not raw:
-            diag.append(missing_note)
+            uncertain = missing_note
         elif raw == "해당 없음":
-            diag.append(f"{label} 판정 누락('해당 없음'으로 답함)")
+            uncertain = f"{label} 판정 누락('해당 없음'으로 답함)"
         elif raw != "참":
-            diag.append(f"{label} 판정 해석 불가: '{raw[:40]}'")
+            uncertain = f"{label} 판정 해석 불가: '{raw[:40]}'"
+        if uncertain:
+            diag.append(uncertain)
+            weak = True  # (c)
     if issues:
         note = (verdict.note_ko or "").strip()
         warning = "확인 필요: " + ", ".join(issues[:3]) + " — 개념서 기준 정답과 실제 역사가 다를 수 있습니다." + (f" ({note[:80]})" if note else "")
         return warning, diag
-    return (WEAK_WARNING if diag else ""), diag
+    return (WEAK_WARNING if weak else ""), diag
 
 
 def evaluate_common_sense(verdict: CommonSenseVerdict, plan: BookQuestionPlan) -> str:
