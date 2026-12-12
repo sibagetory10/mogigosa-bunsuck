@@ -352,14 +352,6 @@ html, body, [data-testid="stAppViewContainer"] {
     letter-spacing: 0.09em;
     color: var(--tds-ink-sub);
 }
-.glass-chip-emblem {
-    width: 28px;
-    height: 20px;
-    border-radius: 6px;
-    background: linear-gradient(135deg, rgba(var(--mg-white-rgb), 0.95), rgba(var(--mg-slate-rgb), 0.55));
-    border: 1px solid rgba(var(--mg-navy-rgb), 0.12);
-    display: inline-block;
-}
 .glass-credit-label {
     font-size: 0.76rem;
     font-weight: 700;
@@ -494,6 +486,7 @@ html, body, [data-testid="stAppViewContainer"] {
     line-height: 1.24;
     color: var(--glass-navy);
     letter-spacing: -0.03em;
+    word-break: keep-all;
 }
 .tds-hero-accent {
     color: var(--glass-blue);

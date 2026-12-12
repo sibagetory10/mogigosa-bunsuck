@@ -152,4 +152,55 @@ CSS_SCREENS: str = """
     background: rgba(var(--mg-blue-rgb), 0.08); border-left: 4px solid var(--mg-blue); padding: 8px 12px;
     border-radius: 10px; margin: 8px 0; font-size: 0.9rem; font-weight: 600; color: var(--mg-navy);
 }
+
+/* ══ 화면별 다듬기 ══ */
+/* 빈 줄·문단 간격(예전 인라인 height 칸) */
+.mg-line-gap { height: 0.35rem; }
+.mg-para-gap { height: 0.45rem; }
+.mg-gap-sm { height: 0.45rem; }
+.mg-gap-md { height: 0.6rem; }
+.mg-gap-lg { height: 1.05rem; }
+
+/* 결제 창: 가격 줄, 보조 설명(기울임 대신 옅은 글자), 할 수 없는 단계는 흐리게 */
+.pay-price {
+    font-size: 1.3rem; font-weight: 800; color: var(--mg-navy);
+    font-variant-numeric: tabular-nums; margin: 0.45rem 0 0.2rem 0;
+}
+.pay-note { color: var(--mg-ink-soft); font-size: 0.86em; font-weight: 500; }
+.st-key-pay_step2_disabled { opacity: 0.45; }
+[data-testid="stDialog"] [data-testid="stMarkdownContainer"] ul { margin-bottom: 0.2rem; }
+[data-testid="stDialog"] [data-testid="stMarkdownContainer"] li { margin: 0.15rem 0; font-size: 0.92rem; }
+
+/* 사이드바: 로고 위 빈 공간 축소 */
+@media (min-width: 769px) {
+    [data-testid="stSidebarHeader"] {
+        height: 2.6rem !important;
+        min-height: 2.6rem !important;
+        padding-top: 0.4rem !important;
+    }
+}
+.sidebar-brand { padding-top: 0; }
+
+/* 홈 빠른 실행: 타일과 아래 '열기' 버튼이 한 덩어리로 보이게 간격·높이 맞춤 */
+.st-key-glass_card_quick_access .glass-quick-tile {
+    margin-bottom: 0.35rem;
+    min-height: 118px;
+}
+.st-key-glass_card_quick_access .stButton > button { min-height: 36px; }
+
+/* 영단어 사전: 고급 옵션(캐시 무시) 체크박스는 보조 글자 크기로 */
+.st-key-tab4_dict_force_refresh label p {
+    font-size: 0.8rem !important;
+    color: var(--mg-ink-soft) !important;
+}
+.st-key-tab4_dict_force_refresh { padding-bottom: 0.55rem; }
+
+/* 잠금 안내(경고 상자 첫 줄 아이콘)와 연속 알림 사이 간격 */
+[data-testid="stMain"] [data-testid="stAlert"] + [data-testid="stAlert"],
+[data-testid="stMain"] [data-testid="stElementContainer"]:has([data-testid="stAlert"]) + [data-testid="stElementContainer"]:has([data-testid="stAlert"]) {
+    margin-top: 0.25rem;
+}
+
+/* 시험지 · PDF 도구 줄 */
+.st-key-glass_card_studio_toolbar .exam-toolbar-meta { margin-bottom: 0.5rem; }
 """

@@ -26,6 +26,10 @@ from src.ui.navigation import navigate_to
 from src.ui_styles import render_page_header
 
 
+# 수·사·과(개념서 기반) 시험지의 기본 제목. 추출 직후 미리 만드는 PDF(tab2_concept_extract)도 이 값을 쓴다.
+CONCEPT_EXAM_TITLE = "2022 개정 교육과정 개념서 맞춤형 기출 모의고사"
+
+
 def _compute_pdf_defaults(matched_items: list[dict[str, Any]]) -> tuple[str, bool, bool, bool]:
     is_all_eng = bool(matched_items) and all(
         it["question"].subject_category == "영어"
@@ -57,7 +61,7 @@ def _compute_pdf_defaults(matched_items: list[dict[str, Any]]) -> tuple[str, boo
             else (
                 "한국사 연표 기반 맞춤형 변형 모의고사"
                 if is_all_hist
-                else "2022 개정 교육과정 개념서 맞춤형 기출 모의고사"
+                else CONCEPT_EXAM_TITLE
             )
         )
     )
@@ -267,6 +271,11 @@ def _render_pdf_card(ctx: AppContext, matched_items: list[dict[str, Any]], white
                     str(st.session_state.get(CURRENT_EXAM_TITLE_KEY) or "").strip() or default_pdf_title
                 )
             pdf_title = st.text_input("시험지 제목", key="studio_pdf_title_in")
+            typed_title = str(pdf_title or "").strip()
+            if typed_title and (typed_title != default_pdf_title or st.session_state.get(CURRENT_EXAM_TITLE_KEY)):
+                # 새 시험지에 사용자가 넣은 제목을 세션에 남긴다. 다른 화면에 다녀오면 제목 입력 위젯 상태가
+                # 지워지는데, 그때 과목 기본 제목이 아니라 이 제목으로 다시 채워진다.
+                st.session_state[CURRENT_EXAM_TITLE_KEY] = typed_title
             pa_c1, pa_c2 = st.columns(2)
             with pa_c1:
                 if st.session_state.get("studio_pdf_layout_in") not in ("2단", "1단"):

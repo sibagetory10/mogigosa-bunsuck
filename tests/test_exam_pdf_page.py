@@ -351,6 +351,21 @@ class ExamPdfPageTests(unittest.TestCase):
         rec = self._storage().list_user_exams(USER)[0]
         self.assertEqual(rec["title"], default_title)
 
+    def test_new_exam_user_title_survives_visiting_other_page(self) -> None:
+        at = self._app(_new_exam=True)
+        at.text_input[0].set_value("1학기 중간 대비 내 시험지")
+        next(b for b in at.button if "PDF 다시 만들기" in str(b.label)).click().run()
+        self.assertEqual(len(at.exception), 0, f"{at.exception}")
+        # 다른 화면(내 시험지)에 다녀오면 제목 입력 위젯 상태가 지워진다.
+        at.session_state["_page"] = "my_exams"
+        at.run()
+        at.session_state["_page"] = "studio"
+        at.run()
+        self.assertEqual(len(at.exception), 0, f"{at.exception}")
+        self.assertEqual(at.text_input[0].value, "1학기 중간 대비 내 시험지")
+        rec = self._storage().list_user_exams(USER)[0]
+        self.assertEqual(rec["title"], "1학기 중간 대비 내 시험지")
+
     def test_exclude_removes_item(self) -> None:
         at = self._app(_load_exam_id=CONCEPT_EXAM_ID)
         next(b for b in at.button if b.label == "제외").click().run()

@@ -423,7 +423,7 @@ def _render_rewritten_card_html(rw: RewrittenQuestion) -> str:
                 d_title = "< 자 료 >"
                 d_body = str(content)
             line_divs = "".join(
-                "<div style='height:0.35rem;'></div>"
+                "<div class='mg-line-gap'></div>"
                 if not ln.strip()
                 else f"<div class='data-line'>{fmt_body(ln.strip())}</div>"
                 for ln in d_body.split("\n")
@@ -442,7 +442,7 @@ def _render_rewritten_card_html(rw: RewrittenQuestion) -> str:
             )
         elif kind == "bogi_prose":
             bogi_lines = "".join(
-                "<div style='height:0.35rem;'></div>"
+                "<div class='mg-line-gap'></div>"
                 if not ln.strip()
                 else f"<div class='bogi-prose-line'>{fmt_body(ln.strip())}</div>"
                 for ln in str(content).split("\n")
@@ -452,7 +452,7 @@ def _render_rewritten_card_html(rw: RewrittenQuestion) -> str:
             )
         else:
             stem_divs = "".join(
-                "<div style='height:0.35rem;'></div>"
+                "<div class='mg-line-gap'></div>"
                 if not ln.strip()
                 else f"<div class='stem-line'>{fmt_body(ln.strip())}</div>"
                 for ln in str(content).split("\n")
@@ -736,6 +736,8 @@ def saved_exam_title_for_pdf(saved_title: str) -> str:
     """저장 제목을 PDF 표지·제목 입력에 쓸 값으로 바꾼다. 예전 웹 채점이 덮어쓴 '… 실전 풀이 시험지'는 버린다("")."""
     t = str(saved_title or "").strip()
     return "" if (not t or "실전 풀이" in t) else t
+
+
 # 조판에 실패한 PDF 서명. 같은 서명이면 화면이 다시 그려질 때마다 자동 재시도하지 않는다.
 FAILED_PDF_SIG_KEY = "generated_exam_pdf_failed_sig"
 

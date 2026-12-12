@@ -46,11 +46,9 @@ from src.ui.concept_scope import (
     is_history_whitelist,
 )
 from src.ui.context import AppContext
+from src.ui.exam_studio import CONCEPT_EXAM_TITLE
 from src.ui.navigation import navigate_to
 from src.ui_styles import render_chips
-
-
-CONCEPT_EXAM_TITLE = "2022 개정 교육과정 개념서 맞춤형 기출 모의고사"
 
 
 def _prebuild_concept_exam_pdf(items: list[dict[str, Any]]) -> bytes | None:

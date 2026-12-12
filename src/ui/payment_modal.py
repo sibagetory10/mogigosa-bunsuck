@@ -73,17 +73,23 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
     with c_pro:
         with st.container(border=True):
             st.markdown("<span class='tier-badge tier-PRO'>PRO · 30일권</span>", unsafe_allow_html=True)
-            st.markdown(f"#### ₩{PRO_MONTHLY_PRICE_KRW:,} <span class='pay-period'>/ 30일</span>", unsafe_allow_html=True)
-            st.write(f"- 월간 기본 크레딧 **{PRO_MONTHLY_CREDIT_LIMIT:,}C** *(FREE {FREE_MONTHLY_CREDIT_LIMIT}C 대비 20배)*")
-            st.write(f"- 1회 생성 **제한 없음** *(FREE {FREE_MAX_BATCH_QUESTIONS}문항 제한 해제)*")
-            st.write("- 무료 AI 보조 일 **40회** · 공용 DB 업로드 일 **3회**")
+            st.markdown(f"<div class='pay-price'>₩{PRO_MONTHLY_PRICE_KRW:,} <span class='pay-period'>/ 30일</span></div>", unsafe_allow_html=True)
+            st.markdown(
+                f"- 월간 기본 크레딧 **{PRO_MONTHLY_CREDIT_LIMIT:,}C** <span class='pay-note'>(FREE {FREE_MONTHLY_CREDIT_LIMIT}C 대비 20배)</span>\n"
+                f"- 1회 생성 **제한 없음** <span class='pay-note'>(FREE {FREE_MAX_BATCH_QUESTIONS}문항 제한 해제)</span>\n"
+                "- 무료 AI 보조 일 **40회** · 공용 DB 업로드 일 **3회**",
+                unsafe_allow_html=True,
+            )
     with c_ultra:
         with st.container(border=True):
             st.markdown("<span class='tier-badge tier-ULTRA'>ULTRA · 30일권 (4배)</span>", unsafe_allow_html=True)
-            st.markdown(f"#### ₩{ULTRA_MONTHLY_PRICE_KRW:,} <span class='pay-period'>/ 30일</span>", unsafe_allow_html=True)
-            st.write(f"- 월간 기본 크레딧 **{ULTRA_MONTHLY_CREDIT_LIMIT:,}C** *(PRO 대비 4배)*")
-            st.write("- PRO의 모든 기능 및 배치 제한 해제 포함")
-            st.write("- 무료 AI 보조 일 **100회** · 공용 DB 업로드 일 **8회**")
+            st.markdown(f"<div class='pay-price'>₩{ULTRA_MONTHLY_PRICE_KRW:,} <span class='pay-period'>/ 30일</span></div>", unsafe_allow_html=True)
+            st.markdown(
+                f"- 월간 기본 크레딧 **{ULTRA_MONTHLY_CREDIT_LIMIT:,}C** <span class='pay-note'>(PRO 대비 4배)</span>\n"
+                "- PRO의 모든 기능 및 배치 제한 해제 포함\n"
+                "- 무료 AI 보조 일 **100회** · 공용 DB 업로드 일 **8회**",
+                unsafe_allow_html=True,
+            )
 
     st.caption(
         "ℹ️ **이용 기간·크레딧 적용 안내**: 승인 즉시 당월 사용 크레딧이 초기화되어 요금제 크레딧 전액을 바로 쓰실 수 있습니다. "
@@ -128,8 +134,14 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
                 unsafe_allow_html=True,
             )
 
-    st.markdown("#### :material/mail: 2단계: 입금 확인 요청 보내기")
     pending_ord = next((o for o in user_orders if o.status == "PENDING"), None)
+    step2_ready = pending_ord is not None or (settings.enabled and settings.has_transfer_method)
+    if step2_ready:
+        st.markdown("#### :material/mail: 2단계: 입금 확인 요청 보내기")
+    else:
+        # 계좌가 아직 없으면 2단계는 할 수 있는 일이 없으므로 제목만 흐리게 둔다(문구는 그대로).
+        with st.container(key="pay_step2_disabled"):
+            st.markdown("#### :material/mail: 2단계: 입금 확인 요청 보내기")
 
     if pending_ord is not None:
         req_disp = str(pending_ord.requested_at or "")[:16].replace("T", " ")

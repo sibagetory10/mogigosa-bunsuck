@@ -59,7 +59,7 @@ def render_guest_landing_page(storage: StorageManager, google_login_cfg: Any) ->
             st.markdown("### 시작하기")
             render_auth_card_body(storage, google_login_cfg, key_prefix="landing")
 
-    st.markdown("<div style='height: 1.05rem;'></div>", unsafe_allow_html=True)
+    st.markdown("<div class='mg-gap-lg'></div>", unsafe_allow_html=True)
     st.markdown("<div class='glass-section-title'>요금제 안내</div>", unsafe_allow_html=True)
 
     p_col1, p_col2, p_col3 = st.columns(3, gap="medium")

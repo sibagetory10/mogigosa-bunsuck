@@ -31,7 +31,7 @@ def build_korean_set_passage_box_html(
     body_parts: list[str] = []
     for u in units:
         if u["kind"] == "spacer":
-            body_parts.append("<div style='height:0.45rem;'></div>")
+            body_parts.append("<div class='mg-para-gap'></div>")
         elif u["kind"] == "subhead":
             body_parts.append(f"<div class='kor-set-passage-subhead'>{render_korean_inline_html(u['text'])}</div>")
         elif u["kind"] == "line":
@@ -221,9 +221,11 @@ def _render_exam_item_card(
             elif is_hist_item:
                 st.caption(f"출처: {q.exam_name} · 연표 정본 기반 출제")
             elif sm_meta:
-                st.caption(f"출처 학습지: {q.exam_name} · 핵심 원리: {', '.join(q.core_principles)}")
+                principles = ", ".join(p for p in q.core_principles if str(p).strip())
+                st.caption(f"출처 학습지: {q.exam_name}" + (f" · 핵심 원리: {principles}" if principles else ""))
             else:
-                st.caption(f"출처: {q.exam_name} {q.q_num}번 · 본질 원리: {', '.join(q.core_principles)}")
+                principles = ", ".join(p for p in q.core_principles if str(p).strip())
+                st.caption(f"출처: {q.exam_name} {q.q_num}번" + (f" · 본질 원리: {principles}" if principles else ""))
 
         with hdr_col2:
             if rw is not None:

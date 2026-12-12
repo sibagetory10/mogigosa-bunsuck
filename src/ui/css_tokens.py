@@ -25,7 +25,6 @@ CSS_TOKENS: str = """
     --mg-white-rgb: 255, 255, 255;
     --mg-mist-rgb: 241, 246, 252;       /* 옅은 회청색 면(보기·자료 상자) */
     --mg-mist-light-rgb: 247, 250, 255; /* 모바일 사이드바 면 */
-    --mg-slate-rgb: 203, 213, 225;      /* 장식 칩 */
     --mg-amber-rgb: 254, 243, 199;      /* 경고 칩 면 */
     --mg-indigo-rgb: 99, 102, 241;
     --mg-sky-rgb: 14, 165, 233;

@@ -170,7 +170,7 @@ def render_home_dashboard_page(ctx: AppContext) -> None:
     if quick_query.strip():
         _render_quick_search_results(ctx, user.username, quick_query, all_user_exams)
 
-    st.markdown("<div style='height: 0.35rem;'></div>", unsafe_allow_html=True)
+    st.markdown("<div class='mg-gap-sm'></div>", unsafe_allow_html=True)
 
     # 2. 조건부 알림 스트립 (관리자 입금 대기 / 진행 중인 시험지)
     if ctx.is_admin:
@@ -244,10 +244,7 @@ def render_home_dashboard_page(ctx: AppContext) -> None:
                 <div class="glass-membership-card">
                   <div class="glass-card-top">
                     <span class="glass-card-kicker">MOGIMOGI PASS</span>
-                    <div style="display:flex; align-items:center; gap:6px;">
-                      <span class="tier-badge tier-{tier_code}">{_html.escape(tier_kor)}</span>
-                      <span class="glass-chip-emblem" aria-hidden="true"></span>
-                    </div>
+                    <span class="tier-badge tier-{tier_code}">{_html.escape(tier_kor)}</span>
                   </div>
                   <div class="glass-credit-label">가용 크레딧</div>
                   <div class="glass-credit-value">{avail_txt}{bonus_chip}</div>
@@ -392,7 +389,7 @@ def render_home_dashboard_page(ctx: AppContext) -> None:
                     f"<div class='glass-kpi-value'>{exam_count:,}</div></div>",
                     unsafe_allow_html=True,
                 )
-            st.markdown("<div style='height: 0.45rem;'></div>", unsafe_allow_html=True)
+            st.markdown("<div class='mg-gap-sm'></div>", unsafe_allow_html=True)
             k3, k4 = st.columns(2, gap="small")
             with k3:
                 st.markdown(
@@ -407,7 +404,7 @@ def render_home_dashboard_page(ctx: AppContext) -> None:
                     unsafe_allow_html=True,
                 )
 
-            st.markdown("<div style='height: 0.55rem;'></div>", unsafe_allow_html=True)
+            st.markdown("<div class='mg-gap-md'></div>", unsafe_allow_html=True)
             db_b1, db_b2 = st.columns(2, gap="small")
             with db_b1:
                 if st.button(

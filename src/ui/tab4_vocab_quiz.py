@@ -117,10 +117,10 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
                         st.rerun()
 
     if not vocab_list:
-        st.info("단어장이 비어 있습니다. **[🔍 단어·숙어 검색]**이나 **[📝 기출 어휘 모아보기]**에서 단어를 저장해 보세요!")
+        st.info("단어장이 비어 있습니다. **[사전]**이나 **[기출 어휘]**에서 단어를 저장해 보세요!")
         return
 
-    fc1, fc2, fc3 = st.columns([1.2, 1.5, 1.0])
+    fc1, fc2, fc3 = st.columns([1.2, 1.5, 1.0], vertical_alignment="bottom")
     with fc1:
         status_filter = st.selectbox(
             "암기 상태 필터",
@@ -134,7 +134,6 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
             key="tab4_wb_search",
         ).strip().lower()
     with fc3:
-        st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
         blind_mode = st.toggle(":material/visibility_off: 뜻 가리기", value=False, key="tab4_wb_blind_mode")
 
     filtered: list[UserVocabItem] = []
@@ -448,7 +447,7 @@ def _render_vocab_quiz_fragment(ctx: AppContext) -> None:
 
     # 4지선다 객관식 테스트 모드
     max_q_cnt = min(20, len(pool))
-    tc1, tc2 = st.columns([1.4, 1.0])
+    tc1, tc2 = st.columns([1.4, 1.0], vertical_alignment="bottom")
     with tc1:
         n_quiz = int(
             st.number_input(
@@ -461,7 +460,6 @@ def _render_vocab_quiz_fragment(ctx: AppContext) -> None:
             )
         )
     with tc2:
-        st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
         start_quiz_btn = st.button(":material/casino: 새 4지선다 시험지 생성", type="primary", key="tab4_mc_gen_btn", width="stretch")
 
     if (
