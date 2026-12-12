@@ -25,11 +25,10 @@ def _format_bytes_human(num_bytes: int | float) -> str:
 
 
 def _render_server_storage_admin_section(ctx: AppContext) -> None:
-    hdr_c1, hdr_c2 = st.columns([3.5, 1])
+    hdr_c1, hdr_c2 = st.columns([3.5, 1], vertical_alignment="center")
     with hdr_c1:
         st.subheader("💾 서버 저장공간 & 앱 DB 용량 모니터링")
     with hdr_c2:
-        st.markdown("<div style='height: 0.45rem;'></div>", unsafe_allow_html=True)
         refresh_storage = st.button("🔄 용량 새로고침", key="admin_refresh_storage_btn", width="stretch")
 
     stats = ctx.storage.get_server_storage_stats(force_refresh=bool(refresh_storage))
@@ -184,11 +183,10 @@ def _get_cached_git_status_snapshot(repo_dir_str: str) -> dict[str, Any]:
 
 def _render_server_git_update_admin_section() -> None:
     repo_dir = Path(__file__).resolve().parents[2]
-    hdr_c1, hdr_c2 = st.columns([3.5, 1])
+    hdr_c1, hdr_c2 = st.columns([3.5, 1], vertical_alignment="center")
     with hdr_c1:
         st.subheader("🔄 서버 Git 상태 확인 · 원클릭 동기화")
     with hdr_c2:
-        st.markdown("<div style='height: 0.45rem;'></div>", unsafe_allow_html=True)
         check_remote = st.button("🔍 최신 상태 확인", key="admin_git_check_btn", width="stretch")
 
     if check_remote:

@@ -288,7 +288,7 @@ def render_exam_audit_workbench(
         st.markdown(f"### 🔎 회차 정밀 검수 워크벤치: `{exam_name}` ({subj} · {len(exam_recs)}문항)")
 
         # 4종 조치 액션 바
-        rc1, rc2, rc3, rc4 = st.columns([1.4, 1.1, 1.1, 1.2])
+        rc1, rc2, rc3, rc4 = st.columns([1.4, 1.1, 1.1, 1.2], vertical_alignment="bottom")
         with rc1:
             ai_scope_mode = st.radio(
                 "L2 AI 대조 대상",
@@ -310,7 +310,6 @@ def render_exam_audit_workbench(
             )
         with rc2:
             exam_fix_cnt = sum(1 for i in exam_active if i.auto_fixable)
-            st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
             if st.button(
                 f"✨ 이 회차 자동 보정 ({exam_fix_cnt}건)",
                 key=f"admin_audit_exam_fix_{exam_uid}",
@@ -330,7 +329,6 @@ def render_exam_audit_workbench(
                 )
                 st.rerun()
         with rc3:
-            st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
             pinpoint_btn = st.button(
                 f"🔄 결함 문항 재태깅 ({len(flagged_q_nums)})",
                 key=f"admin_audit_pinpoint_retag_{exam_uid}",
@@ -338,7 +336,6 @@ def render_exam_audit_workbench(
                 width="stretch",
             )
         with rc4:
-            st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
             full_retag_btn = st.button(
                 "✂️ 누락 포함 전체 재크롭·재태깅",
                 key=f"admin_audit_full_retag_{exam_uid}",

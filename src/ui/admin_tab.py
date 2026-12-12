@@ -288,7 +288,7 @@ def _render_payment_admin_section(
 def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
     st.subheader("회원 · 결제 관리")
 
-    col_top1, col_top2 = st.columns([2, 1])
+    col_top1, col_top2 = st.columns([2, 1], vertical_alignment="bottom")
     with col_top1:
         search_q = st.text_input(
             "회원 검색 (아이디 또는 이름)",
@@ -296,7 +296,6 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
             key="admin_user_search",
         ).strip().lower()
     with col_top2:
-        st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
         if st.button("🔄 회원 목록 새로고침", width="stretch", key="admin_refresh_btn"):
             st.rerun()
 

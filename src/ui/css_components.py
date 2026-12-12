@@ -288,11 +288,6 @@ CSS_COMPONENTS: str = """
     font-size: clamp(0.92rem, 1.38vw, 1rem);
     line-height: 1.65;
     color: var(--glass-navy);
-    transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-.rewritten-choice:hover {
-    border-color: var(--glass-blue);
-    background: rgba(var(--mg-blue-rgb), 0.09);
 }
 .visual-term-note {
     background: var(--mg-amber-50);
@@ -413,5 +408,295 @@ img {
         min-width: min(100%, 280px) !important;
         flex: 1 1 280px !important;
     }
+}
+
+
+/* ══ 공통 위젯 다듬기 (UI 세부 다듬기: 색·글꼴·유리 카드 유지, 크기·간격·위계만) ══ */
+
+/* 페이지 머리: Streamlit 기본 h1 크기(약 2.75rem)가 덮어쓰던 제목을 의도한 크기로, 카드 높이 축소 */
+.tds-page-header {
+    padding: 0.8rem 1.15rem;
+    margin-bottom: 0.85rem;
+}
+.tds-page-header h1.tds-page-title {
+    font-size: clamp(1.3rem, 2vw, 1.6rem) !important;
+    font-weight: 800 !important;
+    line-height: 1.28 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    letter-spacing: -0.025em;
+}
+.tds-page-header .tds-page-subtitle { margin-top: 0.25rem; }
+.tds-page-header h1.tds-page-title a,
+.tds-page-header [data-testid="stHeaderActionElements"] { display: none !important; }
+
+/* 본문 제목 위계: h2 > h3(subheader) > h4 > h5, 캡션 */
+[data-testid="stMain"] [data-testid="stMarkdownContainer"] h2 {
+    font-size: 1.3rem; font-weight: 800; padding: 0.35rem 0 0.4rem 0; letter-spacing: -0.02em;
+}
+[data-testid="stMain"] [data-testid="stMarkdownContainer"] h3,
+[data-testid="stMain"] [data-testid="stHeading"] h3 {
+    font-size: 1.15rem; font-weight: 800; padding: 0.3rem 0 0.35rem 0; letter-spacing: -0.02em;
+}
+[data-testid="stMarkdownContainer"] h4 {
+    font-size: 1.02rem; font-weight: 700; padding: 0.25rem 0 0.3rem 0;
+}
+[data-testid="stMarkdownContainer"] h5 {
+    font-size: 0.94rem; font-weight: 700; padding: 0.2rem 0 0.25rem 0;
+}
+[data-testid="stCaptionContainer"],
+[data-testid="stCaptionContainer"] p {
+    color: var(--mg-ink-soft);
+    font-size: 0.8rem;
+    line-height: 1.5;
+}
+[data-testid="stMarkdownContainer"] hr,
+hr {
+    margin: 0.9rem 0 !important;
+    border: none !important;
+    border-top: 1px solid rgba(var(--mg-navy-rgb), 0.08) !important;
+}
+
+/* 위젯 라벨: 같은 크기·굵기 */
+[data-testid="stWidgetLabel"] p,
+[data-testid="stWidgetLabel"] label {
+    font-size: 0.84rem !important;
+    font-weight: 600 !important;
+    color: var(--mg-slate-700) !important;
+}
+
+/* 버튼: 높이 40px·모서리 12px로 통일, 아이콘과 글자 가운데 정렬 */
+.stButton > button, .stDownloadButton > button,
+[data-testid="stFormSubmitButton"] > button,
+[data-testid="stPopover"] > div > button,
+.stLinkButton > a {
+    min-height: 40px;
+    border-radius: 12px !important;
+    font-weight: 600 !important;
+    gap: 0.4rem;
+    align-items: center;
+}
+.stButton > button p, .stDownloadButton > button p,
+[data-testid="stFormSubmitButton"] > button p,
+[data-testid="stPopover"] > div > button p {
+    font-size: 0.9rem;
+    line-height: 1.3;
+}
+.stButton > button [data-testid="stIconMaterial"],
+.stDownloadButton > button [data-testid="stIconMaterial"],
+[data-testid="stFormSubmitButton"] > button [data-testid="stIconMaterial"],
+[data-testid="stPopover"] > div > button [data-testid="stIconMaterial"] {
+    font-size: 1.12rem;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+}
+[data-testid="stFormSubmitButton"] > button[kind="secondary"],
+[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-secondaryFormSubmit"],
+.stLinkButton > a {
+    background: rgba(var(--mg-white-rgb), 0.78) !important;
+    color: var(--glass-navy) !important;
+    border: 1px solid rgba(var(--mg-navy-rgb), 0.09) !important;
+    box-shadow: 0 2px 8px rgba(var(--mg-navy-rgb), 0.04) !important;
+}
+[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-primaryFormSubmit"] {
+    background: linear-gradient(135deg, var(--mg-blue-light) 0%, var(--mg-blue) 100%) !important;
+    color: var(--mg-white) !important;
+    border: 1px solid rgba(var(--mg-white-rgb), 0.28) !important;
+    box-shadow: 0 6px 16px rgba(var(--mg-blue-rgb), 0.24) !important;
+}
+.stButton > button:disabled, .stDownloadButton > button:disabled,
+[data-testid="stFormSubmitButton"] > button:disabled {
+    opacity: 0.55;
+    box-shadow: none !important;
+    transform: none !important;
+}
+.stButton > button[kind="tertiary"],
+.stButton > button[data-testid="stBaseButton-tertiary"] {
+    min-height: 32px;
+    font-weight: 600 !important;
+    color: var(--mg-blue) !important;
+}
+
+/* 입력창·선택 상자·숫자·날짜: 높이·모서리 통일 */
+[data-baseweb="input"],
+[data-baseweb="base-input"],
+[data-baseweb="select"] > div,
+[data-testid="stNumberInputContainer"],
+[data-testid="stDateInput"] [data-baseweb="input"] {
+    border-radius: 12px !important;
+    min-height: 40px;
+}
+[data-testid="stNumberInputContainer"] [data-baseweb="input"],
+[data-testid="stNumberInputContainer"] [data-baseweb="base-input"] {
+    border-radius: 12px 0 0 12px !important;
+}
+.stTextArea textarea {
+    border-radius: 12px !important;
+    line-height: 1.55;
+}
+[data-baseweb="input"] input::placeholder,
+.stTextArea textarea::placeholder {
+    color: var(--mg-ink-faint) !important;
+    opacity: 1;
+}
+[data-baseweb="tag"] {
+    border-radius: 999px !important;
+    background: rgba(var(--mg-blue-rgb), 0.11) !important;
+    color: var(--mg-blue-dark) !important;
+}
+[data-baseweb="tag"] span { color: var(--mg-blue-dark) !important; }
+[data-baseweb="popover"] ul[role="listbox"] {
+    border-radius: 12px !important;
+}
+
+/* 분절 탭(segmented control): 선택한 칸은 흰 면 + 파란 글자, 칸 높이 통일 */
+[data-testid="stButtonGroup"] {
+    margin-bottom: 0.35rem;
+    max-width: 100%;
+}
+[data-testid="stButtonGroup"] button {
+    min-height: 34px;
+    border-radius: 10px !important;
+    border-color: transparent !important;
+    background: transparent !important;
+    color: var(--mg-ink-sub) !important;
+    font-weight: 600 !important;
+    box-shadow: none !important;
+}
+[data-testid="stButtonGroup"] button:hover {
+    color: var(--mg-navy) !important;
+    background: rgba(var(--mg-white-rgb), 0.6) !important;
+}
+[data-testid="stButtonGroup"] button[aria-checked="true"],
+[data-testid="stButtonGroup"] button[data-selected="true"] {
+    background: rgba(var(--mg-white-rgb), 0.96) !important;
+    color: var(--mg-blue) !important;
+    font-weight: 700 !important;
+    box-shadow: 0 2px 8px rgba(var(--mg-navy-rgb), 0.08) !important;
+}
+[data-testid="stButtonGroup"] button p { font-size: 0.88rem; }
+
+/* 탭(st.tabs): 밑줄형 유지, 글자 크기·간격·선택 색 정리 */
+.stTabs [data-baseweb="tab-list"] {
+    border-bottom: 1px solid rgba(var(--mg-navy-rgb), 0.08);
+    margin-bottom: 0.6rem;
+}
+.stTabs [data-baseweb="tab"] p { font-size: 0.9rem; }
+.stTabs [data-baseweb="tab"][aria-selected="false"] { color: var(--mg-ink-sub); }
+.stTabs [data-baseweb="tab-highlight"] { height: 2.5px; border-radius: 2px; }
+
+/* 체크박스·라디오·토글: 글자 크기 통일 */
+[data-testid="stCheckbox"] label p,
+[data-testid="stRadio"] label p,
+[data-testid="stToggle"] label p {
+    font-size: 0.9rem;
+}
+[data-testid="stRadio"] [role="radiogroup"] { gap: 0.15rem 1rem; }
+
+/* 업로드 영역: 점선 테두리 유리 면 */
+[data-testid="stFileUploaderDropzone"] {
+    background: rgba(var(--mg-white-rgb), 0.62) !important;
+    border: 1.5px dashed rgba(var(--mg-blue-rgb), 0.32) !important;
+    border-radius: 16px !important;
+    padding: 1rem 1.1rem !important;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+[data-testid="stFileUploaderDropzone"]:hover {
+    background: rgba(var(--mg-white-rgb), 0.86) !important;
+    border-color: rgba(var(--mg-blue-rgb), 0.55) !important;
+}
+[data-testid="stFileUploaderDropzoneInstructions"] span,
+[data-testid="stFileUploaderDropzoneInstructions"] small {
+    color: var(--mg-ink-soft);
+}
+[data-testid="stFileUploaderDropzone"] button {
+    border-radius: 10px !important;
+    min-height: 36px;
+}
+
+/* 알림·경고 상자: 모서리·여백 통일, 연달아 놓일 때 간격 */
+[data-testid="stAlert"] {
+    margin-bottom: 0.15rem;
+}
+[data-testid="stAlertContainer"] {
+    border-radius: 14px !important;
+    padding: 0.7rem 0.95rem !important;
+    line-height: 1.55;
+}
+[data-testid="stAlertContainer"] p { font-size: 0.9rem; }
+[data-testid="stAlertContainer"] [data-testid="stIconMaterial"],
+[data-testid="stAlertContentInfo"] [data-testid="stIconMaterial"] { font-size: 1.15rem; }
+
+/* 표·데이터 편집기: 둥근 테두리 틀, HTML 표 머리줄 */
+[data-testid="stDataFrame"],
+[data-testid="stDataEditor"] {
+    border: 1px solid rgba(var(--mg-navy-rgb), 0.08);
+    border-radius: 14px;
+    overflow: hidden;
+    background: rgba(var(--mg-white-rgb), 0.7);
+}
+[data-testid="stTable"] table,
+[data-testid="stMarkdownContainer"] table {
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1px solid rgba(var(--mg-navy-rgb), 0.08);
+    border-radius: 12px;
+    overflow: hidden;
+    font-size: 0.86rem;
+}
+[data-testid="stTable"] th,
+[data-testid="stMarkdownContainer"] table th {
+    background: rgba(var(--mg-mist-rgb), 0.9) !important;
+    color: var(--mg-slate-700) !important;
+    font-weight: 700 !important;
+    font-size: 0.8rem;
+    border-bottom: 1px solid rgba(var(--mg-navy-rgb), 0.08) !important;
+}
+[data-testid="stTable"] td,
+[data-testid="stMarkdownContainer"] table td {
+    border-color: rgba(var(--mg-navy-rgb), 0.06) !important;
+}
+
+/* 지표(st.metric) */
+[data-testid="stMain"] [data-testid="stMetricLabel"] p {
+    font-size: 0.8rem; font-weight: 600; color: var(--mg-ink-sub);
+}
+[data-testid="stMain"] [data-testid="stMetricValue"] {
+    font-size: clamp(1.35rem, 2vw, 1.7rem); font-weight: 800; font-variant-numeric: tabular-nums;
+}
+
+/* 접는 칸(expander) 머리 */
+[data-testid="stExpander"] details summary {
+    padding: 0.62rem 0.9rem;
+    border-radius: 16px;
+}
+[data-testid="stExpander"] details summary p {
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+[data-testid="stExpander"] details summary:hover p { color: var(--mg-blue); }
+[data-testid="stExpander"] details summary [data-testid="stIconMaterial"] { color: var(--mg-ink-soft); }
+
+/* 로딩: 진행 막대·스피너·상태 상자 */
+[data-testid="stProgress"] > div > div {
+    border-radius: 999px;
+}
+[data-testid="stProgress"] [role="progressbar"] > div > div {
+    border-radius: 999px;
+}
+[data-testid="stSpinner"] {
+    color: var(--mg-ink-sub);
+    font-size: 0.88rem;
+}
+[data-testid="stStatusWidget"] { color: var(--mg-ink-soft); }
+[data-testid="stExpander"]:has([data-testid="stStatusIcon"]) {
+    border-radius: 14px !important;
+}
+
+/* 코드 조각(계좌번호 등) */
+[data-testid="stCode"] pre,
+[data-testid="stCodeBlock"] pre {
+    border-radius: 12px !important;
 }
 """

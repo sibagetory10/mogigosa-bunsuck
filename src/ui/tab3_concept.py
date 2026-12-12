@@ -81,7 +81,7 @@ def _render_ncic_curriculum_manager(key_prefix: str = "ncic", ctx: AppContext | 
             st.caption("🔒 공식 교육과정 기준표 동기화 · PDF 반영 · 초기화는 최고 관리자(ADMIN) 전용입니다.")
             return
 
-        auto_c1, auto_c2 = st.columns([2.2, 1.4])
+        auto_c1, auto_c2 = st.columns([2.2, 1.4], vertical_alignment="bottom")
         with auto_c1:
             auto_cats = st.multiselect(
                 "웹에서 자동 불러올 교과 (교육부 고시 제2022-33호 공식 원문)",
@@ -90,7 +90,6 @@ def _render_ncic_curriculum_manager(key_prefix: str = "ncic", ctx: AppContext | 
                 key=f"{key_prefix}_moe_auto_cats",
             )
         with auto_c2:
-            st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
             if st.button(
                 "🌐 교육부 공식 원문 웹에서 자동 불러오기",
                 key=f"{key_prefix}_moe_auto_fetch_btn",

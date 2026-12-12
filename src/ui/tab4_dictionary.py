@@ -474,7 +474,7 @@ def _render_dict_search_subtab(ctx: AppContext) -> None:
         st.session_state["tab4_dict_search_input"] = pending_q
 
     with st.form("tab4_dict_search_form", border=True):
-        sc1, sc2, sc3 = st.columns([2.8, 1.3, 0.9])
+        sc1, sc2, sc3 = st.columns([2.8, 1.3, 0.9], vertical_alignment="bottom")
         with sc1:
             query_text = st.text_input(
                 "검색어 (영단어 · 숙어 · 한국어 뜻)",
@@ -482,14 +482,12 @@ def _render_dict_search_subtab(ctx: AppContext) -> None:
                 key="tab4_dict_search_input",
             )
         with sc2:
-            st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
             force_refresh = st.checkbox(
                 "캐시 무시 · AI 재조회",
                 value=False,
                 key="tab4_dict_force_refresh",
             )
         with sc3:
-            st.markdown("<div style='height: 1.45rem;'></div>", unsafe_allow_html=True)
             search_submitted = st.form_submit_button(":material/search: 검색", type="primary", width="stretch")
 
     trigger_q = pending_q or (query_text.strip() if search_submitted else "")
