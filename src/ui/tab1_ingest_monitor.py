@@ -73,7 +73,7 @@ def _render_job_card(ctx: AppContext, job: IngestJobRecord) -> None:
             if is_active:
                 with btn_cols[0]:
                     if st.button(
-                        "⏹️ 취소",
+                        ":material/stop_circle: 취소",
                         key=f"ing_cancel_{job.job_id}",
                         disabled=bool(job.cancel_requested),
                         width="stretch",
@@ -87,7 +87,7 @@ def _render_job_card(ctx: AppContext, job: IngestJobRecord) -> None:
             else:
                 if ctx.is_admin and fail_n > 0:
                     with btn_cols[0]:
-                        if st.button("🔄 재시도", key=f"ing_retry_{job.job_id}", width="stretch"):
+                        if st.button(":material/refresh: 재시도", key=f"ing_retry_{job.job_id}", width="stretch"):
                             ok, msg = mgr.retry_failed_items(job.job_id, uname, is_admin=True)
                             if ok:
                                 st.toast(msg)
@@ -95,7 +95,7 @@ def _render_job_card(ctx: AppContext, job: IngestJobRecord) -> None:
                                 st.warning(msg)
                             st.rerun()
                 with btn_cols[1]:
-                    if st.button("🗑️ 삭제", key=f"ing_del_{job.job_id}", width="stretch"):
+                    if st.button(":material/delete: 삭제", key=f"ing_del_{job.job_id}", width="stretch"):
                         ok, msg = mgr.delete_job(job.job_id, uname, is_admin=ctx.is_admin)
                         if ok:
                             st.toast(msg)
@@ -111,10 +111,10 @@ def _render_job_card(ctx: AppContext, job: IngestJobRecord) -> None:
         st.progress(overall_prog)
 
         for r_it in running_items:
-            st.caption(f"⚙️ **{r_it.display_title}** — {r_it.stage_message} ({int(r_it.progress * 100)}%)")
+            st.caption(f":material/settings: **{r_it.display_title}** — {r_it.stage_message} ({int(r_it.progress * 100)}%)")
 
         det_exp = create_lazy_expander(
-            f"📋 세부 항목 {len(job.items)}건 및 실시간 로그 보기",
+            f":material/list_alt: 세부 항목 {len(job.items)}건 및 실시간 로그 보기",
             expanded=is_active and len(job.items) <= 6,
             key=f"ing_det_exp_{job.job_id}",
         )
@@ -135,7 +135,7 @@ def _render_monitor_body(ctx: AppContext, jobs: list[IngestJobRecord]) -> None:
         target_h = str(drain_meta.get("target_hash") or "").strip()
         hash_note = f" (`{target_h}`)" if target_h else ""
         st.info(
-            f"🔄 **서버 안전 업데이트 대기 중{hash_note}** — 현재 태깅 중인 회차가 끝나면 "
+            f":material/refresh: **서버 안전 업데이트 대기 중{hash_note}** — 현재 태깅 중인 회차가 끝나면 "
             "자동으로 업데이트·재시작한 뒤 다음 회차를 이어서 처리합니다."
         )
 
@@ -150,14 +150,14 @@ def _render_monitor_body(ctx: AppContext, jobs: list[IngestJobRecord]) -> None:
     with hdr_l:
         if active_jobs:
             st.markdown(
-                f"#### 🛰️ 백그라운드 기출 수집 작업 현황 (진행 중 **{len(active_jobs)}건** · "
+                f"#### :material/satellite_alt: 백그라운드 기출 수집 작업 현황 (진행 중 **{len(active_jobs)}건** · "
                 "창을 닫거나 새로고침해도 서버에서 계속 처리됩니다)"
             )
         else:
-            st.markdown("#### 🛰️ 최근 백그라운드 기출 수집 기록")
+            st.markdown("#### :material/satellite_alt: 최근 백그라운드 기출 수집 기록")
     with hdr_r:
         if finished_jobs:
-            if st.button("🧹 완료 기록 정리", key="ing_clear_finished_btn", width="stretch"):
+            if st.button(":material/cleaning_services: 완료 기록 정리", key="ing_clear_finished_btn", width="stretch"):
                 mgr = get_ingest_queue_manager(ctx.storage, api_key=ctx.creds.gemini_api_key)
                 uname = ctx.current_user.username if ctx.current_user is not None else ""
                 removed = mgr.clear_finished_jobs(uname, is_admin=ctx.is_admin)
@@ -214,7 +214,7 @@ def render_partial_exams_diagnostic_banner(
     can_contribute = can_contribute_shared_db(ctx.current_user)
 
     with st.expander(
-        f"⚠️ 부분 태깅(일부 문항 누락) 감지된 회차 **{len(partials)}개** — 클릭해 확인·전체 재태깅",
+        f":material/warning: 부분 태깅(일부 문항 누락) 감지된 회차 **{len(partials)}개** — 클릭해 확인·전체 재태깅",
         expanded=False,
     ):
         st.caption(
@@ -244,17 +244,17 @@ def render_partial_exams_diagnostic_banner(
             c_l, c_r = st.columns([2.7, 1.3])
             with c_l:
                 st.write(
-                    f"⚠️ **[{info.subject_category}] {info.exam_name}** — "
+                    f":material/warning: **[{info.subject_category}] {info.exam_name}** — "
                     f"저장 **{info.saved_count}/{info.expected_count}문항** (누락: {missing_preview}{suffix})"
                 )
             with c_r:
                 if in_queue:
-                    st.caption("⏳ 백그라운드 재태깅 중")
+                    st.caption(":material/hourglass_top: 백그라운드 재태깅 중")
                 elif not has_both_pdfs:
                     st.caption("원본 PDF 없음 · 재업로드/크롤링 필요")
                 elif can_contribute:
                     if st.button(
-                        "🔄 전체 재태깅",
+                        ":material/refresh: 전체 재태깅",
                         key=f"partial_retag_btn_{idx}_{info.exam_name}",
                         width="stretch",
                     ):
@@ -270,13 +270,13 @@ def render_partial_exams_diagnostic_banner(
                         )
                         st.session_state["tab1_pending_main_view_mode"] = "PDF 수집"
                         st.session_state["tab1_ingest_flash"] = (
-                            f"🔄 `{info.exam_name}` 전체 재태깅이 백그라운드 대기열에 등록되었습니다."
+                            f":material/refresh: `{info.exam_name}` 전체 재태깅이 백그라운드 대기열에 등록되었습니다."
                         )
                         st.rerun()
 
         if can_contribute and len(recoverable) >= 2:
             if st.button(
-                f"🚀 복구 가능한 부분 누락 {len(recoverable)}개 회차 일괄 백그라운드 재태깅",
+                f":material/rocket_launch: 복구 가능한 부분 누락 {len(recoverable)}개 회차 일괄 백그라운드 재태깅",
                 type="primary",
                 key="partial_retag_all_btn",
             ):
@@ -292,6 +292,6 @@ def render_partial_exams_diagnostic_banner(
                 )
                 st.session_state["tab1_pending_main_view_mode"] = "PDF 수집"
                 st.session_state["tab1_ingest_flash"] = (
-                    f"🔄 부분 누락 {len(recoverable)}건 일괄 재태깅이 백그라운드 대기열에 등록되었습니다."
+                    f":material/refresh: 부분 누락 {len(recoverable)}건 일괄 재태깅이 백그라운드 대기열에 등록되었습니다."
                 )
                 st.rerun()

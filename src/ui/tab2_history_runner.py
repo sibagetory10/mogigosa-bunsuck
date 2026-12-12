@@ -102,7 +102,7 @@ def execute_history_jobs(ctx: AppContext, jobs: list[dict[str, Any]], source_sum
     user_max_jobs = get_max_batch_questions(ctx.current_user)
     if user_max_jobs is not None and len(jobs) > user_max_jobs:
         st.warning(
-            f"⚠️ 현재 등급({TIER_LABELS.get(ctx.current_user.tier, ctx.current_user.tier)})은 1회 실행당 최대 **{user_max_jobs}문항**까지만 생성됩니다. "
+            f":material/warning: 현재 등급({TIER_LABELS.get(ctx.current_user.tier, ctx.current_user.tier)})은 1회 실행당 최대 **{user_max_jobs}문항**까지만 생성됩니다. "
             f"(요청 {len(jobs)}건 중 앞의 {user_max_jobs}문항만 실행)"
         )
         jobs = jobs[:user_max_jobs]
@@ -121,7 +121,7 @@ def execute_history_jobs(ctx: AppContext, jobs: list[dict[str, Any]], source_sum
     prog = st.progress(0.0)
     stat = st.empty()
     tier_hint = "Flex 50% 할인" if total >= 3 else "Standard 즉시 응답"
-    stat.info(f"📜 한국사 연표 변형 {total}문항 출제·검수 중 ({tier_hint})...")
+    stat.info(f":material/history: 한국사 연표 변형 {total}문항 출제·검수 중 ({tier_hint})...")
     assembled: list[dict[str, Any]] = []
     ok_results: list[Any] = []
     errors: dict[int, str] = {}
@@ -129,7 +129,7 @@ def execute_history_jobs(ctx: AppContext, jobs: list[dict[str, Any]], source_sum
     try:
         def _on_progress(done: int, tot: int) -> None:
             prog.progress(min(1.0, done / max(1, tot)))
-            stat.info(f"📜 한국사 연표 변형 출제·검수 중 ({done}/{tot})...")
+            stat.info(f":material/history: 한국사 연표 변형 출제·검수 중 ({done}/{tot})...")
 
         with _usage_scope(ctx):
             results, errors = generate_batch_history_questions(
@@ -163,9 +163,9 @@ def execute_history_jobs(ctx: AppContext, jobs: list[dict[str, Any]], source_sum
         t_label = jobs[idx].get("target_type")
         if is_held_error_message(err):
             # 검수·생성 모델 호출 오류(429/503 등): 문항 결함이 아니므로 다시 시도하면 대부분 생성된다.
-            st.warning(f"⏸️ [{t_label}] 검수 보류(일시적 AI 호출 오류, 크레딧 환불) — 잠시 뒤 다시 시도해 주세요. {err.removeprefix(HELD_PREFIX).strip()}")
+            st.warning(f":material/pause_circle: [{t_label}] 검수 보류(일시적 AI 호출 오류, 크레딧 환불) — 잠시 뒤 다시 시도해 주세요. {err.removeprefix(HELD_PREFIX).strip()}")
         else:
-            st.error(f"❌ [{t_label}] 품질 검수 탈락: {err}")
+            st.error(f":material/cancel: [{t_label}] 품질 검수 탈락: {err}")
     if not assembled:
         st.warning("생성된 한국사 변형 문항이 없습니다. (선예치 크레딧 전액 자동 환불됨)")
         return
@@ -205,7 +205,7 @@ def execute_history_jobs(ctx: AppContext, jobs: list[dict[str, Any]], source_sum
         ctx.current_user.username if ctx.current_user is not None else "",
         charged=actual,
     )
-    done_msg = f"🎯 총 {len(assembled)}문항의 한국사 연표 변형 문제 출제가 완료되었습니다.{rem_msg}"
+    done_msg = f":material/track_changes: 총 {len(assembled)}문항의 한국사 연표 변형 문제 출제가 완료되었습니다.{rem_msg}"
     if ctx.pages and "solve" in ctx.pages:
         st.session_state["solve_flash_banner"] = done_msg
         navigate_to(ctx, "solve")

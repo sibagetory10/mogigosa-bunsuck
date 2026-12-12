@@ -53,7 +53,7 @@ def _render_question_tag_details(
             st.markdown("**핵심 어휘 (`key_vocabulary`)**")
             render_chips(vocab_list, variant="amber")
         if passage_txt:
-            with st.expander("📖 추출된 영어 지문 원문 (`passage_text`) 보기", expanded=False):
+            with st.expander(":material/menu_book: 추출된 영어 지문 원문 (`passage_text`) 보기", expanded=False):
                 st.markdown(
                     f"<div class='eng-given-box' style='white-space:pre-wrap;'>{_html.escape(passage_txt)}</div>",
                     unsafe_allow_html=True,
@@ -61,7 +61,7 @@ def _render_question_tag_details(
         st.write(f"**공식 해설 요약:** {rec.official_explanation}")
 
         if allow_edit:
-            with st.expander("✏️ 영어 유형·주제·지문 원문·정답 빠른 수정", expanded=False):
+            with st.expander(":material/edit: 영어 유형·주제·지문 원문·정답 빠른 수정", expanded=False):
                 ec1, ec2, ec3 = st.columns([1.2, 1.8, 0.8])
                 with ec1:
                     new_eng_type = st.text_input(
@@ -87,7 +87,7 @@ def _render_question_tag_details(
                     height=130,
                     key=f"{key_prefix}_edit_eng_passage_{rec.id}",
                 )
-                if st.button("💾 영어 문항 수정 저장", key=f"{key_prefix}_save_eng_edit_{rec.id}"):
+                if st.button(":material/save: 영어 문항 수정 저장", key=f"{key_prefix}_save_eng_edit_{rec.id}"):
                     all_recs = storage.load_db()
                     for r in all_recs:
                         if r.id == rec.id:
@@ -142,10 +142,10 @@ def _render_question_tag_details(
                 exam_name=rec.exam_name,
             )
             if p_img_bytes:
-                with st.expander(f"🖼️ 분리된 공통 지문 이미지 (`{grp_id or p_img_fn}`) 보기", expanded=False):
+                with st.expander(f":material/image: 분리된 공통 지문 이미지 (`{grp_id or p_img_fn}`) 보기", expanded=False):
                     st.image(p_img_bytes, caption=f"[{grp_id}] 공통 지문", width="stretch")
         if passage_txt:
-            with st.expander("📖 추출된 국어 지문 원문 (`passage_text`) 보기", expanded=False):
+            with st.expander(":material/menu_book: 추출된 국어 지문 원문 (`passage_text`) 보기", expanded=False):
                 st.markdown(
                     f"<div class='eng-given-box' style='white-space:pre-wrap;'>{_html.escape(passage_txt)}</div>",
                     unsafe_allow_html=True,
@@ -153,7 +153,7 @@ def _render_question_tag_details(
         st.write(f"**공식 해설 요약:** {rec.official_explanation}")
 
         if allow_edit:
-            with st.expander("✏️ 국어 갈래·유형·주제·지문 원문·정답 빠른 수정", expanded=False):
+            with st.expander(":material/edit: 국어 갈래·유형·주제·지문 원문·정답 빠른 수정", expanded=False):
                 kc1, kc2, kc3 = st.columns([1.2, 1.8, 0.8])
                 with kc1:
                     new_kor_type = st.text_input(
@@ -179,7 +179,7 @@ def _render_question_tag_details(
                     height=140,
                     key=f"{key_prefix}_edit_kor_passage_{rec.id}",
                 )
-                if st.button("💾 국어 문항 수정 저장", key=f"{key_prefix}_save_kor_edit_{rec.id}"):
+                if st.button(":material/save: 국어 문항 수정 저장", key=f"{key_prefix}_save_kor_edit_{rec.id}"):
                     all_recs = storage.load_db()
                     for r in all_recs:
                         if r.id == rec.id:
@@ -213,7 +213,7 @@ def _render_question_tag_details(
     if getattr(rec, "needs_review", False):
         notes = getattr(rec, "review_notes", []) or []
         note_txt = " / ".join(notes) if notes else "2022 개정 기준표와 불일치 의심 항목입니다."
-        st.warning(f"⚠️ **검토 필요 (할루시네이션·모순 점검):** {note_txt}")
+        st.warning(f":material/warning: **검토 필요 (할루시네이션·모순 점검):** {note_txt}")
 
     std_code = (getattr(rec, "standard_code", "") or "").strip()
     std_codes = [c for c in (getattr(rec, "standard_codes", []) or []) if c]
@@ -249,7 +249,7 @@ def _render_question_tag_details(
     st.write(f"**공식 해설 요약:** {rec.official_explanation}")
 
     if allow_edit:
-        with st.expander("✏️ 2022 과목·최저 학년·성취기준 빠른 수정", expanded=False):
+        with st.expander(":material/edit: 2022 과목·최저 학년·성취기준 빠른 수정", expanded=False):
             official_subjs = [s["name"] for s in get_official_subjects_for_category(rec.subject_category)]
             if rec.curriculum_subject and rec.curriculum_subject not in official_subjs:
                 official_subjs = [rec.curriculum_subject] + official_subjs
@@ -289,7 +289,7 @@ def _render_question_tag_details(
                     value=grade_ev,
                     key=f"{key_prefix}_edit_ev_{rec.id}",
                 )
-            if st.button("💾 수정 저장 (검토 완료 처리)", key=f"{key_prefix}_save_edit_{rec.id}"):
+            if st.button(":material/save: 수정 저장 (검토 완료 처리)", key=f"{key_prefix}_save_edit_{rec.id}"):
                 parsed_stds = [
                     re.sub(r"[\[\]\s]+", "", tok)
                     for tok in new_std_str.split(",")
@@ -420,7 +420,7 @@ def _render_exam_coverage_board(ctx: AppContext, db_records: Sequence[QuestionRe
     ]
 
     with st.expander(
-        f"📋 기출 DB 등록 현황 & 추천 미등록 기출 보기 (등록 {len(registered_map)}회차 · 추천 미등록 {len(missing_all)}건)",
+        f":material/list_alt: 기출 DB 등록 현황 & 추천 미등록 기출 보기 (등록 {len(registered_map)}회차 · 추천 미등록 {len(missing_all)}건)",
         expanded=True,
     ):
         fc1, fc2, fc3 = st.columns(3)
@@ -465,13 +465,13 @@ def _render_exam_coverage_board(ctx: AppContext, db_records: Sequence[QuestionRe
 
         col_reg, col_miss = st.columns(2)
         with col_reg:
-            st.markdown(f"**✅ 이미 등록된 기출 ({len(reg_rows)}회차)**")
+            st.markdown(f"**:material/check_circle: 이미 등록된 기출 ({len(reg_rows)}회차)**")
             if reg_rows:
                 st.dataframe(reg_rows, hide_index=True, width="stretch", height=240)
             else:
                 st.info("해당 조건으로 등록된 기출이 아직 없습니다.")
         with col_miss:
-            st.markdown(f"**📌 추천 미등록 기출 ({len(miss_rows)}건)**")
+            st.markdown(f"**:material/push_pin: 추천 미등록 기출 ({len(miss_rows)}건)**")
             if miss_rows:
                 st.dataframe(miss_rows, hide_index=True, width="stretch", height=240)
             else:

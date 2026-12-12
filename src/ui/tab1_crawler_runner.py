@@ -183,7 +183,7 @@ def _process_downloaded_pair(
                 "message": "이미 DB에 등록된 회차(표지 AI 판독 전 중복 건너뜀)",
             }
 
-    item_status.info(f"🔍 `{pair.prob_filename}` 표지 메타데이터 판독 중...")
+    item_status.info(f":material/search: `{pair.prob_filename}` 표지 메타데이터 판독 중...")
     item_prog.progress(0.15)
     norm_exam_name, subj_cat = _resolve_cover_for_exam_pair(
         pair,
@@ -205,7 +205,7 @@ def _process_downloaded_pair(
             "message": "이미 DB에 등록된 회차(중복 건너뜀)",
         }
 
-    item_status.info(f"✂️ `{norm_exam_name}` 2단 편집 분석 및 문항 크롭 중...")
+    item_status.info(f":material/content_cut: `{norm_exam_name}` 2단 편집 분석 및 문항 크롭 중...")
     item_prog.progress(0.25)
     crops, _, _ = _crop_single_exam_pdf(
         pair.prob_bytes,
@@ -381,12 +381,12 @@ def run_one_stop_crawl_ingest(
             overall_prog.progress(idx / total_n)
             continue
 
-        overall_status.info(f"🌐 **[{idx}/{total_n}]** `{item.title}` 다운로드 및 원스톱 처리 중...")
+        overall_status.info(f":material/language: **[{idx}/{total_n}]** `{item.title}` 다운로드 및 원스톱 처리 중...")
         item_prog.progress(0.05)
         _append_log(f"--- [{idx}/{total_n}] {item.title} ({item.source.upper()}) ---")
 
         try:
-            item_status.info("⬇️ 원격 모의고사 PDF 다운로드 및 홀수형 검증 중...")
+            item_status.info(":material/download: 원격 모의고사 PDF 다운로드 및 홀수형 검증 중...")
             pairs = download_crawled_item(item, max_bytes=max_pdf_bytes, timeout_sec=35)
             _append_log(f"📥 다운로드 완료 ({len(pairs)}개 세트)")
             for p_idx, pair in enumerate(pairs, start=1):
@@ -426,7 +426,7 @@ def run_one_stop_crawl_ingest(
         if idx < total_n and not quota_exhausted:
             time.sleep(0.3)
 
-    overall_status.success(f"🏁 웹 크롤링 선택 항목 {total_n}건 원스톱 처리 완료!")
+    overall_status.success(f":material/flag: 웹 크롤링 선택 항목 {total_n}건 원스톱 처리 완료!")
     item_status.empty()
     st.session_state["tab1_crawler_last_summary"] = summary
     return summary
@@ -441,7 +441,7 @@ def render_crawler_run_summary() -> None:
     skip_cnt = sum(1 for r in summary if r["status"] == "skipped")
     fail_cnt = sum(1 for r in summary if r["status"] == "failed")
     st.markdown(
-        f"#### 📊 웹 크롤링 원스톱 처리 결과 — ✅ 완료 **{ok_cnt}건** · ⏭️ 건너뜀 **{skip_cnt}건** · ❌ 실패 **{fail_cnt}건**"
+        f"#### :material/bar_chart: 웹 크롤링 원스톱 처리 결과 — :material/check_circle: 완료 **{ok_cnt}건** · :material/skip_next: 건너뜀 **{skip_cnt}건** · :material/cancel: 실패 **{fail_cnt}건**"
     )
     for row in summary:
         icon = "✅" if row["status"] == "success" else ("⏭️" if row["status"] == "skipped" else "❌")

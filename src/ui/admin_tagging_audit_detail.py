@@ -83,7 +83,7 @@ def _run_pinpoint_or_full_retag(
     ans_bytes = ctx.storage.get_pdf_bytes(ans_name, subject_category=subj, exam_name=exam_name)
     if not ans_bytes:
         st.error(
-            f"🚫 `{exam_name}` 회차에 저장된 해설지 PDF가 없어 AI 재태깅을 실행할 수 없습니다."
+            f":material/block: `{exam_name}` 회차에 저장된 해설지 PDF가 없어 AI 재태깅을 실행할 수 없습니다."
         )
         return
 
@@ -113,7 +113,7 @@ def _run_pinpoint_or_full_retag(
     prog_bar = st.progress(0.05)
 
     if full_recrop and prob_bytes:
-        status_box.info("✂️ 원본 문제지 PDF에서 누락 문항 포함 전체 재크롭 중...")
+        status_box.info(":material/content_cut: 원본 문제지 PDF에서 누락 문항 포함 전체 재크롭 중...")
         fresh_crops, _, _ = _crop_single_exam_pdf(
             prob_bytes,
             use_vision_fallback=True,
@@ -217,7 +217,7 @@ def _render_issue_row_with_actions(
     with b2:
         if not is_dismissed:
             if st.button(
-                "✅ 정상 승인(무시)",
+                ":material/check_circle: 정상 승인(무시)",
                 key=f"admin_audit_dismiss_{key_suffix}",
                 width="stretch",
             ):
@@ -285,7 +285,7 @@ def render_exam_audit_workbench(
     flagged_q_nums = sorted({int(i.q_num) for i in exam_active if i.q_num is not None})
 
     with st.container(border=True):
-        st.markdown(f"### 🔎 회차 정밀 검수 워크벤치: `{exam_name}` ({subj} · {len(exam_recs)}문항)")
+        st.markdown(f"### :material/search: 회차 정밀 검수 워크벤치: `{exam_name}` ({subj} · {len(exam_recs)}문항)")
 
         # 4종 조치 액션 바
         rc1, rc2, rc3, rc4 = st.columns([1.4, 1.1, 1.1, 1.2], vertical_alignment="bottom")
@@ -302,7 +302,7 @@ def render_exam_audit_workbench(
                 key=f"admin_audit_ai_mode_{exam_uid}",
             )
             run_ai_btn = st.button(
-                "🤖 L2 AI 정밀 대조 실행",
+                ":material/smart_toy: L2 AI 정밀 대조 실행",
                 type="primary",
                 key=f"admin_audit_run_ai_{exam_uid}",
                 disabled=(ai_scope_mode == "suspect" and len(flagged_q_nums) == 0),
@@ -311,7 +311,7 @@ def render_exam_audit_workbench(
         with rc2:
             exam_fix_cnt = sum(1 for i in exam_active if i.auto_fixable)
             if st.button(
-                f"✨ 이 회차 자동 보정 ({exam_fix_cnt}건)",
+                f":material/auto_awesome: 이 회차 자동 보정 ({exam_fix_cnt}건)",
                 key=f"admin_audit_exam_fix_{exam_uid}",
                 disabled=exam_fix_cnt == 0,
                 width="stretch",
@@ -330,14 +330,14 @@ def render_exam_audit_workbench(
                 st.rerun()
         with rc3:
             pinpoint_btn = st.button(
-                f"🔄 결함 문항 재태깅 ({len(flagged_q_nums)})",
+                f":material/refresh: 결함 문항 재태깅 ({len(flagged_q_nums)})",
                 key=f"admin_audit_pinpoint_retag_{exam_uid}",
                 disabled=len(flagged_q_nums) == 0,
                 width="stretch",
             )
         with rc4:
             full_retag_btn = st.button(
-                "✂️ 누락 포함 전체 재크롭·재태깅",
+                ":material/content_cut: 누락 포함 전체 재크롭·재태깅",
                 key=f"admin_audit_full_retag_{exam_uid}",
                 width="stretch",
             )
@@ -400,7 +400,7 @@ def render_exam_audit_workbench(
         exam_scope_active = [i for i in exam_active if i.scope == "exam"]
         exam_scope_dismissed = [i for i in exam_dismissed if i.scope == "exam"] if show_dismissed else []
         if exam_scope_active or exam_scope_dismissed:
-            st.markdown("##### 📦 회차 구조 · 파일 단위 이슈")
+            st.markdown("##### :material/inventory_2: 회차 구조 · 파일 단위 이슈")
             for idx_e, iss in enumerate(exam_scope_active):
                 _render_issue_row_with_actions(
                     ctx, iss, is_dismissed=False, key_suffix=f"ex_{exam_uid}_{idx_e}"
@@ -424,7 +424,7 @@ def render_exam_audit_workbench(
 
         if fresh_patchable_qids:
             if st.button(
-                f"✅ 이 회차 AI 수정 제안 일괄 적용 ({len(fresh_patchable_qids)}문항)",
+                f":material/check_circle: 이 회차 AI 수정 제안 일괄 적용 ({len(fresh_patchable_qids)}문항)",
                 type="primary",
                 key=f"admin_audit_apply_all_ai_{exam_uid}",
             ):
@@ -481,9 +481,9 @@ def render_exam_audit_workbench(
                     continue
             display_recs.append(rec)
 
-        st.markdown(f"##### 📝 문항별 상세 검수 ({len(display_recs)}/{len(exam_recs)}문항)")
+        st.markdown(f"##### :material/edit_note: 문항별 상세 검수 ({len(display_recs)}/{len(exam_recs)}문항)")
         if not display_recs:
-            st.success("🎉 현재 필터 기준으로 결함이나 보완 필요 문항이 없습니다.")
+            st.success(":material/celebration: 현재 필터 기준으로 결함이나 보완 필요 문항이 없습니다.")
             return
 
         for rec in display_recs:
@@ -530,7 +530,7 @@ def render_exam_audit_workbench(
                     if ai_rec is not None:
                         st.markdown("---")
                         st.markdown(
-                            f"**🤖 L2 AI 정밀 대조 ({ai_rec.audited_at[:16].replace('T', ' ')})**: "
+                            f"**:material/smart_toy: L2 AI 정밀 대조 ({ai_rec.audited_at[:16].replace('T', ' ')})**: "
                             f"{_AI_VERDICT_BADGE.get(ai_rec.verdict, ai_rec.verdict)}"
                             + (" *(⚠️ 대조 이후 문항이 수정되어 만료됨)*" if ai_stale else "")
                         )
@@ -549,7 +549,7 @@ def render_exam_audit_workbench(
                             ]
                             st.dataframe(diff_rows, hide_index=True, width="stretch")
                             if st.button(
-                                "✅ 이 문항 AI 수정 제안 1클릭 적용",
+                                ":material/check_circle: 이 문항 AI 수정 제안 1클릭 적용",
                                 type="primary",
                                 key=f"admin_audit_apply_ai_{sanitize_id_part(rec.id)}",
                             ):
@@ -566,7 +566,7 @@ def render_exam_audit_workbench(
                                 )
                                 st.rerun()
 
-                    with st.expander("✏️ 문항 태그 수동 확인 · 인라인 수정 · 삭제", expanded=False):
+                    with st.expander(":material/edit: 문항 태그 수동 확인 · 인라인 수정 · 삭제", expanded=False):
                         _render_question_tag_details(
                             rec,
                             storage=ctx.storage,

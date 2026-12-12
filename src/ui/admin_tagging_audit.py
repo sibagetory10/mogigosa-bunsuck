@@ -150,10 +150,10 @@ def _build_json_report_bytes(
 def render_tagging_integrity_admin_section(ctx: AppContext) -> None:
     """관리자(ADMIN) 전용 태깅 무결성 검사 · 자동 보정 · AI 정밀 대조 허브를 렌더링한다."""
     if not ctx.is_admin or not can_admin_shared_db(ctx.current_user):
-        st.error("🚫 관리자(ADMIN) 전용 기능입니다. 접근 권한이 없습니다.")
+        st.error(":material/block: 관리자(ADMIN) 전용 기능입니다. 접근 권한이 없습니다.")
         return
 
-    st.subheader("🛡️ 태깅 무결성 검사 · 복구 센터")
+    st.subheader(":material/shield: 태깅 무결성 검사 · 복구 센터")
     st.caption(
         "기출 DB(`db.json` · 크롭 이미지 · 원본 PDF) 전 과목을 1단계(0토큰 규칙) + "
         "2단계(Gemini L2 정밀 대조)로 검증하고 원클릭 보정·재태깅합니다."
@@ -175,7 +175,7 @@ def render_tagging_integrity_admin_section(ctx: AppContext) -> None:
     act_c1, act_c2, act_c3, act_c4 = st.columns([1.4, 1.6, 0.9, 0.9])
     with act_c1:
         if st.button(
-            "🔍 전체 DB L1 즉시 스캔 (0토큰)",
+            ":material/search: 전체 DB L1 즉시 스캔 (0토큰)",
             type="primary",
             key="admin_audit_run_l1_btn",
             width="stretch",
@@ -188,7 +188,7 @@ def render_tagging_integrity_admin_section(ctx: AppContext) -> None:
 
     with act_c2:
         if st.button(
-            f"✨ 자동 보정 가능 항목 일괄 적용 ({report.auto_fixable_count}건)",
+            f":material/auto_awesome: 자동 보정 가능 항목 일괄 적용 ({report.auto_fixable_count}건)",
             key="admin_audit_batch_autofix_btn",
             disabled=report.auto_fixable_count == 0,
             width="stretch",
@@ -210,7 +210,7 @@ def render_tagging_integrity_admin_section(ctx: AppContext) -> None:
 
     with act_c3:
         st.download_button(
-            "📥 CSV",
+            ":material/download: CSV",
             data=_build_csv_report_bytes(report, audit_state, include_dismissed=True),
             file_name="tagging_integrity_report.csv",
             mime="text/csv",
@@ -219,7 +219,7 @@ def render_tagging_integrity_admin_section(ctx: AppContext) -> None:
         )
     with act_c4:
         st.download_button(
-            "📥 JSON",
+            ":material/download: JSON",
             data=_build_json_report_bytes(report, audit_state),
             file_name="tagging_integrity_report.json",
             mime="application/json",
@@ -235,11 +235,11 @@ def render_tagging_integrity_admin_section(ctx: AppContext) -> None:
     # KPI 카드
     k1, k2, k3, k4, k5 = st.columns(5)
     k1.metric("검사 대상", f"{report.total_exams}회차", delta=f"{report.total_questions:,}문항", delta_color="off")
-    k2.metric("🔴 심각 (Critical)", f"{report.critical_count:,}건")
+    k2.metric(":material/error: 심각 (Critical)", f"{report.critical_count:,}건")
     k3.metric("🟠 주의 (Warning)", f"{report.warning_count:,}건")
     k4.metric("🔵 안내 (Info)", f"{report.info_count:,}건")
     k5.metric(
-        "✨ 자동 보정 가능",
+        ":material/auto_awesome: 자동 보정 가능",
         f"{report.auto_fixable_count:,}건",
         delta=f"정상승인 {report.dismissed_count:,}건",
         delta_color="off",
@@ -325,7 +325,7 @@ def render_tagging_integrity_admin_section(ctx: AppContext) -> None:
             continue
         filtered_rows.append(row)
 
-    st.markdown(f"#### 📋 회차별 무결성 현황 ({len(filtered_rows)}/{len(report.exam_rows)}회차)")
+    st.markdown(f"#### :material/list_alt: 회차별 무결성 현황 ({len(filtered_rows)}/{len(report.exam_rows)}회차)")
     if not filtered_rows:
         st.info("선택한 필터 조건에 해당하는 회차가 없습니다.")
     else:
@@ -375,7 +375,7 @@ def render_tagging_integrity_admin_section(ctx: AppContext) -> None:
                 only_autofix=only_autofix,
             )
 
-    with st.expander(f"📜 무결성 검사 · 복구 감사 이력 (최근 {min(100, len(audit_state.history))}건)", expanded=False):
+    with st.expander(f":material/history: 무결성 검사 · 복구 감사 이력 (최근 {min(100, len(audit_state.history))}건)", expanded=False):
         if not audit_state.history:
             st.caption("아직 기록된 감사 이력이 없습니다.")
         else:

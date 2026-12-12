@@ -78,9 +78,9 @@ def _render_payment_admin_section(
             refundable_order_ids.add(app_ord.order_id)
 
     queue_title = (
-        f"💳 입금 확인 승인 대기열 (🔔 {len(pending_orders)}건 대기 중)"
+        f":material/credit_card: 입금 확인 승인 대기열 ({len(pending_orders)}건 대기 중)"
         if pending_orders
-        else "💳 입금 확인 승인 대기열 (대기 건 없음)"
+        else ":material/credit_card: 입금 확인 승인 대기열 (대기 건 없음)"
     )
     with st.expander(queue_title, expanded=bool(pending_orders)):
         if not pending_orders:
@@ -103,7 +103,7 @@ def _render_payment_admin_section(
                         )
                     with pc2:
                         if st.button(
-                            "✅ 원클릭 승인",
+                            ":material/check_circle: 원클릭 승인",
                             type="primary",
                             key=f"admin_approve_pay_{p_ord.order_id}",
                             width="stretch",
@@ -126,7 +126,7 @@ def _render_payment_admin_section(
                             label_visibility="collapsed",
                         )
                         if st.button(
-                            "❌ 반려",
+                            ":material/cancel: 반려",
                             key=f"admin_reject_pay_{p_ord.order_id}",
                             width="stretch",
                         ):
@@ -142,7 +142,7 @@ def _render_payment_admin_section(
                             )
                             st.rerun()
 
-    with st.expander(f"🧾 최근 결제 처리 내역 & 환불(승인취소) 관리 ({len(processed_orders)}건)", expanded=False):
+    with st.expander(f":material/receipt_long: 최근 결제 처리 내역 & 환불(승인취소) 관리 ({len(processed_orders)}건)", expanded=False):
         if not processed_orders:
             st.caption("아직 처리된 결제 내역이 없습니다.")
         else:
@@ -214,7 +214,7 @@ def _render_payment_admin_section(
                                 )
                                 st.rerun()
 
-    with st.expander("🏦 입금 계좌 · 송금 링크 · Discord 웹훅 설정", expanded=False):
+    with st.expander(":material/account_balance: 입금 계좌 · 송금 링크 · Discord 웹훅 설정", expanded=False):
         cur_settings = ctx.storage.load_payment_settings()
         with st.form("admin_payment_settings_form"):
             ps_enabled = st.checkbox(
@@ -252,7 +252,7 @@ def _render_payment_admin_section(
                 type="password",
                 placeholder="https://discord.com/api/webhooks/...",
             )
-            save_pay_cfg = st.form_submit_button("💾 입금 계좌 · 알림 설정 저장", type="primary", width="stretch")
+            save_pay_cfg = st.form_submit_button(":material/save: 입금 계좌 · 알림 설정 저장", type="primary", width="stretch")
 
         if save_pay_cfg:
             try:
@@ -268,13 +268,13 @@ def _render_payment_admin_section(
                     updated_at=datetime.now(KST).isoformat(timespec="seconds"),
                 )
                 ctx.storage.save_payment_settings(new_cfg)
-                st.success("✅ 입금 계좌 · 송금 링크 · Discord 알림 설정을 서버 로컬에 안전하게 저장했습니다.")
+                st.success(":material/check_circle: 입금 계좌 · 송금 링크 · Discord 알림 설정을 서버 로컬에 안전하게 저장했습니다.")
                 st.rerun()
             except Exception as exc:
                 st.error(f"설정 저장 실패: {exc}")
 
         if st.button(
-            "🔔 Discord 테스트 알림 보내기",
+            ":material/notifications: Discord 테스트 알림 보내기",
             key="admin_test_discord_webhook_btn",
             disabled=not bool((cur_settings.discord_webhook_url or "").strip()),
         ):
@@ -296,7 +296,7 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
             key="admin_user_search",
         ).strip().lower()
     with col_top2:
-        if st.button("🔄 회원 목록 새로고침", width="stretch", key="admin_refresh_btn"):
+        if st.button(":material/refresh: 회원 목록 새로고침", width="stretch", key="admin_refresh_btn"):
             st.rerun()
 
     users_list = sync_all_users_state(ctx.storage)
@@ -334,7 +334,7 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
     with st.container(border=True):
         rate_c1, rate_c2 = st.columns([2.2, 1.2])
         with rate_c1:
-            st.markdown(f"#### 💰 API 토큰 사용량 & 원화(₩) 환산 ({current_month} KST 기준)")
+            st.markdown(f"#### :material/payments: API 토큰 사용량 & 원화(₩) 환산 ({current_month} KST 기준)")
             st.caption(
                 f"적용 단가 (Gemini 3.5 Flash-Lite): "
                 f"입력 `${FLASH_LITE_INPUT_USD_PER_1M:.2f}` · "
@@ -355,7 +355,7 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
                 key="admin_include_kr_vat",
                 help="대한민국 Google Cloud / Gemini API 결제 계정(Google Cloud Korea LLC)은 환산 원화 금액에 VAT 10%가 별도 청구됩니다.",
             )
-            if st.button("🔄 환율 지금 다시 확인", key="admin_refresh_fx_btn", width="stretch"):
+            if st.button(":material/refresh: 환율 지금 다시 확인", key="admin_refresh_fx_btn", width="stretch"):
                 st.session_state["admin_force_fx_refresh"] = True
                 st.rerun()
 
@@ -490,7 +490,7 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
         key="admin_users_editor",
     )
 
-    if st.button("💾 회원 등급 변경사항 저장", type="primary", key="admin_save_tiers_btn"):
+    if st.button(":material/save: 회원 등급 변경사항 저장", type="primary", key="admin_save_tiers_btn"):
         updates = {
             row["아이디"]: row["현재 등급"]
             for row in edited_rows
@@ -500,12 +500,12 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
         if err:
             st.warning(f"{changed_cnt}명 변경됨 / 저장 경고: {err}")
         elif changed_cnt > 0:
-            st.success(f"✅ {changed_cnt}명의 회원 등급을 즉시 변경하여 `users.json`에 저장했습니다!")
+            st.success(f":material/check_circle: {changed_cnt}명의 회원 등급을 즉시 변경하여 `users.json`에 저장했습니다!")
             st.rerun()
         else:
             st.info("변경된 등급이 없습니다.")
 
-    with st.expander("🎁 관리자: 회원 보너스 크레딧 지급 · 차감", expanded=False):
+    with st.expander(":material/redeem: 관리자: 회원 보너스 크레딧 지급 · 차감", expanded=False):
         bonus_options = [u.username for u in filtered_users]
         bonus_label_map = {
             u.username: f"@{u.username} ({u.nickname} · {u.tier} · 보너스 {get_bonus_credits(u):,}C)"
@@ -536,7 +536,7 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
                 key="admin_bonus_reason_input",
             )
         if st.button(
-            "🎁 보너스 크레딧 반영하기",
+            ":material/redeem: 보너스 크레딧 반영하기",
             disabled=not (bonus_targets and bonus_delta != 0),
             key="admin_exec_bonus_credits",
         ):
@@ -550,12 +550,12 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
             if b_err:
                 st.warning(f"{b_cnt}명 반영됨 / 저장 경고: {b_err}")
             elif b_cnt > 0:
-                st.success(f"✅ {b_cnt}명에게 보너스 크레딧({bonus_delta:+,}C)을 반영하고 원장에 기록했습니다.")
+                st.success(f":material/check_circle: {b_cnt}명에게 보너스 크레딧({bonus_delta:+,}C)을 반영하고 원장에 기록했습니다.")
                 st.rerun()
             else:
                 st.info("변경된 보너스 크레딧이 없습니다.")
 
-    with st.expander("🔄 관리자: 회원 이번 달 사용 크레딧 초기화", expanded=False):
+    with st.expander(":material/refresh: 관리자: 회원 이번 달 사용 크레딧 초기화", expanded=False):
         reset_options = [u.username for u in filtered_users]
         reset_label_map = {
             u.username: f"@{u.username} ({u.nickname} · {u.tier} · 이번 달 사용 {get_used_monthly_credits(u):,}C)"
@@ -568,7 +568,7 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
             key="admin_reset_credit_select",
         )
         if st.button(
-            "🔄 선택한 회원 월간 크레딧 초기화",
+            ":material/refresh: 선택한 회원 월간 크레딧 초기화",
             disabled=not reset_targets,
             key="admin_exec_reset_credits",
         ):
@@ -580,10 +580,10 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
             if r_err:
                 st.warning(f"{r_cnt}명 초기화됨 / 저장 경고: {r_err}")
             elif r_cnt > 0:
-                st.success(f"✅ {r_cnt}명의 이번 달 사용 크레딧을 0C로 초기화했습니다.")
+                st.success(f":material/check_circle: {r_cnt}명의 이번 달 사용 크레딧을 0C로 초기화했습니다.")
                 st.rerun()
 
-    with st.expander("📜 크레딧 원장 감사 로그 (credit_ledger.jsonl · 최근 200건)", expanded=False):
+    with st.expander(":material/history: 크레딧 원장 감사 로그 (credit_ledger.jsonl · 최근 200건)", expanded=False):
         ledger_filter_u = st.text_input(
             "아이디 필터 (비워두면 전체 회원 조회)",
             placeholder="예: student01",
@@ -608,7 +608,7 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
             ]
             st.dataframe(disp_rows, hide_index=True, width="stretch")
 
-    with st.expander("🗑️ 관리자: 회원 계정 삭제", expanded=False):
+    with st.expander(":material/delete: 관리자: 회원 계정 삭제", expanded=False):
         actor_id = ctx.current_user.username if ctx.current_user is not None else ""
         deletable_users = [u for u in filtered_users if u.username != actor_id]
         if not deletable_users:
@@ -630,7 +630,7 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
                 key="admin_confirm_delete_users",
             )
             if st.button(
-                "🗑️ 선택한 계정 영구 삭제",
+                ":material/delete: 선택한 계정 영구 삭제",
                 disabled=not (del_targets and confirm_del_users),
                 key="admin_exec_delete_users",
             ):
@@ -642,7 +642,7 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
                 if del_err:
                     st.warning(f"{del_cnt}개 계정 삭제됨 / Drive 저장 경고: {del_err}")
                 elif del_cnt > 0:
-                    st.success(f"🗑️ {del_cnt}개 회원 계정을 영구 삭제했습니다.")
+                    st.success(f":material/delete: {del_cnt}개 회원 계정을 영구 삭제했습니다.")
                     if del_note:
                         st.info(del_note)
                     st.rerun()
@@ -652,7 +652,7 @@ def _render_member_and_billing_admin_section(ctx: AppContext) -> None:
 
 def _render_db_admin_hub(ctx: AppContext) -> None:
     """서버 디스크·앱 DB 용량 및 과목별 변형/분석지 캐시 풀 관리를 한 곳에 묶어 렌더링한다."""
-    st.subheader("🗄️ DB · 캐시 풀 통합 관리")
+    st.subheader(":material/inventory: DB · 캐시 풀 통합 관리")
     st.caption(
         "서버 저장공간·앱 DB 용량 모니터링과 영어/국어 변형 문제 풀 및 지문 분석지 PDF DB를 한 화면에서 관리합니다."
     )
@@ -664,11 +664,11 @@ def _render_db_admin_hub(ctx: AppContext) -> None:
         tab_eng_analysis,
     ) = create_lazy_tabs(
         [
-            "💾 DB 용량 모니터링",
-            "🔤 영어 변형 풀",
-            "📖 국어 변형 풀",
-            "📖 국어 분석지 DB",
-            "🔤 영어 분석지 DB",
+            ":material/save: DB 용량 모니터링",
+            ":material/abc: 영어 변형 풀",
+            ":material/menu_book: 국어 변형 풀",
+            ":material/menu_book: 국어 분석지 DB",
+            ":material/abc: 영어 분석지 DB",
         ],
         key="admin_db_subtabs",
     )
@@ -718,11 +718,11 @@ def format_admin_audit_tab_label(
             loader = get_l1_summary
         summary = loader(storage)
         if not isinstance(summary, dict) or "critical_count" not in summary:
-            return "🛡️ 태깅 무결성 (확인 필요)"
+            return ":material/shield: 태깅 무결성 (확인 필요)"
         crit_cnt = int(summary["critical_count"])
-        return f"🛡️ 태깅 무결성 ({crit_cnt})" if crit_cnt > 0 else "🛡️ 태깅 무결성"
+        return f":material/shield: 태깅 무결성 ({crit_cnt})" if crit_cnt > 0 else ":material/shield: 태깅 무결성"
     except Exception:
-        return "🛡️ 태깅 무결성 (확인 필요)"
+        return ":material/shield: 태깅 무결성 (확인 필요)"
 
 
 def _render_admin_panel(ctx: AppContext) -> None:

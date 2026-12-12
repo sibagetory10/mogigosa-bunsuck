@@ -124,7 +124,7 @@ def render_tab1(ctx: AppContext) -> None:
             oversized = [f.name for f in raw_all_files if int(getattr(f, "size", 0) or 0) > MAX_SHARED_UPLOAD_PDF_BYTES]
             if oversized:
                 st.error(
-                    f"🚫 파일당 최대 크기(50MB)를 초과한 PDF가 제외되었습니다: {', '.join(oversized[:5])}"
+                    f":material/block: 파일당 최대 크기(50MB)를 초과한 PDF가 제외되었습니다: {', '.join(oversized[:5])}"
                 )
                 raw_all_files = [
                     f for f in raw_all_files if int(getattr(f, "size", 0) or 0) <= MAX_SHARED_UPLOAD_PDF_BYTES
@@ -153,7 +153,7 @@ def render_tab1(ctx: AppContext) -> None:
                     f"**문제지 {len(prob_files)}개** · **해설지 {len(ans_files)}개** 자동 분리 완료"
                 )
             with sc_btn:
-                if st.button("🔄 AI 표지 다시 분류", key="tab1_resplit_btn", width="stretch"):
+                if st.button(":material/refresh: AI 표지 다시 분류", key="tab1_resplit_btn", width="stretch"):
                     raw_sig = (
                         tuple((f.name, int(getattr(f, "size", 0))) for f in raw_all_files),
                         bool(ctx.upload_gemini_key),
@@ -162,7 +162,7 @@ def render_tab1(ctx: AppContext) -> None:
                     st.rerun()
 
             if not prob_files and ans_files:
-                st.warning("⚠️ 업로드된 파일이 모두 해설지로 분류되었습니다. 문제지 PDF도 함께 선택해 주세요.")
+                st.warning(":material/warning: 업로드된 파일이 모두 해설지로 분류되었습니다. 문제지 PDF도 함께 선택해 주세요.")
 
         is_batch_queue_mode = len(prob_files) >= 2
 
@@ -210,13 +210,13 @@ def render_tab1(ctx: AppContext) -> None:
                             key=f"single_ans_map_{s_pair_hash}_{prob_file.name}",
                         )
                         if s_reasons.get(0):
-                            st.caption(f"🤖 {s_reasons[0]}")
+                            st.caption(f":material/smart_toy: {s_reasons[0]}")
                         elif s_source == "fallback" and s_err:
-                            st.caption(f"⚠️ AI 자동 매칭 일시 오류로 파일명 기준 선택됨: {s_err}")
+                            st.caption(f":material/warning: AI 자동 매칭 일시 오류로 파일명 기준 선택됨: {s_err}")
                     with sc_r:
                         st.write("")
                         if st.button(
-                            "🔄 AI 다시 매칭",
+                            ":material/refresh: AI 다시 매칭",
                             key=f"single_rematch_{s_pair_hash}",
                             width="stretch",
                         ):
@@ -245,9 +245,9 @@ def render_tab1(ctx: AppContext) -> None:
             )
 
             if st.session_state.get("ebsi_problem_bytes") and prob_file is None:
-                st.caption(f"🔗 EBSi에서 가져온 문제지 대기 중: `{active_prob_name}`")
+                st.caption(f":material/link: EBSi에서 가져온 문제지 대기 중: `{active_prob_name}`")
             if st.session_state.get("ebsi_answer_bytes") and ans_file is None:
-                st.caption(f"🔗 EBSi에서 가져온 해설지 대기 중: `{active_ans_name}`")
+                st.caption(f":material/link: EBSi에서 가져온 해설지 대기 중: `{active_ans_name}`")
 
             # 업로드 즉시 fitz + re 기반 0.05초 로컬 파싱 (API 호출 없음, file.name + file.size 변경 감지 시 강제 덮어쓰기)
             file_sig = (
@@ -301,16 +301,16 @@ def render_tab1(ctx: AppContext) -> None:
             if file_sig:
                 if meta_status == "verified_ai":
                     st.success(
-                        f"🎯 1차 텍스트 + 2차 AI 비전 표지 교차 검증 완료: **{st.session_state.get('meta_title', '')}** (필요 시 아래에서 수정 가능)"
+                        f":material/track_changes: 1차 텍스트 + 2차 AI 비전 표지 교차 검증 완료: **{st.session_state.get('meta_title', '')}** (필요 시 아래에서 수정 가능)"
                     )
                 elif meta_status == "parsed":
                     st.success(
-                        f"⚡ 1페이지 즉시 자동 인식 완료: **{st.session_state.get('meta_title', '')}** (필요 시 아래에서 바로 수정하세요)"
+                        f":material/bolt: 1페이지 즉시 자동 인식 완료: **{st.session_state.get('meta_title', '')}** (필요 시 아래에서 바로 수정하세요)"
                     )
                 elif meta_status == "scanned":
-                    st.info("🖼️ 텍스트가 없는 스캔 PDF입니다. 아래 [시행 년도 / 시행 월 / 학년 / 과목 / 회차명]을 직접 입력해 주세요.")
+                    st.info(":material/image: 텍스트가 없는 스캔 PDF입니다. 아래 [시행 년도 / 시행 월 / 학년 / 과목 / 회차명]을 직접 입력해 주세요.")
                 elif meta_status == "partial_empty":
-                    st.info("📄 1페이지 헤더 정보가 일부만 확인되어 빈칸으로 두었습니다. 아래 입력칸을 직접 채워 주세요.")
+                    st.info(":material/article: 1페이지 헤더 정보가 일부만 확인되어 빈칸으로 두었습니다. 아래 입력칸을 직접 채워 주세요.")
 
             # 분석 성공 여부와 관계없이 5개 입력칸(+대분류)은 항상 즉시 렌더링
             col_m1, col_m2, col_m3, col_m4 = st.columns(4)
@@ -355,12 +355,12 @@ def render_tab1(ctx: AppContext) -> None:
             is_duplicate_exam = bool(matched_comp is not None and not matched_comp.is_partial)
             if is_duplicate_exam:
                 st.error(
-                    f"🚫 **'{norm_input_exam}'** 모의고사는 이미 DB에 완전 등록되어 있습니다. "
+                    f":material/block: **'{norm_input_exam}'** 모의고사는 이미 DB에 완전 등록되어 있습니다. "
                     "중복 수집 방지를 위해 크롭 버튼이 비활성화되었습니다."
                 )
             elif is_partial_exam and matched_comp is not None:
                 st.warning(
-                    f"⚠️ **'{matched_comp.exam_name}'** 회차는 현재 일부분만 태깅되어 있습니다 "
+                    f":material/warning: **'{matched_comp.exam_name}'** 회차는 현재 일부분만 태깅되어 있습니다 "
                     f"({matched_comp.saved_count}/{matched_comp.expected_count}문항 · 누락 {len(matched_comp.missing_q_nums)}문항). "
                     "1단계 크롭 후 2단계에서 전체 문항을 새로 태깅해 교체합니다."
                 )
@@ -368,13 +368,13 @@ def render_tab1(ctx: AppContext) -> None:
             is_missing_answer_single = not bool(active_ans_bytes)
             if active_prob_bytes and is_missing_answer_single:
                 st.warning(
-                    "🚫 **해설지 PDF가 필요합니다.** 정답 정확도를 위해 해설지 PDF를 함께 업로드(또는 매칭)해야 1단계 크롭과 태깅을 진행할 수 있습니다."
+                    ":material/block: **해설지 PDF가 필요합니다.** 정답 정확도를 위해 해설지 PDF를 함께 업로드(또는 매칭)해야 1단계 크롭과 태깅을 진행할 수 있습니다."
                 )
 
             parse_col1, parse_col2 = st.columns([1, 1])
             with parse_col1:
                 run_crop_btn = st.button(
-                    "✂️ 1단계: 2단 편집 분석 및 고해상도 문항 크롭",
+                    ":material/content_cut: 1단계: 2단 편집 분석 및 고해상도 문항 크롭",
                     type="primary",
                     width="stretch",
                     disabled=is_duplicate_exam or is_missing_answer_single,
@@ -441,28 +441,28 @@ def render_tab1(ctx: AppContext) -> None:
                         missing_in_found = [n for n in range(1, max_q + 1) if n not in set(found_nums)]
                         missing_tail = [n for n in range(max_q + 1, range_end + 1)]
 
-                        st.success(f"✅ 총 {len(crops)}개 문항 크롭 완료 ({min_q}번 ~ {max_q}번)")
+                        st.success(f":material/check_circle: 총 {len(crops)}개 문항 크롭 완료 ({min_q}번 ~ {max_q}번)")
                         from src.ingest_queue import detect_combined_elective_tracks
 
                         comb_tracks = detect_combined_elective_tracks(crops, subject_cat)
                         if comb_tracks:
                             st.info(
-                                f"🧩 합본 선택과목 감지({', '.join(comb_tracks)}) → "
+                                f":material/extension: 합본 선택과목 감지({', '.join(comb_tracks)}) → "
                                 f"2단계 저장 시 공통 1회 태깅 후 {len(comb_tracks)}개 회차로 자동 분리 저장됩니다."
                             )
                         if missing_in_found or missing_tail:
                             missing_all = missing_in_found + missing_tail
                             st.warning(
-                                f"⚠️ 누락된 문항 번호 ({len(missing_all)}개, 1~{range_end}번 기준): "
+                                f":material/warning: 누락된 문항 번호 ({len(missing_all)}개, 1~{range_end}번 기준): "
                                 + ", ".join(f"{n}번" for n in missing_all)
                             )
 
     parsed_crops: list[CroppedQuestion] = st.session_state.get("parsed_crops") or []
     if (not is_batch_queue_mode) and parsed_crops:
         meta = st.session_state["parsed_exam_meta"]
-        st.markdown(f"### 2️⃣ 크롭 문항 확인 & 2022 원리·용어 분해 태깅 (`{meta['exam_name']}`)")
+        st.markdown(f"### :material/looks_two: 크롭 문항 확인 & 2022 원리·용어 분해 태깅 (`{meta['exam_name']}`)")
 
-        crop_prev_exp = create_lazy_expander(f"🖼️ 크롭된 문항 미리보기 ({len(parsed_crops)}문항)", expanded=False, key="tab1_crop_preview_exp")
+        crop_prev_exp = create_lazy_expander(f":material/image: 크롭된 문항 미리보기 ({len(parsed_crops)}문항)", expanded=False, key="tab1_crop_preview_exp")
         with crop_prev_exp:
             if is_container_open(crop_prev_exp):
                 seen_p_groups: dict[tuple[str, str], CroppedQuestion] = {}
@@ -474,7 +474,7 @@ def render_tab1(ctx: AppContext) -> None:
                         seen_p_groups[(p_tr, p_g)] = cq
 
                 if seen_p_groups:
-                    st.markdown(f"**📖 분리된 공통 지문 이미지 ({len(seen_p_groups)}개 세트)**")
+                    st.markdown(f"**:material/menu_book: 분리된 공통 지문 이미지 ({len(seen_p_groups)}개 세트)**")
                     p_list = list(seen_p_groups.items())
                     for idx in range(0, len(p_list), 3):
                         p_cols = st.columns(3)
@@ -487,7 +487,7 @@ def render_tab1(ctx: AppContext) -> None:
                                     width="stretch",
                                 )
                     st.markdown("---")
-                    st.markdown(f"**📝 문항별 크롭 이미지 (문제만 · {len(parsed_crops)}문항)**")
+                    st.markdown(f"**:material/edit_note: 문항별 크롭 이미지 (문제만 · {len(parsed_crops)}문항)**")
 
                 cols_per_row = 3
                 for idx in range(0, len(parsed_crops), cols_per_row):
@@ -510,7 +510,7 @@ def render_tab1(ctx: AppContext) -> None:
         def _run_stage2_extraction(target_q_nums: list[int], is_retry: bool = False) -> None:
             if not meta.get("ans_bytes"):
                 st.error(
-                    "🚫 해설지 PDF가 첨부되지 않아 태깅을 실행할 수 없습니다. "
+                    ":material/block: 해설지 PDF가 첨부되지 않아 태깅을 실행할 수 없습니다. "
                     "상단에서 해설지 PDF를 업로드한 뒤 1단계 크롭부터 다시 진행해 주세요."
                 )
                 return
@@ -537,7 +537,7 @@ def render_tab1(ctx: AppContext) -> None:
                     comp_now = lookup_exam_completeness(meta["exam_name"], c_by_name, c_by_id)
                     if comp_now is not None and not comp_now.is_partial:
                         st.error(
-                            f"🚫 이미 공용 기출 DB에 완전 등록된 회차입니다 (`{comp_now.exam_name}`). "
+                            f":material/block: 이미 공용 기출 DB에 완전 등록된 회차입니다 (`{comp_now.exam_name}`). "
                             "기존 회차 덮어쓰기 및 재태깅은 최고 관리자(ADMIN) 전용입니다."
                         )
                         return
@@ -562,12 +562,12 @@ def render_tab1(ctx: AppContext) -> None:
             )
             mode_lbl = "실패 문항 재분석" if is_retry else "2단계 AI 태깅"
             st.session_state["tab1_ingest_flash"] = (
-                f"🚀 `{meta['exam_name']}` {mode_lbl}이 백그라운드 대기열에 등록되었습니다. "
+                f":material/rocket_launch: `{meta['exam_name']}` {mode_lbl}이 백그라운드 대기열에 등록되었습니다. "
                 "창을 닫거나 새로고침해도 서버에서 끝까지 처리됩니다."
             )
             st.rerun()
 
-        if st.button("🧠 2단계: Gemini 원리·용어 분리 태깅 및 영구 저장", type="primary"):
+        if st.button(":material/psychology: 2단계: Gemini 원리·용어 분리 태깅 및 영구 저장", type="primary"):
             _run_stage2_extraction(selected_q_nums, is_retry=False)
         elif st.session_state.pop("trigger_retry_failed", False):
             pending_retry = [
@@ -584,7 +584,7 @@ def render_tab1(ctx: AppContext) -> None:
 
             if saved_q_nums:
                 st.success(
-                    f"🎉 `{meta['exam_name']}` 총 {len(saved_q_nums)}개 문항 태깅 및 영구 저장 완료! (로컬 ./exam_db 저장)"
+                    f":material/celebration: `{meta['exam_name']}` 총 {len(saved_q_nums)}개 문항 태깅 및 영구 저장 완료! (로컬 ./exam_db 저장)"
                 )
             if sync_err_state:
                 st.warning(sync_err_state)
@@ -595,7 +595,7 @@ def render_tab1(ctx: AppContext) -> None:
                 preview_nums = ", ".join(f"{n}번" for n in failed_q_nums_state[:8])
                 suffix = " ..." if len(failed_q_nums_state) > 8 else ""
                 st.button(
-                    f"🔄 실패한 {len(failed_q_nums_state)}개 문항만 다시 분석하기 ({preview_nums}{suffix})",
+                    f":material/refresh: 실패한 {len(failed_q_nums_state)}개 문항만 다시 분석하기 ({preview_nums}{suffix})",
                     type="primary",
                     key="retry_failed_questions_btn",
                     on_click=lambda: st.session_state.update({"trigger_retry_failed": True}),

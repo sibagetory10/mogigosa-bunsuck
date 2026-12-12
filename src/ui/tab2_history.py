@@ -109,7 +109,7 @@ def render_history_workspace_page(ctx: AppContext) -> None:
         eff_n = min(req_n, user_max_jobs) if user_max_jobs is not None else req_n
         lim_note = f"1회 최대 {user_max_jobs}문항" if user_max_jobs is not None else "문항 수 제한 없음"
         st.caption(
-            f"📊 **예상 AI 호출: 문항당 약 2회(문구 생성 1 + Blind Solver 검수 1, 재시도 시 최대 4회) · {eff_n}문항** "
+            f":material/bar_chart: **예상 AI 호출: 문항당 약 2회(문구 생성 1 + Blind Solver 검수 1, 재시도 시 최대 4회) · {eff_n}문항** "
             f"({lim_note}) · 예상 {eff_n * CREDIT_COST_HISTORY_VARIANT:,}C · 실패 문항은 자동 환불"
         )
         st.caption("연도·정답은 연표 데이터로 파이썬이 정하고, AI는 자료·선지 문장만 씁니다. 사료풍 자료는 재구성 문장이며 실제 사료 원문이 아닙니다.")

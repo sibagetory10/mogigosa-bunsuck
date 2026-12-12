@@ -76,7 +76,7 @@ def _render_ebsi_search_panel() -> None:
     with c6:
         max_pages = st.number_input("최대 페이지", min_value=1, max_value=15, value=5, key="crawl_ebsi_pages")
 
-    if st.button("🔍 EBSi 공개 기출 검색", type="primary", key="crawl_ebsi_search_btn"):
+    if st.button(":material/search: EBSi 공개 기출 검색", type="primary", key="crawl_ebsi_search_btn"):
         with st.spinner("EBSi 기출문제 목록을 조회하고 있습니다..."):
             res = search_ebsi_exams(
                 grade=grade,
@@ -122,7 +122,7 @@ def _render_kice_search_panel() -> None:
     with c4:
         max_pages = st.number_input("최대 페이지", min_value=1, max_value=10, value=3, key="crawl_kice_pages")
 
-    if st.button("🔍 평가원 기출 검색", type="primary", key="crawl_kice_search_btn"):
+    if st.button(":material/search: 평가원 기출 검색", type="primary", key="crawl_kice_search_btn"):
         with st.spinner("평가원(KICE) 자료실 목록을 조회하고 있습니다..."):
             res = search_kice_exams(
                 exam_kind=exam_kind,
@@ -148,7 +148,7 @@ def _render_generic_url_panel() -> None:
         value=False,
         key="crawl_generic_follow_sub",
     )
-    if st.button("🔍 웹페이지 PDF 탐색", type="primary", key="crawl_generic_search_btn"):
+    if st.button(":material/search: 웹페이지 PDF 탐색", type="primary", key="crawl_generic_search_btn"):
         with st.spinner("웹페이지 내 공개 모의고사 PDF를 탐색하고 있습니다..."):
             res = crawl_generic_exam_url(
                 target_url,
@@ -167,7 +167,7 @@ def render_tab1_crawler(
     if not is_admin:
         ok_up, rem_up, up_msg = check_daily_shared_upload_quota(ctx.storage, ctx.current_user.username, 1)
         if ok_up and rem_up is not None:
-            st.caption(f"📊 오늘 남은 공용 기출 DB 신규 수집 한도: **{rem_up}회** (파일당 최대 50MB)")
+            st.caption(f":material/bar_chart: 오늘 남은 공용 기출 DB 신규 수집 한도: **{rem_up}회** (파일당 최대 50MB)")
         elif not ok_up:
             st.warning(up_msg)
 
@@ -282,7 +282,7 @@ def _render_results_and_runner(
     )
 
     run_btn = st.button(
-        f"🚀 선택한 {len(selected_items)}개 모의고사 백그라운드 수집 대기열에 등록 (창 닫아도 자동 진행)",
+        f":material/rocket_launch: 선택한 {len(selected_items)}개 모의고사 백그라운드 수집 대기열에 등록 (창 닫아도 자동 진행)",
         type="primary",
         width="stretch",
         disabled=(len(selected_items) == 0),
@@ -318,7 +318,7 @@ def _render_results_and_runner(
         )
         st.session_state["tab1_crawl_pending_clear_ids"] = [it.item_id for it in selected_items]
         st.session_state["tab1_ingest_flash"] = (
-            f"🌐 선택한 {len(selected_items)}개 모의고사가 백그라운드 수집 대기열에 등록되었습니다. "
+            f":material/language: 선택한 {len(selected_items)}개 모의고사가 백그라운드 수집 대기열에 등록되었습니다. "
             "창을 닫거나 새로고침해도 서버에서 차근차근 처리됩니다."
         )
         st.rerun()

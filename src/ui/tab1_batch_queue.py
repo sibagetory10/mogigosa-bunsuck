@@ -45,22 +45,22 @@ def render_tab1_batch_queue(
         pair_badge = "해설지 미업로드"
 
     st.info(
-        f"📦 **총 {len(prob_files)}개 문제지 PDF**가 대기열에 등록되었습니다 ({pair_badge}). "
+        f":material/inventory_2: **총 {len(prob_files)}개 문제지 PDF**가 대기열에 등록되었습니다 ({pair_badge}). "
         "시작 버튼을 누르면 **PDF 1개씩 순서대로** 표지 인식 → 문항 크롭 → Gemini 원리·용어 태깅 → DB/Drive 저장을 실행합니다."
     )
     if match_source == "fallback" and match_err and ans_files:
-        st.warning(f"⚠️ AI 자동 매칭 일시 오류로 파일명 기준 매칭을 적용했습니다: `{match_err}`")
+        st.warning(f":material/warning: AI 자동 매칭 일시 오류로 파일명 기준 매칭을 적용했습니다: `{match_err}`")
 
     ans_option_indices: list[int | None] = [None] + list(range(len(ans_files)))
     selected_ans_indices: list[int | None] = []
-    with st.expander(f"📋 대기열 목록 및 해설지 1:1 매칭 확인 ({len(prob_files)}개)", expanded=len(prob_files) <= 12):
+    with st.expander(f":material/list_alt: 대기열 목록 및 해설지 1:1 매칭 확인 ({len(prob_files)}개)", expanded=len(prob_files) <= 12):
         if ans_files:
             hdr_l, hdr_r = st.columns([2.2, 1.0])
             with hdr_l:
-                st.caption("🤖 AI가 파일명과 1페이지 내용을 대조해 해설지를 자동 지정했습니다. 필요 시 드롭다운에서 수동 변경할 수 있습니다.")
+                st.caption(":material/smart_toy: AI가 파일명과 1페이지 내용을 대조해 해설지를 자동 지정했습니다. 필요 시 드롭다운에서 수동 변경할 수 있습니다.")
             with hdr_r:
                 if st.button(
-                    "🔄 AI(3.5 Flash-Lite) 다시 매칭",
+                    ":material/refresh: AI(3.5 Flash-Lite) 다시 매칭",
                     key=f"batch_rematch_{pair_hash}",
                     width="stretch",
                 ):
@@ -94,7 +94,7 @@ def render_tab1_batch_queue(
                     label_visibility="collapsed",
                 )
                 if match_reasons.get(q_idx):
-                    st.caption(f"🤖 {match_reasons[q_idx]}")
+                    st.caption(f":material/smart_toy: {match_reasons[q_idx]}")
                 selected_ans_indices.append(chosen_ans_idx)
 
     b_opt1, b_opt2 = st.columns(2)
@@ -115,18 +115,18 @@ def render_tab1_batch_queue(
     unmatched_queue_count = len(prob_files) - matched_queue_count
     if matched_queue_count == 0:
         st.error(
-            "🚫 해설지가 매칭된 문제지가 없습니다. 해설지 PDF를 함께 업로드해야 태깅을 시작할 수 있습니다."
+            ":material/block: 해설지가 매칭된 문제지가 없습니다. 해설지 PDF를 함께 업로드해야 태깅을 시작할 수 있습니다."
         )
     elif unmatched_queue_count > 0:
         st.warning(
-            f"⚠️ 해설지가 매칭되지 않은 문제지 **{unmatched_queue_count}개**는 자동 건너뛰기되며, "
+            f":material/warning: 해설지가 매칭되지 않은 문제지 **{unmatched_queue_count}개**는 자동 건너뛰기되며, "
             f"해설지가 연결된 **{matched_queue_count}개**만 순차 태깅합니다."
         )
 
     batch_btn_label = (
-        f"🚀 대기열 {len(prob_files)}개 PDF 백그라운드 수집 등록 (창 닫아도 자동 진행)"
+        f":material/rocket_launch: 대기열 {len(prob_files)}개 PDF 백그라운드 수집 등록 (창 닫아도 자동 진행)"
         if unmatched_queue_count == 0
-        else f"🚀 해설지 매칭된 {matched_queue_count}/{len(prob_files)}개 PDF 백그라운드 수집 등록 (미매칭 {unmatched_queue_count}개 건너뜀)"
+        else f":material/rocket_launch: 해설지 매칭된 {matched_queue_count}/{len(prob_files)}개 PDF 백그라운드 수집 등록 (미매칭 {unmatched_queue_count}개 건너뜀)"
     )
     run_batch_btn = st.button(
         batch_btn_label,
@@ -195,7 +195,7 @@ def render_tab1_batch_queue(
         skip_cnt = sum(1 for r in saved_batch_summary if r["status"] == "skipped")
         fail_cnt = sum(1 for r in saved_batch_summary if r["status"] == "failed")
         st.markdown(
-            f"#### 📊 순차 처리 결과 요약 — ✅ 완료 **{ok_cnt}건** · ⏭️ 중복 건너뜀 **{skip_cnt}건** · ❌ 실패 **{fail_cnt}건**"
+            f"#### :material/bar_chart: 순차 처리 결과 요약 — :material/check_circle: 완료 **{ok_cnt}건** · :material/skip_next: 중복 건너뜀 **{skip_cnt}건** · :material/cancel: 실패 **{fail_cnt}건**"
         )
         for row in saved_batch_summary:
             icon = "✅" if row["status"] == "success" else ("⏭️" if row["status"] == "skipped" else "❌")

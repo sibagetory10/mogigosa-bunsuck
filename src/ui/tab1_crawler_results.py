@@ -104,7 +104,7 @@ def render_crawl_result_list(
         return [it for it in items if it.item_id in selected]
 
     query = st.text_input(
-        "🔎 조회 결과 내 검색",
+        ":material/search: 조회 결과 내 검색",
         key=FILTER_QUERY_KEY,
         placeholder="예: 2025 6월 수학 / 평가원 영어 해설 / 고2 짝수형",
         help="제목·연도·월·학년·과목·기관·유형·파일명에서 대소문자 무시 부분일치로 찾습니다. "
@@ -120,14 +120,14 @@ def render_crawl_result_list(
     btn_c1, btn_c2, _ = st.columns([1.3, 0.9, 1.8])
     with btn_c1:
         if st.button(
-            "✅ 표시된 수집 가능 항목 모두 선택",
+            ":material/check_circle: 표시된 수집 가능 항목 모두 선택",
             key="crawl_select_all_btn",
             width="stretch",
             disabled=not visible_eligible,
         ):
             selected.update(visible_eligible)
     with btn_c2:
-        if st.button("🧹 선택 전체 해제", key="crawl_clear_all_btn", width="stretch"):
+        if st.button(":material/cleaning_services: 선택 전체 해제", key="crawl_clear_all_btn", width="stretch"):
             selected.clear()
 
     hidden_selected = len(selected - visible_ids)

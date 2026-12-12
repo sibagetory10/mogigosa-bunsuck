@@ -266,7 +266,7 @@ def _render_generate(ctx: AppContext) -> None:
     if bundle.cards:
         off = {t: why for t, (ok, why) in feas.items() if not ok}
         for t, why in off.items():
-            st.caption(f"🚫 {t}: {why}")
+            st.caption(f":material/block: {t}: {why}")
         type_opts = [t for t in BOOK_TRANSFORM_TYPES if t not in off]
     else:
         type_opts = list(BOOK_TRANSFORM_TYPES)
@@ -282,7 +282,7 @@ def _render_generate(ctx: AppContext) -> None:
         n = per_type * max(1, len(types))
         eff = min(n, user_max) if user_max is not None else n
         st.caption(
-            f"📊 문항당 AI 호출 약 3회(문구 1 + 원문 검수 1 + 상식 경보 1, 재시도 시 더) · {eff}문항 · 예상 {eff * CREDIT_COST_HISTORY_BOOK_VARIANT:,}C · 실패 문항은 자동 환불"
+            f":material/bar_chart: 문항당 AI 호출 약 3회(문구 1 + 원문 검수 1 + 상식 경보 1, 재시도 시 더) · {eff}문항 · 예상 {eff * CREDIT_COST_HISTORY_BOOK_VARIANT:,}C · 실패 문항은 자동 환불"
         )
         st.caption("정답·오답은 확정 원문 문장으로 파이썬이 정하고, 오답도 원문 안 내용으로만 만듭니다. 일반 지식과 다를 수 있는 문항에는 '확인 필요'가 표시됩니다.")
         go = st.form_submit_button(f"변형 문제 생성 ({CREDIT_COST_HISTORY_BOOK_VARIANT}C/문항)", type="primary", width="stretch")

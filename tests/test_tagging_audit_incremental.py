@@ -516,15 +516,15 @@ class TaggingAuditIncrementalTests(unittest.TestCase):
 
         self.assertEqual(
             format_admin_audit_tab_label(self.storage, summary_loader=lambda _s: {"critical_count": 0}),
-            "🛡️ 태깅 무결성",
+            ":material/shield: 태깅 무결성",
         )
         self.assertEqual(
             format_admin_audit_tab_label(self.storage, summary_loader=lambda _s: {"critical_count": 4}),
-            "🛡️ 태깅 무결성 (4)",
+            ":material/shield: 태깅 무결성 (4)",
         )
         self.assertEqual(
             format_admin_audit_tab_label(self.storage, summary_loader=lambda _s: {}),
-            "🛡️ 태깅 무결성 (확인 필요)",
+            ":material/shield: 태깅 무결성 (확인 필요)",
         )
 
         def _boom(_s):
@@ -532,7 +532,7 @@ class TaggingAuditIncrementalTests(unittest.TestCase):
 
         self.assertEqual(
             format_admin_audit_tab_label(self.storage, summary_loader=_boom),
-            "🛡️ 태깅 무결성 (확인 필요)",
+            ":material/shield: 태깅 무결성 (확인 필요)",
         )
 
 

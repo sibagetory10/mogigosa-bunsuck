@@ -27,9 +27,9 @@ def _format_bytes_human(num_bytes: int | float) -> str:
 def _render_server_storage_admin_section(ctx: AppContext) -> None:
     hdr_c1, hdr_c2 = st.columns([3.5, 1], vertical_alignment="center")
     with hdr_c1:
-        st.subheader("💾 서버 저장공간 & 앱 DB 용량 모니터링")
+        st.subheader(":material/save: 서버 저장공간 & 앱 DB 용량 모니터링")
     with hdr_c2:
-        refresh_storage = st.button("🔄 용량 새로고침", key="admin_refresh_storage_btn", width="stretch")
+        refresh_storage = st.button(":material/refresh: 용량 새로고침", key="admin_refresh_storage_btn", width="stretch")
 
     stats = ctx.storage.get_server_storage_stats(force_refresh=bool(refresh_storage))
     st.caption(f"기준 디스크 경로: `{stats['mount_path']}`")
@@ -67,11 +67,11 @@ def _render_server_storage_admin_section(ctx: AppContext) -> None:
 
     if disk_pct >= 85.0:
         st.warning(
-            "⚠️ 서버 디스크 사용률이 85%를 초과했습니다. "
+            ":material/warning: 서버 디스크 사용률이 85%를 초과했습니다. "
             "불필요한 캐시나 기출 PDF 정리를 권장합니다."
         )
 
-    with st.expander("📂 앱 폴더별 저장공간 상세 내역", expanded=False):
+    with st.expander(":material/folder_open: 앱 폴더별 저장공간 상세 내역", expanded=False):
         sorted_bd = sorted(stats["breakdown"], key=lambda it: it["bytes"], reverse=True)
         rows = [
             {
@@ -85,7 +85,7 @@ def _render_server_storage_admin_section(ctx: AppContext) -> None:
         ]
         st.dataframe(rows, hide_index=True, width="stretch")
 
-    with st.expander("🧹 저장공간 최적화 (중복 제거 · PNG/PDF 무손실 압축)", expanded=False):
+    with st.expander(":material/cleaning_services: 저장공간 최적화 (중복 제거 · PNG/PDF 무손실 압축)", expanded=False):
         st.caption(
             "레거시 `과목별_기출DB` 중복 복사본을 안전 이관 후 정리하고, "
             "기존 크롭 PNG(220 DPI 유지·16계조 팔레트)와 원본 PDF를 무손실 재압축합니다."
@@ -96,8 +96,8 @@ def _render_server_storage_admin_section(ctx: AppContext) -> None:
         opt_pdfs = oc3.checkbox("원본 PDF 무손실 재압축", value=True, key="admin_opt_pdfs")
 
         bc1, bc2 = st.columns(2)
-        run_dry = bc1.button("🔍 절감 용량 미리보기 (Dry-Run)", key="admin_opt_dry_btn", width="stretch")
-        run_apply = bc2.button("⚡ 저장공간 최적화 실행", key="admin_opt_apply_btn", type="primary", width="stretch")
+        run_dry = bc1.button(":material/search: 절감 용량 미리보기 (Dry-Run)", key="admin_opt_dry_btn", width="stretch")
+        run_apply = bc2.button(":material/bolt: 저장공간 최적화 실행", key="admin_opt_apply_btn", type="primary", width="stretch")
 
         if run_dry or run_apply:
             from src.storage.media_opt import migrate_and_compact_exam_storage
@@ -185,9 +185,9 @@ def _render_server_git_update_admin_section() -> None:
     repo_dir = Path(__file__).resolve().parents[2]
     hdr_c1, hdr_c2 = st.columns([3.5, 1], vertical_alignment="center")
     with hdr_c1:
-        st.subheader("🔄 서버 Git 상태 확인 · 원클릭 동기화")
+        st.subheader(":material/refresh: 서버 Git 상태 확인 · 원클릭 동기화")
     with hdr_c2:
-        check_remote = st.button("🔍 최신 상태 확인", key="admin_git_check_btn", width="stretch")
+        check_remote = st.button(":material/search: 최신 상태 확인", key="admin_git_check_btn", width="stretch")
 
     if check_remote:
         _run_git_cmd(repo_dir, ["fetch", "origin", "main", "--quiet"], timeout=20)
@@ -217,7 +217,7 @@ def _render_server_git_update_admin_section() -> None:
     if ok_msg and local_msg:
         st.caption(f"현재 적용된 커밋: `{local_msg}`")
     if dirty_lines:
-        with st.expander(f"⚠️ 커밋되지 않은 로컬 변경 파일 ({len(dirty_lines)}건)", expanded=False):
+        with st.expander(f":material/warning: 커밋되지 않은 로컬 변경 파일 ({len(dirty_lines)}건)", expanded=False):
             st.code("\n".join(dirty_lines), language="text")
 
     uc1, uc2 = st.columns([1.4, 2.2])
@@ -228,7 +228,7 @@ def _render_server_git_update_admin_section() -> None:
             key="admin_git_clean_curriculum",
         )
     with uc2:
-        if st.button("🚀 최신 코드 동기화 · 서버 재시작", key="admin_git_pull_restart_btn", type="primary", width="stretch"):
+        if st.button(":material/rocket_launch: 최신 코드 동기화 · 서버 재시작", key="admin_git_pull_restart_btn", type="primary", width="stretch"):
             if force_clean_curriculum:
                 from src.curriculum_2022 import _DATA_PATH, _load_runtime_standards, _save_runtime_standards
                 if _DATA_PATH.exists():
@@ -259,27 +259,27 @@ def _render_server_git_update_admin_section() -> None:
                     )
                     log_txt = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
                     if proc.returncode == 0:
-                        st.success("✅ 동기화 명령 실행 완료! 서비스가 재시작되면 몇 초 후 새로고침하세요.")
+                        st.success(":material/check_circle: 동기화 명령 실행 완료! 서비스가 재시작되면 몇 초 후 새로고침하세요.")
                     else:
-                        st.error(f"❌ 동기화 실패 (exit={proc.returncode})")
+                        st.error(f":material/cancel: 동기화 실패 (exit={proc.returncode})")
                     if log_txt:
                         st.code(log_txt, language="text")
                 except Exception as exc:
-                    st.error(f"❌ 실행 오류: {exc}")
+                    st.error(f":material/cancel: 실행 오류: {exc}")
                 _get_cached_git_status_snapshot.clear()
             else:
                 ok_pull, pull_out = _run_git_cmd(repo_dir, ["pull", "--ff-only", "origin", "main"], timeout=30)
                 _get_cached_git_status_snapshot.clear()
                 if ok_pull:
-                    st.success(f"✅ git pull 완료: {pull_out or 'Already up to date.'}")
+                    st.success(f":material/check_circle: git pull 완료: {pull_out or 'Already up to date.'}")
                 else:
-                    st.error(f"❌ git pull 실패: {pull_out}")
+                    st.error(f":material/cancel: git pull 실패: {pull_out}")
 
 
 def _render_english_batch_builder_expander(ctx: AppContext) -> None:
     """관리자 전용: Gemini Batch API(50% 할인)로 영어 v3 변형 문제 풀을 비동기 대량 구축한다."""
     batch_exp = create_lazy_expander(
-        "📦 영어 v3 비동기 Batch API 대량 풀 구축 (50% 할인)",
+        ":material/inventory_2: 영어 v3 비동기 Batch API 대량 풀 구축 (50% 할인)",
         expanded=False,
         key="admin_eng_v3_batch_exp",
     )
@@ -325,7 +325,7 @@ def _render_english_batch_builder_expander(ctx: AppContext) -> None:
                 default=["주제 파악", "빈칸 추론", "어법상 틀린 것 (밑줄 ①~⑤)", "글의 순서 ((A)-(B)-(C))"],
                 key="admin_v3_batch_types",
             )
-            if st.button("🚀 비동기 Batch 작업 제출 (50% 할인)", key="admin_v3_batch_submit_btn", type="primary"):
+            if st.button(":material/rocket_launch: 비동기 Batch 작업 제출 (50% 할인)", key="admin_v3_batch_submit_btn", type="primary"):
                 if not api_key:
                     st.error(f"Gemini API 키({key_lbl})가 설정되지 않았습니다.")
                 elif not sel_types:
@@ -354,7 +354,7 @@ def _render_english_batch_builder_expander(ctx: AppContext) -> None:
                             routing_profile=sel_profile,
                         )
                         st.success(
-                            f"✅ Batch 작업 `{rec_b['job_id']}` 제출 완료! "
+                            f":material/check_circle: Batch 작업 `{rec_b['job_id']}` 제출 완료! "
                             f"(신규 {rec_b['submitted_count']}건 / 기존 캐시 스킵 {rec_b['skipped_cached']}건)"
                         )
                     except Exception as exc:
@@ -362,7 +362,7 @@ def _render_english_batch_builder_expander(ctx: AppContext) -> None:
 
         tracked = load_batch_jobs(ctx.storage)
         if tracked:
-            st.markdown("**📋 추적 중인 Batch API 작업 목록**")
+            st.markdown("**:material/list_alt: 추적 중인 Batch API 작업 목록**")
             for b_item in tracked[:10]:
                 jid = str(b_item.get("job_id") or "")
                 col_i, col_b = st.columns([4, 1.3])
@@ -374,7 +374,7 @@ def _render_english_batch_builder_expander(ctx: AppContext) -> None:
                     )
                 with col_b:
                     if b_item.get("phase") not in ("completed", "failed"):
-                        if st.button("🔄 동기화/수확", key=f"sync_v3_batch_{jid}", width="stretch"):
+                        if st.button(":material/refresh: 동기화/수확", key=f"sync_v3_batch_{jid}", width="stretch"):
                             if not api_key:
                                 st.error("API 키가 필요합니다.")
                             else:
@@ -390,7 +390,7 @@ def _render_english_batch_builder_expander(ctx: AppContext) -> None:
 
 
 def _render_english_pool_admin_section(ctx: AppContext) -> None:
-    st.subheader("🔤 영어 변형 문제 풀(Pool) 캐시 관리 (v3)")
+    st.subheader(":material/abc: 영어 변형 문제 풀(Pool) 캐시 관리 (v3)")
     st.caption(
         "파이썬 하드 규칙 + Blind Solver 검수를 통과한 영어 변형 문항은 `./exam_db/english_question_pool.json`에 "
         "지문·유형·옵션 해시(v3)별로 최대 5개씩 저장됩니다."
@@ -430,17 +430,17 @@ def _render_english_pool_admin_section(ctx: AppContext) -> None:
         )
     with col_clr2:
         if st.button(
-            "🧹 영어 변형 캐시 전체 비우기",
+            ":material/cleaning_services: 영어 변형 캐시 전체 비우기",
             disabled=not confirm_clear,
             width="stretch",
             key="admin_clear_eng_pool_btn",
         ):
             removed_cnt = ctx.storage.clear_english_pool()
-            st.success(f"🧹 영어 변형 캐시 {removed_cnt}문항을 모두 비웠습니다.")
+            st.success(f":material/cleaning_services: 영어 변형 캐시 {removed_cnt}문항을 모두 비웠습니다.")
             st.rerun()
 
     eng_pool_exp = create_lazy_expander(
-        f"📋 저장된 영어 변형 캐시 상세 조회 / 개별 삭제 ({total_items}문항)",
+        f":material/list_alt: 저장된 영어 변형 캐시 상세 조회 / 개별 삭제 ({total_items}문항)",
         expanded=False,
         key="admin_eng_pool_detail_exp",
     )
@@ -481,7 +481,7 @@ def _render_english_pool_admin_section(ctx: AppContext) -> None:
                 if stem_preview:
                     st.caption(f"{stem_preview}...")
             with r_col2:
-                if st.button("🗑️ 삭제", key=f"del_eng_pool_{ck}_{idx}", width="stretch"):
+                if st.button(":material/delete: 삭제", key=f"del_eng_pool_{ck}_{idx}", width="stretch"):
                     removed = ctx.storage.delete_english_pool_entry(ck, idx)
                     if removed > 0:
                         st.success(f"캐시 항목(`{ck}` #{idx + 1})을 삭제했습니다.")
@@ -489,7 +489,7 @@ def _render_english_pool_admin_section(ctx: AppContext) -> None:
 
 
 def _render_korean_pool_admin_section(ctx: AppContext) -> None:
-    st.subheader("📖 국어 변형 문제 세트 풀(Pool) 캐시 관리 (v2)")
+    st.subheader(":material/menu_book: 국어 변형 문제 세트 풀(Pool) 캐시 관리 (v2)")
     st.caption(
         "2-Gate 검수(하드 규칙 + Blind Solver)를 통과한 국어 변형 세트는 `./exam_db/korean_question_pool.json`에 "
         "지문·영역·문항 수 해시(v2)별로 최대 5세트씩 영구 저장됩니다. "
@@ -538,17 +538,17 @@ def _render_korean_pool_admin_section(ctx: AppContext) -> None:
         )
     with col_clr2:
         if st.button(
-            "🧹 국어 변형 캐시 전체 비우기",
+            ":material/cleaning_services: 국어 변형 캐시 전체 비우기",
             disabled=not confirm_clear,
             width="stretch",
             key="admin_clear_kor_q_pool_btn",
         ):
             removed_cnt = ctx.storage.clear_korean_pool()
-            st.success(f"🧹 국어 변형 캐시 {removed_cnt}세트를 모두 비웠습니다.")
+            st.success(f":material/cleaning_services: 국어 변형 캐시 {removed_cnt}세트를 모두 비웠습니다.")
             st.rerun()
 
     kor_q_exp = create_lazy_expander(
-        f"📋 저장된 국어 변형 세트 상세 조회 / 미리보기 / 개별 삭제 ({total_sets}세트)",
+        f":material/list_alt: 저장된 국어 변형 세트 상세 조회 / 미리보기 / 개별 삭제 ({total_sets}세트)",
         expanded=False,
         key="admin_kor_q_pool_detail_exp",
     )
@@ -639,7 +639,7 @@ def _render_korean_pool_admin_section(ctx: AppContext) -> None:
                 if cap_parts:
                     st.caption(" · ".join(cap_parts))
                 if q_list:
-                    with st.expander(f"🔍 문항 발문/정답 미리보기 ({q_cnt}문항)", expanded=False):
+                    with st.expander(f":material/search: 문항 발문/정답 미리보기 ({q_cnt}문항)", expanded=False):
                         for q_i, q_d in enumerate(q_list, start=1):
                             if not isinstance(q_d, dict):
                                 continue
@@ -648,7 +648,7 @@ def _render_korean_pool_admin_section(ctx: AppContext) -> None:
                             stem_prev = " ".join(str(q_d.get("rewritten_stem") or "").split())[:130]
                             st.write(f"**Q{q_i}. [{qt}]** {stem_prev} *(정답: {ans}번)*")
             with r_col2:
-                if st.button("🗑️ 삭제", key=f"del_kor_q_pool_{ck}_{idx}", width="stretch"):
+                if st.button(":material/delete: 삭제", key=f"del_kor_q_pool_{ck}_{idx}", width="stretch"):
                     removed = ctx.storage.delete_korean_pool_entry(ck, idx)
                     if removed > 0:
                         st.success(f"국어 변형 세트(`{ck}` #{idx + 1})를 삭제했습니다.")
@@ -656,7 +656,7 @@ def _render_korean_pool_admin_section(ctx: AppContext) -> None:
 
 
 def _render_korean_analysis_pool_admin_section(ctx: AppContext) -> None:
-    st.subheader("📖 국어 지문 분석지 캐시 · PDF DB 관리")
+    st.subheader(":material/menu_book: 국어 지문 분석지 캐시 · PDF DB 관리")
     st.caption(
         "최초 생성된 국어 지문 분석지는 `./exam_db/korean_analysis_pool.json`과 "
         "지문별 PDF(`./exam_db/korean_analysis_pdfs/*.pdf`)로 영구 저장되어 "
@@ -700,17 +700,17 @@ def _render_korean_analysis_pool_admin_section(ctx: AppContext) -> None:
         )
     with col_clr2:
         if st.button(
-            "🧹 국어 분석지 캐시 전체 비우기",
+            ":material/cleaning_services: 국어 분석지 캐시 전체 비우기",
             disabled=not confirm_clear,
             width="stretch",
             key="admin_clear_kor_an_pool_btn",
         ):
             removed_cnt = ctx.storage.clear_korean_analysis_pool()
-            st.success(f"🧹 국어 지문 분석지 캐시 {removed_cnt}세트를 모두 비웠습니다.")
+            st.success(f":material/cleaning_services: 국어 지문 분석지 캐시 {removed_cnt}세트를 모두 비웠습니다.")
             st.rerun()
 
     kor_pool_exp = create_lazy_expander(
-        f"📋 저장된 국어 지문 분석지 상세 조회 / 개별 삭제 ({total_cnt}세트)",
+        f":material/list_alt: 저장된 국어 지문 분석지 상세 조회 / 개별 삭제 ({total_cnt}세트)",
         expanded=False,
         key="admin_kor_pool_detail_exp",
     )
@@ -783,7 +783,7 @@ def _render_korean_analysis_pool_admin_section(ctx: AppContext) -> None:
                 if cap_parts:
                     st.caption(" · ".join(cap_parts))
             with r_col2:
-                if st.button("🗑️ 삭제", key=f"del_kor_an_pool_{ck}", width="stretch"):
+                if st.button(":material/delete: 삭제", key=f"del_kor_an_pool_{ck}", width="stretch"):
                     removed = ctx.storage.delete_korean_analysis_entry(ck)
                     if removed > 0:
                         st.success(f"국어 분석지 캐시(`{ck}`)를 삭제했습니다.")
@@ -793,7 +793,7 @@ def _render_korean_analysis_pool_admin_section(ctx: AppContext) -> None:
 
 
 def _render_english_analysis_pool_admin_section(ctx: AppContext) -> None:
-    st.subheader("🔤 영어 지문 분석지 캐시 · PDF DB 관리")
+    st.subheader(":material/abc: 영어 지문 분석지 캐시 · PDF DB 관리")
     st.caption(
         "최초 생성된 영어 지문 분석지는 `./exam_db/english_analysis_pool.json`과 "
         "지문별 PDF(`./exam_db/english_analysis_pdfs/*.pdf`)로 영구 저장되어 "
@@ -833,17 +833,17 @@ def _render_english_analysis_pool_admin_section(ctx: AppContext) -> None:
         )
     with col_clr2:
         if st.button(
-            "🧹 영어 분석지 캐시 전체 비우기",
+            ":material/cleaning_services: 영어 분석지 캐시 전체 비우기",
             disabled=not confirm_clear,
             width="stretch",
             key="admin_clear_eng_an_pool_btn",
         ):
             removed_cnt = ctx.storage.clear_english_analysis_pool()
-            st.success(f"🧹 영어 지문 분석지 캐시 {removed_cnt}건을 모두 비웠습니다.")
+            st.success(f":material/cleaning_services: 영어 지문 분석지 캐시 {removed_cnt}건을 모두 비웠습니다.")
             st.rerun()
 
     eng_an_exp = create_lazy_expander(
-        f"📋 저장된 영어 지문 분석지 상세 조회 / 개별 삭제 ({total_cnt}건)",
+        f":material/list_alt: 저장된 영어 지문 분석지 상세 조회 / 개별 삭제 ({total_cnt}건)",
         expanded=False,
         key="admin_eng_an_pool_detail_exp",
     )
@@ -907,7 +907,7 @@ def _render_english_analysis_pool_admin_section(ctx: AppContext) -> None:
                 if cap_parts:
                     st.caption(" · ".join(cap_parts))
             with r_col2:
-                if st.button("🗑️ 삭제", key=f"del_eng_an_pool_{ck}", width="stretch"):
+                if st.button(":material/delete: 삭제", key=f"del_eng_an_pool_{ck}", width="stretch"):
                     removed = ctx.storage.delete_english_analysis_entry(ck)
                     if removed > 0:
                         st.success(f"영어 분석지 캐시(`{ck}`)를 삭제했습니다.")
