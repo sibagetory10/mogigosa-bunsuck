@@ -1,0 +1,7 @@
+Google 로그인 redirect 경로(문서상 앱 루트 '/') 직접 열기 확인. 로컬에는 Google 로그인 설정이 없어 code/state가 있으면 '설정 미등록' 안내 후 로그인 화면으로 돌아감(Google 호출 없음).
+desktop /                                          PNF감지=0 최종주소=http://127.0.0.1:8622/ 로그인화면=True 설정미등록안내=False
+desktop /?code=fake-code&state=fake-state          PNF감지=0 최종주소=http://127.0.0.1:8622/ 로그인화면=True 설정미등록안내=True
+desktop /login?code=fake-code&state=fake-state     PNF감지=0 최종주소=http://127.0.0.1:8622/ 로그인화면=True 설정미등록안내=True
+mobile  /                                          PNF감지=0 최종주소=http://127.0.0.1:8622/ 로그인화면=True 설정미등록안내=False
+mobile  /?code=fake-code&state=fake-state          PNF감지=0 최종주소=http://127.0.0.1:8622/ 로그인화면=True 설정미등록안내=True
+mobile  /login?code=fake-code&state=fake-state     PNF감지=0 최종주소=http://127.0.0.1:8622/ 로그인화면=True 설정미등록안내=True

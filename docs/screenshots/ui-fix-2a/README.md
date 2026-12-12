@@ -30,3 +30,10 @@
 | login-while-logged-in | `/login?session=…` | **뜸** | 없음 (`/home`으로 이동) |
 
 before에서 대화상자는 "잠깐 깜박임"이 아니라 닫기 전까지 남아 있었습니다(6초 뒤에도 감지됨).
+
+## Google 로그인 redirect 경로 확인 (사장 승인 조건)
+
+- 로컬 secrets(`C:/Users/yoonh/mogimogi/.streamlit/secrets.toml`)에는 Google 로그인 redirect 설정(`GOOGLE_LOGIN_REDIRECT_URI` 또는 `[google_login] redirect_uri`)이 없습니다. `GOOGLE_OAUTH`는 Drive용 데스크톱 토큰이라 로그인과 관계없습니다.
+- 문서상 redirect URI(`.streamlit/secrets.toml.example`)는 앱 루트입니다. 경로는 `/`(빈 경로)입니다. 이 경로는 새 라우팅에서 기본 숨김 페이지(`start`)가 받습니다. OAuth 콜백(`code`/`state`)은 `app.py`가 내비게이션보다 먼저 부르는 `resolve_auth_session`이 경로와 상관없이 처리합니다.
+- 테스트: `tests/test_ui_oauth_redirect_route.py`. 경로는 `GOOGLE_LOGIN_REDIRECT_URI` 환경변수가 있으면 그 경로, 없으면 example 파일의 경로를 씁니다. Google 호출은 가짜 함수로 바꿨습니다.
+- 브라우저 확인: `after/oauth-redirect-*-{desktop,mobile}.png`, 기록은 `after/oauth-redirect-check.txt`. `/`, `/?code=…&state=…`, `/login?code=…&state=…` 모두 'Page not found' 0회였고 로그인 화면으로 이어졌습니다. 로컬에는 Google 로그인 설정이 없어 code/state가 있으면 '설정 미등록' 안내가 뜹니다(Google 호출 없음).
