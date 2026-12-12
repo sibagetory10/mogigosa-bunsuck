@@ -171,7 +171,7 @@ def _render_answer_and_explanation_pages(
     ay = 24.0 + ah + 8.0
 
     # [빠른 정답 한눈에 보기] 요약 표 (문항 번호 · 정답 · 출처/유형 또는 참고 개념서 페이지)
-    quick_title_html = "<div style='font-size:9.8pt; font-weight:bold; color:#1E3A8A; margin-bottom:3pt;'>[빠른 정답 한눈에 보기]</div>"
+    quick_title_html = "<div class='ans-quick-title'>[빠른 정답 한눈에 보기]</div>"
     qth = _measure_html_height(quick_title_html, page_w - 2 * margin_x, max_h=40.0, css=eff_css, archive=arch)
     ans_page.insert_htmlbox(
         pymupdf.Rect(margin_x, ay, page_w - margin_x, ay + qth),
@@ -188,31 +188,33 @@ def _render_answer_and_explanation_pages(
             left_it = items[r_i]
             l_ans = _format_answer_badge(left_it["rewritten"].preserved_answer if left_it.get("rewritten") else left_it["question"].answer)
             l_pg = _format_quick_ref_for_item(left_it)
-            right_cells = "<td></td><td></td><td></td>"
+            right_cells = "<td class='ans-num ans-split'></td><td class='ans-val'></td><td class='ans-ref'></td>"
             if r_i + half < len(items):
                 right_it = items[r_i + half]
                 r_ans = _format_answer_badge(right_it["rewritten"].preserved_answer if right_it.get("rewritten") else right_it["question"].answer)
                 r_pg = _format_quick_ref_for_item(right_it)
                 right_cells = (
-                    f"<td><b>{r_i + half + 1}번</b></td>"
-                    f"<td style='color:#DC2626; font-weight:bold;'>{html.escape(r_ans)}</td>"
-                    f"<td>{html.escape(r_pg)}</td>"
+                    f"<td class='ans-num ans-split'>{r_i + half + 1}번</td>"
+                    f"<td class='ans-val'>{html.escape(r_ans)}</td>"
+                    f"<td class='ans-ref'>{html.escape(r_pg)}</td>"
                 )
             summary_rows.append(
-                f"<tr><td><b>{r_i + 1}번</b></td><td style='color:#DC2626; font-weight:bold;'>{html.escape(l_ans)}</td><td>{html.escape(l_pg)}</td>{right_cells}</tr>"
+                f"<tr class='{'ans-alt' if r_i % 2 else ''}'><td class='ans-num'>{r_i + 1}번</td><td class='ans-val'>{html.escape(l_ans)}</td>"
+                f"<td class='ans-ref'>{html.escape(l_pg)}</td>{right_cells}</tr>"
             )
         header_row_html = (
-            f"<tr><th>문항 번호</th><th>정답</th><th>{ref_col_header}</th>"
-            f"<th>문항 번호</th><th>정답</th><th>{ref_col_header}</th></tr>"
+            f"<tr><th class='ans-num'>문항 번호</th><th class='ans-val'>정답</th><th class='ans-ref'>{ref_col_header}</th>"
+            f"<th class='ans-num ans-split'>문항 번호</th><th class='ans-val'>정답</th><th class='ans-ref'>{ref_col_header}</th></tr>"
         )
     else:
         for r_i, it in enumerate(items, start=1):
             a_disp = _format_answer_badge(it["rewritten"].preserved_answer if it.get("rewritten") else it["question"].answer)
             pg_disp = _format_quick_ref_for_item(it)
             summary_rows.append(
-                f"<tr><td><b>{r_i}번</b></td><td style='color:#DC2626; font-weight:bold;'>{html.escape(a_disp)}</td><td>{html.escape(pg_disp)}</td></tr>"
+                f"<tr class='{'ans-alt' if r_i % 2 == 0 else ''}'><td class='ans-num'>{r_i}번</td><td class='ans-val'>{html.escape(a_disp)}</td>"
+                f"<td class='ans-ref'>{html.escape(pg_disp)}</td></tr>"
             )
-        header_row_html = f"<tr><th>문항 번호</th><th>정답</th><th>{ref_col_header}</th></tr>"
+        header_row_html = f"<tr><th class='ans-num'>문항 번호</th><th class='ans-val'>정답</th><th class='ans-ref'>{ref_col_header}</th></tr>"
 
     table_w = page_w - 2 * margin_x
     row_idx = 0

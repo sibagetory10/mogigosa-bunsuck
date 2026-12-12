@@ -200,6 +200,19 @@ sup {
     color: #1E3A8A;
     font-weight: bold;
 }
+/* 빠른 정답표: 번호·정답 칸은 가운데(줄바꿈 없음), 참고 칸은 왼쪽 정렬, 2묶음 표는 가운데 굵은 선, 한 줄 건너 옅은 바탕. */
+.ans-quick-title {
+    font-size: 9.8pt;
+    font-weight: bold;
+    color: #1E3A8A;
+    margin-bottom: 3pt;
+}
+.ans-table .ans-num { font-weight: bold; white-space: nowrap; }
+.ans-table .ans-val { color: #DC2626; font-weight: bold; font-size: 9.2pt; white-space: nowrap; }
+.ans-table th.ans-val { color: #1E3A8A; font-size: 8.5pt; }
+.ans-table td.ans-ref { text-align: left; padding-left: 7pt; }
+.ans-table .ans-split { border-left: 1.3pt solid #64748B; }
+.ans-table tr.ans-alt td { background-color: #F8FAFC; }
 .exp-card {
     border: 0.7pt solid #CBD5E1;
     background-color: #F8FAFC;
