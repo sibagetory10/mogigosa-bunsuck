@@ -342,8 +342,10 @@ class UINavigationTests(unittest.TestCase):
     def test_glassmorphism_tokens_present_in_css(self) -> None:
         from src.ui.css_base import CSS_BASE
         from src.ui.css_components import CSS_COMPONENTS
+        from src.ui.css_tokens import CSS_TOKENS
 
-        self.assertIn("--glass-blue: #3B6EF5", CSS_BASE)
+        self.assertIn("--mg-blue: #3B6EF5", CSS_TOKENS)
+        self.assertIn("--glass-blue: var(--mg-blue)", CSS_TOKENS)
         self.assertIn("backdrop-filter: blur(", CSS_BASE)
         self.assertIn(".glass-membership-card", CSS_BASE)
         self.assertIn("var(--glass-surface-reading)", CSS_COMPONENTS)

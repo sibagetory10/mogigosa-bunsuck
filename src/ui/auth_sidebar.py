@@ -61,13 +61,7 @@ def _render_google_oauth_link_button(auth_url: str, label: str) -> None:
     )
     st.markdown(
         f"""
-        <a href="{safe_url}" target="_self" style="
-            display:flex; align-items:center; justify-content:center; gap:9px;
-            width:100%; padding:0.56rem 0.75rem; margin-top:0.25rem; margin-bottom:0.25rem;
-            background:rgba(255,255,255,0.92); color:#141B2D;
-            border:1px solid rgba(20,27,45,0.12); border-radius:12px;
-            font-size:0.9rem; font-weight:600; text-decoration:none;
-            box-shadow:0 2px 8px rgba(20,27,45,0.05); box-sizing:border-box;">
+        <a href="{safe_url}" target="_self" class="mg-google-btn">
           {google_g_svg}
           <span>{safe_label}</span>
         </a>
@@ -316,7 +310,7 @@ def render_auth_card_body(
                 st.error(msg)
         if google_login_cfg.is_configured:
             st.markdown(
-                "<div style='text-align:center; font-size:0.78rem; color:#8B95A1; margin:0.45rem 0 0.25rem;'>또는</div>",
+                "<div class='mg-or-divider'>또는</div>",
                 unsafe_allow_html=True,
             )
             _login_state = create_google_oauth_state("login", storage=storage)
@@ -347,7 +341,7 @@ def render_auth_card_body(
                     st.error(msg)
         if google_login_cfg.is_configured:
             st.markdown(
-                "<div style='text-align:center; font-size:0.78rem; color:#8B95A1; margin:0.45rem 0 0.25rem;'>또는</div>",
+                "<div class='mg-or-divider'>또는</div>",
                 unsafe_allow_html=True,
             )
             _signup_state = create_google_oauth_state("login", storage=storage)
@@ -387,24 +381,24 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
         free_ai_used = get_daily_free_ai_used(current_user)
         free_ai_lim = get_daily_free_ai_limit(current_user)
 
-        bonus_html = f" <span style='color:#059669; font-size:0.74rem;'>(+{bonus_rem:,}C)</span>" if bonus_rem > 0 else ""
+        bonus_html = f" <span class='sb-bonus'>(+{bonus_rem:,}C)</span>" if bonus_rem > 0 else ""
         exp_badge = format_tier_expiry_badge(current_user)
         exp_part = f" · {_html.escape(exp_badge)}" if exp_badge else ""
         refund_debt = max(0, int(getattr(current_user, "refund_credit_debt", 0) or 0))
         debt_html = (
-            f"<div style='color:#B45309; font-size:0.71rem; margin-top:2px;'>⚠️ 정산 대기 {refund_debt:,}C</div>"
+            f"<div class='sb-debt'>⚠️ 정산 대기 {refund_debt:,}C</div>"
             if refund_debt > 0
             else ""
         )
 
         if tier_code == "ADMIN":
             status_line = (
-                "<div style='margin-top:0.38rem;'>"
-                "<div style='display:flex; justify-content:space-between; align-items:baseline;'>"
-                "<span style='font-size:0.74rem; color:#475569; font-weight:600;'>관리자 모드</span>"
-                f"<span style='font-size:0.92rem; font-weight:800; color:#3B6EF5;'>무제한</span>"
+                "<div class='sb-status'>"
+                "<div class='sb-status-row'>"
+                "<span class='sb-status-label'>관리자 모드</span>"
+                "<span class='sb-status-unlimited'>무제한</span>"
                 "</div>"
-                f"<div style='font-size:0.71rem; color:#64748B; margin-top:2px;'>이번 달 사용 {credit_used:,}C</div>"
+                f"<div class='sb-status-meta'>이번 달 사용 {credit_used:,}C</div>"
                 "</div>"
             )
         else:
@@ -413,14 +407,14 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
             if credit_limit is not None and base_rem is not None:
                 rem_pct = round(max(0.0, min(1.0, base_rem / max(1, credit_limit))) * 100.0, 1)
             status_line = (
-                "<div style='margin-top:0.38rem;'>"
-                "<div style='display:flex; justify-content:space-between; align-items:baseline;'>"
-                "<span style='font-size:0.73rem; color:#475569; font-weight:600;'>가용 크레딧</span>"
-                f"<span style='font-size:1.02rem; font-weight:800; color:#141B2D; font-variant-numeric:tabular-nums;'>"
+                "<div class='sb-status'>"
+                "<div class='sb-status-row'>"
+                "<span class='sb-status-label sb-status-label-credit'>가용 크레딧</span>"
+                "<span class='sb-status-value'>"
                 f"{avail_disp}{bonus_html}</span>"
                 "</div>"
                 f"<div class='sb-progress-track'><div class='sb-progress-fill' style='width:{rem_pct}%;'></div></div>"
-                f"<div style='font-size:0.71rem; color:#64748B;'>무료 AI {free_ai_used}/{free_ai_lim}{exp_part}</div>"
+                f"<div class='sb-status-meta sb-status-meta-flush'>무료 AI {free_ai_used}/{free_ai_lim}{exp_part}</div>"
                 f"{debt_html}</div>"
             )
 
@@ -429,7 +423,7 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
         if _has_local:
             _sub_line_html = f"@{_html.escape(current_user.username)}"
             if _linked_email:
-                _sub_line_html += f" · <span style='color:#3B6EF5;'>Google 연동</span>"
+                _sub_line_html += f" · <span class='mg-text-blue'>Google 연동</span>"
         else:
             _disp_email = _html.escape(_linked_email) if _linked_email else "미등록"
             _sub_line_html = f"Google · {_disp_email}"
@@ -437,8 +431,8 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
         st.markdown(
             f"""
             <div class="account-card">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                <span style="font-size:0.94rem; font-weight:800; color:#141B2D; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+              <div class="account-card-top">
+                <span class="account-card-name">
                   {_html.escape(current_user.nickname)}
                 </span>
                 <span class="tier-badge tier-{tier_code}">{tier_kor}</span>
@@ -455,17 +449,13 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
                 pending_pay_cnt = storage.count_pending_payment_orders()
                 if pending_pay_cnt > 0:
                     st.markdown(
-                        f"<div style='font-size:0.75rem; font-weight:700; color:#B45309; "
-                        f"background:rgba(254,243,199,0.85); border:1px solid #FDE68A; "
-                        f"border-radius:12px; padding:0.48rem 0.6rem; text-align:center;'>"
+                        "<div class='sb-admin-pill sb-admin-pill-warn'>"
                         f"입금 대기 {pending_pay_cnt}건</div>",
                         unsafe_allow_html=True,
                     )
                 else:
                     st.markdown(
-                        "<div style='font-size:0.75rem; font-weight:700; color:#2554D9; "
-                        "background:rgba(59,110,245,0.09); border:1px solid rgba(59,110,245,0.18); "
-                        "border-radius:12px; padding:0.48rem 0.6rem; text-align:center;'>"
+                        "<div class='sb-admin-pill'>"
                         "관리자 활성</div>",
                         unsafe_allow_html=True,
                     )
@@ -503,8 +493,8 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
         with act_c2:
             with st.popover("계정", icon=":material/manage_accounts:", width="stretch"):
                 st.markdown(
-                    f"<div style='font-size:0.8rem; color:#475569; margin-bottom:0.45rem;'>"
-                    f"<b style='color:#141B2D;'>{_html.escape(current_user.nickname)}</b> · {_sub_line_html}</div>",
+                    f"<div class='sb-popover-who'>"
+                    f"<b>{_html.escape(current_user.nickname)}</b> · {_sub_line_html}</div>",
                     unsafe_allow_html=True,
                 )
 
@@ -536,11 +526,10 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
                             bal_txt = "무제한" if avail_v is None else f"{int(avail_v):,}C"
                             rsn = _html.escape(str(lr.get("reason") or ""))
                             st.markdown(
-                                f"<div style='font-size:0.74rem; padding:6px 8px; margin-bottom:4px; "
-                                f"background:rgba(241,246,252,0.85); border:1px solid rgba(20,27,45,0.08); border-radius:10px;'>"
+                                f"<div class='sb-ledger-row'>"
                                 f"<b>[{ev_badge}] {delta_str}</b> · 잔여 {bal_txt} "
-                                f"<span style='color:#64748B;'>({ts_disp})</span><br/>"
-                                f"<span style='color:#475569;'>{rsn}</span></div>",
+                                f"<span class='mg-text-soft'>({ts_disp})</span><br/>"
+                                f"<span class='mg-text-sub'>{rsn}</span></div>",
                                 unsafe_allow_html=True,
                             )
 

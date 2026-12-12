@@ -200,7 +200,7 @@ def _render_exam_item_card(
                 f"""
                 <div class="q-badge-row">
                   <span class="q-num-pill">Q{seq_num:02d}</span>
-                  <span style="font-size:0.9rem; font-weight:700; color:#1E293B;">
+                  <span class="q-header-title">
                     {_html.escape(header_title)}
                   </span>
                 </div>
@@ -240,12 +240,12 @@ def _render_exam_item_card(
                 else:
                     badge_txt = "✨ 개념서 기준 개조 문항"
                 st.markdown(
-                    f"<div style='text-align:right;'><span class='chip chip-blue'>{badge_txt}</span></div>",
+                    f"<div class='mg-align-right'><span class='chip chip-blue'>{badge_txt}</span></div>",
                     unsafe_allow_html=True,
                 )
             else:
                 st.markdown(
-                    "<div style='text-align:right;'><span class='chip chip-green'>📌 원문 그대로 출제</span></div>",
+                    "<div class='mg-align-right'><span class='chip chip-green'>📌 원문 그대로 출제</span></div>",
                     unsafe_allow_html=True,
                 )
 
@@ -281,8 +281,7 @@ def _render_exam_item_card(
 
         if concept_ref_str:
             st.markdown(
-                f"<div style='background:rgba(59,110,245,0.08); border-left:4px solid #3B6EF5; padding:8px 12px; "
-                f"border-radius:10px; margin:8px 0; font-size:0.9rem; font-weight:600; color:#141B2D;'>"
+                f"<div class='xi-concept-ref'>"
                 f"{_html.escape(concept_ref_str)}</div>",
                 unsafe_allow_html=True,
             )

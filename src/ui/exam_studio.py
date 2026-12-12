@@ -227,7 +227,7 @@ def _render_toolbar(matched_items: list[dict[str, Any]]) -> None:
             <div class="exam-toolbar-meta">
               <span class="chip chip-blue">{_html.escape(str(subj_label))}</span>
               <span class="exam-toolbar-stat">{len(matched_items)}문항</span>
-              <span style="font-size:0.84rem; color:#475569;">{_html.escape(str(src_label))}</span>
+              <span class="exam-toolbar-source">{_html.escape(str(src_label))}</span>
             </div>
             """,
             unsafe_allow_html=True,

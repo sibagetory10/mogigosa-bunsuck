@@ -274,10 +274,10 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
             '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
             'fill="none" style="flex-shrink:0;">'
             '<rect width="24" height="24" rx="7" fill="url(#mgBrandGrad)"/>'
-            '<path d="M7 15.5V8.5L12 12.2L17 8.5V15.5" stroke="#FFFFFF" stroke-width="2" '
+            '<path d="M7 15.5V8.5L12 12.2L17 8.5V15.5" style="stroke:var(--mg-white);" stroke-width="2" '
             'stroke-linecap="round" stroke-linejoin="round"/>'
             '<defs><linearGradient id="mgBrandGrad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">'
-            '<stop stop-color="#3B6EF5"/><stop offset="1" stop-color="#141B2D"/>'
+            '<stop style="stop-color:var(--mg-blue);"/><stop offset="1" style="stop-color:var(--mg-navy);"/>'
             '</linearGradient></defs></svg>'
         )
         st.markdown(

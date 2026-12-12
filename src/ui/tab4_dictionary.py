@@ -27,6 +27,7 @@ from src.ui.common import (
     usage_scope,
 )
 from src.ui.context import AppContext
+from src.ui.css_tokens import CSS_TOKENS
 from src.ui_styles import render_chips, render_page_header
 
 def _parse_key_vocab_entry(raw: str) -> tuple[str, str]:
@@ -96,7 +97,7 @@ def _highlight_sentence_html(sentence: str, patterns: list[re.Pattern[str]]) -> 
         if pos < s:
             out.append(_html.escape(sentence[pos:s]))
         out.append(
-            "<mark style='background:#FEF08A; color:#854D0E; padding:0 3px; border-radius:3px; font-weight:700;'>"
+            "<mark class='dict-hl'>"
             + _html.escape(sentence[s:e])
             + "</mark>"
         )
@@ -204,14 +205,30 @@ def _entry_to_user_vocab_item(entry: EnglishDictEntry, source_exam: str = "") ->
     )
 
 
+_TTS_WIDGET_CSS = """
+.tts-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-family: sans-serif; }
+.tts-btn { cursor: pointer; border-radius: 999px; }
+.tts-btn-main {
+    background: var(--mg-blue-50); color: var(--mg-blue-700); border: 1px solid var(--mg-blue-300);
+    padding: 4px 11px; font-size: 12.5px; font-weight: 700;
+}
+.tts-btn-slow {
+    background: var(--mg-slate-50); color: var(--mg-slate-700); border: 1px solid var(--mg-slate-300);
+    padding: 4px 10px; font-size: 12px; font-weight: 600;
+}
+"""
+
+
 def _render_tts_buttons(word: str) -> None:
     """브라우저 내장 Web Speech API를 이용해 미국식 발음 듣기 버튼을 렌더링한다."""
     clean_word = (word or "").strip()
     if not clean_word or not re.search(r"[A-Za-z]", clean_word):
         return
     js_word = json.dumps(clean_word)
+    # 발음 버튼은 별도 iframe 문서라 앱 CSS 변수가 닿지 않으므로 같은 토큰을 이 문서에도 넣는다.
     widget_html = f"""
-    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-family:sans-serif;">
+    <style>{CSS_TOKENS}{_TTS_WIDGET_CSS}</style>
+    <div class="tts-row">
       <button type="button" onclick='(function(){{
         if(!("speechSynthesis" in window)) return;
         window.speechSynthesis.cancel();
@@ -219,8 +236,7 @@ def _render_tts_buttons(word: str) -> None:
         u.lang = "en-US";
         u.rate = 0.96;
         window.speechSynthesis.speak(u);
-      }})()' style="cursor:pointer; background:#EFF6FF; color:#1D4ED8; border:1px solid #93C5FD;
-        border-radius:999px; padding:4px 11px; font-size:12.5px; font-weight:700;">
+      }})()' class="tts-btn tts-btn-main">
         🔊 미국식 발음 듣기
       </button>
       <button type="button" onclick='(function(){{
@@ -230,8 +246,7 @@ def _render_tts_buttons(word: str) -> None:
         u.lang = "en-US";
         u.rate = 0.70;
         window.speechSynthesis.speak(u);
-      }})()' style="cursor:pointer; background:#F8FAFC; color:#334155; border:1px solid #CBD5E1;
-        border-radius:999px; padding:4px 10px; font-size:12px; font-weight:600;">
+      }})()' class="tts-btn tts-btn-slow">
         🐢 느리게
       </button>
     </div>
@@ -309,26 +324,23 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
         top_c1, top_c2 = st.columns([3.0, 1.35])
         with top_c1:
             lvl_badge = (
-                f"<span style='background:#DCFCE7; color:#166534; font-size:0.78rem; font-weight:700; "
-                f"padding:2px 8px; border-radius:999px; margin-left:6px;'>{_html.escape(entry.cefr_level)}</span>"
+                f"<span class='dict-badge dict-badge-level'>{_html.escape(entry.cefr_level)}</span>"
                 if entry.cefr_level
                 else ""
             )
             src_badge = (
-                "<span style='background:#EFF6FF; color:#1D4ED8; font-size:0.75rem; font-weight:700; "
-                "padding:2px 8px; border-radius:999px; margin-left:6px;'>⚡ 공용 사전 DB (0C 무료)</span>"
+                "<span class='dict-badge dict-badge-cache'>⚡ 공용 사전 DB (0C 무료)</span>"
                 if origin_tag == "cache"
-                else "<span style='background:#FEF3C7; color:#92400E; font-size:0.75rem; font-weight:700; "
-                "padding:2px 8px; border-radius:999px; margin-left:6px;'>✨ AI 정밀 생성 · DB 저장됨</span>"
+                else "<span class='dict-badge dict-badge-ai'>✨ AI 정밀 생성 · DB 저장됨</span>"
             )
             ipa_span = (
-                f"<span style='color:#64748B; font-size:1.02rem; margin-left:8px;'>{_html.escape(entry.phonetic)}</span>"
+                f"<span class='dict-ipa'>{_html.escape(entry.phonetic)}</span>"
                 if entry.phonetic
                 else ""
             )
             st.markdown(
-                f"<div style='display:flex; align-items:baseline; flex-wrap:wrap; gap:4px;'>"
-                f"<span style='font-size:1.72rem; font-weight:800; color:#0F172A;'>{_html.escape(entry.headword)}</span>"
+                "<div class='dict-head'>"
+                f"<span class='dict-headword'>{_html.escape(entry.headword)}</span>"
                 f"{ipa_span}{lvl_badge}{src_badge}"
                 f"</div>",
                 unsafe_allow_html=True,
@@ -352,8 +364,7 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
 
         if entry.summary_ko:
             st.markdown(
-                f"<div style='background:rgba(241,246,252,0.85); border-left:4px solid #3B6EF5; padding:0.65rem 0.95rem; "
-                f"border-radius:0 12px 12px 0; margin:0.45rem 0 0.8rem 0; font-size:1.05rem; font-weight:700; color:#141B2D;'>"
+                "<div class='dict-summary'>"
                 f"{_html.escape(entry.summary_ko)}</div>",
                 unsafe_allow_html=True,
             )
@@ -362,23 +373,22 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
             st.markdown("##### :material/menu_book: 품사별 핵심 의미 & 수능 예문")
             for idx, sense in enumerate(entry.senses, start=1):
                 nuance_html = (
-                    f"<div style='font-size:0.84rem; color:#475569; margin-top:3px;'>💡 <b>뉘앙스:</b> {_html.escape(sense.nuance_note)}</div>"
+                    f"<div class='dict-nuance'>💡 <b>뉘앙스:</b> {_html.escape(sense.nuance_note)}</div>"
                     if sense.nuance_note
                     else ""
                 )
                 ex_html = ""
                 if sense.example_en:
                     ex_html = (
-                        f"<div style='background:rgba(241,246,252,0.85); border:1px solid rgba(20,27,45,0.08); border-radius:12px; padding:0.5rem 0.75rem; margin-top:6px;'>"
-                        f"<div style='font-size:0.9rem; color:#141B2D;'>{_html.escape(sense.example_en)}</div>"
-                        f"<div style='font-size:0.83rem; color:#64748B; margin-top:2px;'>{_html.escape(sense.example_ko)}</div>"
+                        "<div class='dict-example'>"
+                        f"<div class='dict-example-en'>{_html.escape(sense.example_en)}</div>"
+                        f"<div class='dict-example-ko'>{_html.escape(sense.example_ko)}</div>"
                         f"</div>"
                     )
                 st.markdown(
-                    f"<div style='margin-bottom:0.65rem; padding-bottom:0.55rem; border-bottom:1px solid #F1F5F9;'>"
-                    f"<div><span style='background:#DBEAFE; color:#1E40AF; font-size:0.78rem; font-weight:700; "
-                    f"padding:1px 7px; border-radius:4px;'>{_html.escape(sense.pos)}</span> "
-                    f"<b style='font-size:0.98rem; color:#0F172A;'>{idx}. {_html.escape(sense.meaning_ko)}</b></div>"
+                    "<div class='dict-sense'>"
+                    f"<div><span class='dict-pos'>{_html.escape(sense.pos)}</span> "
+                    f"<b class='dict-sense-meaning'>{idx}. {_html.escape(sense.meaning_ko)}</b></div>"
                     f"{nuance_html}{ex_html}</div>",
                     unsafe_allow_html=True,
                 )
@@ -437,19 +447,19 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
                 grp_badge = f" [{h['group_id']}번 세트]" if h.get("group_id") else ""
                 topic_txt = f" · 주제: {h['passage_topic']}" if h.get("passage_topic") else ""
                 kv_txt = (
-                    f"<div style='font-size:0.78rem; color:#1D4ED8; margin-top:3px;'>"
+                    "<div class='dict-hit-vocab'>"
                     f"핵심 어휘 태그: {_html.escape(', '.join(h['key_vocab_matches']))}</div>"
                     if h.get("key_vocab_matches")
                     else ""
                 )
                 sent_box = (
-                    f"<div style='font-size:0.9rem; line-height:1.55; color:#1E293B; margin-top:4px;'>{h['sentence_html']}</div>"
+                    f"<div class='dict-hit-sentence'>{h['sentence_html']}</div>"
                     if h.get("sentence_html")
                     else ""
                 )
                 st.markdown(
-                    f"<div style='background:rgba(241,246,252,0.85); border:1px solid rgba(20,27,45,0.08); border-radius:12px; padding:0.6rem 0.8rem; margin-bottom:0.45rem;'>"
-                    f"<div style='font-size:0.8rem; color:#475569; font-weight:700;'>"
+                    "<div class='dict-hit'>"
+                    "<div class='dict-hit-meta'>"
                     f"📄 {_html.escape(str(h['exam_name']))} · {h['q_num']}번{_html.escape(grp_badge)} "
                     f"({ _html.escape(str(h['question_type'])) }){_html.escape(topic_txt)}</div>"
                     f"{sent_box}{kv_txt}</div>",
@@ -661,7 +671,7 @@ def _render_exam_vocab_subtab(ctx: AppContext) -> None:
         with rc1:
             st.markdown(f"**{vr['headword']}**")
         with rc2:
-            st.markdown(f"{vr['meaning_ko'] or '-'} <span style='color:#64748B; font-size:0.8rem;'>({ _html.escape(vr['exam_name']) } {vr['q_num']}번)</span>", unsafe_allow_html=True)
+            st.markdown(f"{vr['meaning_ko'] or '-'} <span class='dict-hit-source'>({ _html.escape(vr['exam_name']) } {vr['q_num']}번)</span>", unsafe_allow_html=True)
         with rc3:
             if st.button(":material/search: 사전", key=f"tab4_ev_lookup_{idx}_{vr['normalized_key']}", width="stretch"):
                 st.session_state["tab4_dict_pending_query"] = vr["headword"]

@@ -423,16 +423,15 @@ def _render_english_analysis_results_section() -> None:
                         ).strip()
                         kor_txt = (getattr(sa, "korean_translation", "") or "").strip()
                         kor_block = (
-                            f"<div style='color:#334155;font-size:0.95em;line-height:1.5;margin-top:4px;'>"
+                            "<div class='ea-sent-ko'>"
                             f"{_html.escape(kor_txt)}</div>"
                             if kor_txt
                             else ""
                         )
                         st.markdown(
-                            "<div style='border:1px solid rgba(20,27,45,0.08);background:rgba(255,255,255,0.92);border-radius:12px;"
-                            "padding:10px 12px;margin-bottom:8px;'>"
-                            f"<div style='font-weight:600;color:#141B2D;line-height:1.6;'>"
-                            f"<strong style='color:#2554D9;margin-right:6px;'>{n_badge}</strong>"
+                            "<div class='ea-sent-card'>"
+                            "<div class='ea-sent-en'>"
+                            f"<strong>{n_badge}</strong>"
                             f"{_html.escape(orig_eng)}</div>"
                             f"{kor_block}"
                             "</div>",

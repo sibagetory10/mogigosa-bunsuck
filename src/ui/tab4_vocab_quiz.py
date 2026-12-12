@@ -399,10 +399,9 @@ def _render_vocab_quiz_fragment(ctx: AppContext) -> None:
         with st.container(border=True):
             st.caption(f"카드 **{fc_idx + 1} / {len(order_keys)}** · 출처: {cur_item.source_exam or quiz_source}")
             st.markdown(
-                f"<div style='text-align:center; padding:1.45rem 1rem; background:rgba(241,246,252,0.85); "
-                f"border:1px solid rgba(20,27,45,0.09); border-radius:16px; margin:0.4rem 0 0.8rem 0;'>"
-                f"<div style='font-size:1.7rem; font-weight:800; color:#141B2D;'>{_html.escape(front_txt)}</div>"
-                f"<div style='font-size:0.9rem; color:#64748B; margin-top:4px;'>{_html.escape(cur_item.phonetic if quiz_dir == '영어 → 뜻' else cur_item.pos_summary)}</div>"
+                "<div class='vq-flashcard'>"
+                f"<div class='vq-flashcard-word'>{_html.escape(front_txt)}</div>"
+                f"<div class='vq-flashcard-sub'>{_html.escape(cur_item.phonetic if quiz_dir == '영어 → 뜻' else cur_item.pos_summary)}</div>"
                 f"</div>",
                 unsafe_allow_html=True,
             )

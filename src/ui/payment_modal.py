@@ -29,12 +29,13 @@ if TYPE_CHECKING:
     from src.models import PaymentPlanType, UserRecord
     from src.storage import StorageManager
 
+# 상태별 (표시 문구, 색 클래스 접미사: css_screens.py의 .pay-status-*)
 _STATUS_BADGES: dict[str, tuple[str, str]] = {
-    "PENDING": ("⏳ 승인 대기", "#B45309"),
-    "APPROVED": ("✅ 승인 완료", "#15803D"),
-    "REJECTED": ("❌ 반려됨", "#B91C1C"),
-    "REFUNDED": ("↩️ 환불 처리됨", "#6D28D9"),
-    "CANCELLED": ("🚫 본인 취소", "#64748B"),
+    "PENDING": ("⏳ 승인 대기", "pending"),
+    "APPROVED": ("✅ 승인 완료", "approved"),
+    "REJECTED": ("❌ 반려됨", "rejected"),
+    "REFUNDED": ("↩️ 환불 처리됨", "refunded"),
+    "CANCELLED": ("🚫 본인 취소", "cancelled"),
 }
 
 
@@ -54,9 +55,8 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
     avail_text = "무제한" if total_avail is None else f"{total_avail:,}C"
     exp_part = f" · 📅 {exp_badge}" if exp_badge else ""
     st.markdown(
-        f"<div style='background:rgba(241,246,252,0.85); border:1px solid rgba(20,27,45,0.08); border-radius:14px; "
-        f"padding:0.75rem 0.95rem; margin-bottom:0.8rem;'>"
-        f"<div style='display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;'>"
+        "<div class='pay-current'>"
+        "<div class='pay-current-row'>"
         f"<div><b>현재 내 멤버십</b>: <span class='tier-badge tier-{eff_tier}'>{_html.escape(tier_kor)}</span>"
         f"{_html.escape(exp_part)}</div>"
         f"<div>가용 크레딧: <b>{avail_text}</b></div>"
@@ -73,14 +73,14 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
     with c_pro:
         with st.container(border=True):
             st.markdown("<span class='tier-badge tier-PRO'>PRO · 30일권</span>", unsafe_allow_html=True)
-            st.markdown(f"#### ₩{PRO_MONTHLY_PRICE_KRW:,} <span style='font-size:0.82rem; color:#64748B;'>/ 30일</span>", unsafe_allow_html=True)
+            st.markdown(f"#### ₩{PRO_MONTHLY_PRICE_KRW:,} <span class='pay-period'>/ 30일</span>", unsafe_allow_html=True)
             st.write(f"- 월간 기본 크레딧 **{PRO_MONTHLY_CREDIT_LIMIT:,}C** *(FREE {FREE_MONTHLY_CREDIT_LIMIT}C 대비 20배)*")
             st.write(f"- 1회 생성 **제한 없음** *(FREE {FREE_MAX_BATCH_QUESTIONS}문항 제한 해제)*")
             st.write("- 무료 AI 보조 일 **40회** · 공용 DB 업로드 일 **3회**")
     with c_ultra:
         with st.container(border=True):
             st.markdown("<span class='tier-badge tier-ULTRA'>ULTRA · 30일권 (4배)</span>", unsafe_allow_html=True)
-            st.markdown(f"#### ₩{ULTRA_MONTHLY_PRICE_KRW:,} <span style='font-size:0.82rem; color:#64748B;'>/ 30일</span>", unsafe_allow_html=True)
+            st.markdown(f"#### ₩{ULTRA_MONTHLY_PRICE_KRW:,} <span class='pay-period'>/ 30일</span>", unsafe_allow_html=True)
             st.write(f"- 월간 기본 크레딧 **{ULTRA_MONTHLY_CREDIT_LIMIT:,}C** *(PRO 대비 4배)*")
             st.write("- PRO의 모든 기능 및 배치 제한 해제 포함")
             st.write("- 무료 AI 보조 일 **100회** · 공용 DB 업로드 일 **8회**")
@@ -112,23 +112,19 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
             safe_kp = _html.escape(settings.kakaopay_link.strip(), quote=True)
             link_btns.append(
                 f"<a href='{safe_kp}' target='_blank' rel='noopener noreferrer' "
-                "style='display:inline-flex; align-items:center; justify-content:center; gap:6px; "
-                "padding:0.52rem 1rem; border-radius:9px; background:#FEE500; color:#191919; "
-                "font-weight:800; font-size:0.88rem; text-decoration:none; border:1px solid #EAB308;'>"
+                "class='pay-link pay-link-kakao'>"
                 "💛 카카오페이로 송금하기</a>"
             )
         if settings.toss_link.strip():
             safe_ts = _html.escape(settings.toss_link.strip(), quote=True)
             link_btns.append(
                 f"<a href='{safe_ts}' target='_blank' rel='noopener noreferrer' "
-                "style='display:inline-flex; align-items:center; justify-content:center; gap:6px; "
-                "padding:0.52rem 1rem; border-radius:9px; background:#0064FF; color:#FFFFFF; "
-                "font-weight:800; font-size:0.88rem; text-decoration:none;'>"
+                "class='pay-link pay-link-toss'>"
                 "💙 토스로 송금하기</a>"
             )
         if link_btns:
             st.markdown(
-                f"<div style='display:flex; flex-wrap:wrap; gap:8px; margin:0.4rem 0 0.8rem;'>{''.join(link_btns)}</div>",
+                f"<div class='pay-links'>{''.join(link_btns)}</div>",
                 unsafe_allow_html=True,
             )
 
@@ -217,7 +213,7 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
         with st.expander(f":material/list_alt: 나의 결제 · 입금 신청 내역 ({len(user_orders)}건)", expanded=False):
             for ord_item in user_orders[:10]:
                 badge_lbl, badge_color = _STATUS_BADGES.get(
-                    ord_item.status, (ord_item.status, "#334155")
+                    ord_item.status, (ord_item.status, "other")
                 )
                 req_t = str(ord_item.requested_at or "")[:16].replace("T", " ")
                 extra_line = ""
@@ -226,12 +222,11 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
                 elif ord_item.status in ("REJECTED", "REFUNDED") and ord_item.admin_memo:
                     extra_line = f" · 사유: {_html.escape(ord_item.admin_memo)}"
                 st.markdown(
-                    f"<div style='font-size:0.82rem; padding:0.5rem 0.72rem; margin-bottom:0.4rem; "
-                    f"background:rgba(241,246,252,0.85); border:1px solid rgba(20,27,45,0.08); border-radius:12px;'>"
-                    f"<b style='color:{badge_color};'>[{badge_lbl}]</b> "
+                    "<div class='pay-order-row'>"
+                    f"<b class='pay-status pay-status-{badge_color}'>[{badge_lbl}]</b> "
                     f"<b>{ord_item.plan_tier} 30일권</b> (₩{ord_item.amount_krw:,}) · "
                     f"입금자: {_html.escape(ord_item.depositor_name)} · "
-                    f"<span style='color:#64748B;'>{req_t}</span>{extra_line}"
+                    f"<span class='mg-text-soft'>{req_t}</span>{extra_line}"
                     f"</div>",
                     unsafe_allow_html=True,
                 )

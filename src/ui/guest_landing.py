@@ -66,9 +66,9 @@ def render_guest_landing_page(storage: StorageManager, google_login_cfg: Any) ->
     with p_col1:
         with st.container(border=True, key="glass_card_plan_free"):
             st.markdown(
-                "<div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;'>"
+                "<div class='land-plan-top'>"
                 "<span class='tier-badge tier-FREE'>FREE · 무료</span>"
-                "<span style='font-size:1.08rem; font-weight:800; color:#141B2D;'>0원</span>"
+                "<span class='land-plan-price'>0원</span>"
                 "</div>",
                 unsafe_allow_html=True,
             )
@@ -78,9 +78,9 @@ def render_guest_landing_page(storage: StorageManager, google_login_cfg: Any) ->
     with p_col2:
         with st.container(border=True, key="glass_card_pro_plan"):
             st.markdown(
-                "<div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;'>"
+                "<div class='land-plan-top'>"
                 "<span class='tier-badge tier-PRO'>PRO · 추천</span>"
-                "<span style='font-size:1.08rem; font-weight:800; color:#3B6EF5;'>9,900원/월</span>"
+                "<span class='land-plan-price land-plan-price-accent'>9,900원/월</span>"
                 "</div>",
                 unsafe_allow_html=True,
             )
@@ -90,9 +90,9 @@ def render_guest_landing_page(storage: StorageManager, google_login_cfg: Any) ->
     with p_col3:
         with st.container(border=True, key="glass_card_plan_ultra"):
             st.markdown(
-                "<div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;'>"
+                "<div class='land-plan-top'>"
                 "<span class='tier-badge tier-ULTRA'>ULTRA</span>"
-                "<span style='font-size:1.08rem; font-weight:800; color:#141B2D;'>19,900원/월</span>"
+                "<span class='land-plan-price'>19,900원/월</span>"
                 "</div>",
                 unsafe_allow_html=True,
             )
