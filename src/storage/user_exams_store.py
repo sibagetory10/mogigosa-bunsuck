@@ -60,8 +60,12 @@ class UserExamsStoreMixin:
         exam_record: dict[str, Any],
         pdf_bytes: bytes | None = None,
         max_exams_per_user: int = 100,
+        move_to_top: bool = True,
     ) -> dict[str, Any]:
-        """계정별 '나의 시험지'에 시험지 데이터와 PDF(선택)를 과목별로 자동 저장한다."""
+        """계정별 '나의 시험지'에 시험지 데이터와 PDF(선택)를 과목별로 자동 저장한다.
+
+        move_to_top=False면 이미 있는 시험지는 목록 자리를 그대로 둔다(예: 보관함에서 PDF만 새로 만들 때).
+        """
         uname = (username or "").strip()
         if not uname:
             return exam_record
@@ -87,9 +91,12 @@ class UserExamsStoreMixin:
                 merged["pdf_filename"] = pdf_name
                 merged["has_pdf"] = True
 
-            if existing_idx is not None:
-                exams.pop(existing_idx)
-            exams.insert(0, merged)
+            if existing_idx is not None and not move_to_top:
+                exams[existing_idx] = merged
+            else:
+                if existing_idx is not None:
+                    exams.pop(existing_idx)
+                exams.insert(0, merged)
 
             if len(exams) > max_exams_per_user:
                 dropped = exams[max_exams_per_user:]

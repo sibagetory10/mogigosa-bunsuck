@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import hashlib
 import html as _html
-import json
 import random
 from typing import Any
 
@@ -42,6 +40,11 @@ def _compute_pdf_defaults(matched_items: list[dict[str, Any]]) -> tuple[str, boo
         getattr(it.get("rewritten"), "subject_domain", "") == "한국사" or bool(it.get("history_meta"))
         for it in matched_items
     )
+    is_all_hist_book = bool(matched_items) and all(bool(it.get("history_book_meta")) for it in matched_items)
+    if is_all_hist_book:
+        from src.ui.tab2_history_book_runner import HISTORY_BOOK_EXAM_TITLE
+
+        return HISTORY_BOOK_EXAM_TITLE, False, False, False
     default_title = (
         "수능·모의고사 영어 지문 맞춤형 변형 모의고사"
         if is_all_eng
@@ -147,249 +150,194 @@ def _shuffle_matched_items(matched_items: list[dict[str, Any]]) -> list[dict[str
     return shuffled_items
 
 
-def render_exam_studio_page(ctx: AppContext) -> None:
-    """전용 [풀이 · PDF] 워크스페이스를 렌더링한다."""
-    render_page_header("풀이 · PDF")
+def build_saved_exam_pdf(ctx: AppContext, username: str, ex: dict[str, Any]) -> bytes | None:
+    """보관함에 PDF 없이 저장된 시험지로 기본 PDF(2단)를 만들고 같은 시험지 레코드에 붙여 저장한다.
 
-    flash_msg = st.session_state.pop("solve_flash_banner", None)
-    if flash_msg:
-        st.success(flash_msg)
+    저장된 문항 데이터만 읽어 다시 조판하므로 AI 호출은 없다. 레코드의 다른 필드는 바꾸지 않는다.
+    """
+    from src.pdf.exam_pdf import generate_custom_exam_pdf
+    from src.ui.common import deserialize_matched_items
 
-    matched_items: list[dict[str, Any]] = st.session_state.get("matched_items") or []
-    whitelist: ConceptWhitelist | None = st.session_state.get("concept_whitelist")
+    ex_id = str(ex.get("exam_id") or "")
+    items = deserialize_matched_items(ex.get("items") or [], storage=ctx.storage)
+    if not items or not ex_id:
+        return None
+    wl: ConceptWhitelist | None = None
+    if isinstance(ex.get("concept_whitelist"), dict):
+        try:
+            wl = ConceptWhitelist.model_validate(ex["concept_whitelist"])
+        except Exception:  # noqa: BLE001
+            wl = None
+    default_title, _, _, include_fig = _compute_pdf_defaults(items)
+    saved_title = str(ex.get("title") or "").strip()
+    # 예전 채점 저장이 덮어쓴 제목("… 실전 풀이 시험지")은 PDF 표지에 쓰지 않는다.
+    pdf_title = saved_title if saved_title and "실전 풀이" not in saved_title else default_title
+    pdf_bytes = generate_custom_exam_pdf(
+        items=items,
+        exam_title=pdf_title,
+        source_label=str(ex.get("concept_source_label") or pdf_title),
+        whitelist=wl,
+        two_column=True,
+        include_original_for_rewritten=include_fig,
+    )
+    if pdf_bytes:
+        ctx.storage.save_user_exam(username, {"exam_id": ex_id}, pdf_bytes=pdf_bytes, move_to_top=False)
+    return pdf_bytes
 
-    if not matched_items:
-        with st.container(border=True, key="glass_card_studio_empty"):
-            st.markdown("#### 준비된 시험지가 없습니다")
-            st.caption("과목별 출제 화면에서 만들거나 내 시험지에서 불러오세요.")
-            e1, e2, e3, e4 = st.columns(4)
-            with e1:
-                if st.button("수·사·과", icon=":material/calculate:", key="empty_go_concept", width="stretch"):
-                    navigate_to(ctx, "concept")
-            with e2:
-                if st.button("영어", icon=":material/translate:", key="empty_go_eng", width="stretch"):
-                    navigate_to(ctx, "english")
-            with e3:
-                if st.button("국어", icon=":material/menu_book:", key="empty_go_kor", width="stretch"):
-                    navigate_to(ctx, "korean")
-            with e4:
-                if st.button("내 시험지", icon=":material/folder_special:", type="primary", key="empty_go_box", width="stretch"):
-                    navigate_to(ctx, "my_exams")
-        return
 
+EXAM_PAGE_TITLE = "시험지 · PDF"
+
+
+def _render_empty_state(ctx: AppContext) -> None:
+    with st.container(border=True, key="glass_card_studio_empty"):
+        st.markdown("#### 준비된 시험지가 없습니다")
+        st.caption("과목별 출제 화면에서 만들거나 내 시험지에서 불러오세요.")
+        e1, e2, e3, e4, e5 = st.columns(5)
+        with e1:
+            if st.button("수·사·과", icon=":material/calculate:", key="empty_go_concept", width="stretch"):
+                navigate_to(ctx, "concept")
+        with e2:
+            if st.button("영어", icon=":material/translate:", key="empty_go_eng", width="stretch"):
+                navigate_to(ctx, "english")
+        with e3:
+            if st.button("국어", icon=":material/menu_book:", key="empty_go_kor", width="stretch"):
+                navigate_to(ctx, "korean")
+        with e4:
+            if st.button("한국사", icon=":material/history_edu:", key="empty_go_hist", width="stretch"):
+                navigate_to(ctx, "history")
+        with e5:
+            if st.button("내 시험지", icon=":material/folder_special:", type="primary", key="empty_go_box", width="stretch"):
+                navigate_to(ctx, "my_exams")
+
+
+def _reset_pdf_cache() -> None:
+    st.session_state["generated_exam_pdf"] = None
+    st.session_state["generated_exam_pdf_sig"] = ""
+
+
+def _render_toolbar(matched_items: list[dict[str, Any]]) -> None:
     subj_label = infer_exam_subject(matched_items)
     src_label = st.session_state.get("concept_source_label") or "맞춤형 시험지"
-    user_ans = st.session_state.get("user_answers") or {}
-    answered_cnt = sum(
-        1 for it in matched_items if str(user_ans.get(it["question"].id, "") or "").strip() != ""
-    )
-    graded_flag = bool(st.session_state.get("graded"))
-    is_premium = can_use_premium_features(ctx.current_user)
-    default_pdf_title, is_all_eng, is_all_kor, default_include_fig = _compute_pdf_defaults(matched_items)
-
-    # 상단 통합 시험지 액션 바
     with st.container(border=True, key="glass_card_studio_toolbar"):
         st.markdown(
             f"""
             <div class="exam-toolbar-meta">
               <span class="chip chip-blue">{_html.escape(str(subj_label))}</span>
               <span class="exam-toolbar-stat">{len(matched_items)}문항</span>
-              <span class="chip {'chip-green' if graded_flag else 'chip-amber'}">
-                {'채점 완료' if graded_flag else f'응답 {answered_cnt}/{len(matched_items)}'}
-              </span>
               <span style="font-size:0.84rem; color:#475569;">{_html.escape(str(src_label))}</span>
             </div>
             """,
             unsafe_allow_html=True,
         )
-
-        tb1, tb2, tb3, tb4 = st.columns([1.0, 1.0, 1.0, 1.5])
+        tb1, tb2, _ = st.columns([1.0, 1.0, 2.5])
         with tb1:
-            if st.button(
-                "섞기",
-                icon=":material/shuffle:",
-                key="studio_shuffle_btn",
-                disabled=len(matched_items) < 2,
-                width="stretch",
-            ):
+            if st.button("섞기", icon=":material/shuffle:", key="studio_shuffle_btn", disabled=len(matched_items) < 2, width="stretch"):
                 st.session_state["matched_items"] = _shuffle_matched_items(matched_items)
-                st.session_state["generated_exam_pdf"] = None
-                st.session_state["generated_exam_pdf_sig"] = ""
+                _reset_pdf_cache()
                 st.rerun()
         with tb2:
-            if st.button(
-                "번호순",
-                icon=":material/sort:",
-                key="studio_sort_btn",
-                disabled=len(matched_items) < 2,
-                width="stretch",
-            ):
+            if st.button("번호순", icon=":material/sort:", key="studio_sort_btn", disabled=len(matched_items) < 2, width="stretch"):
                 st.session_state["matched_items"] = sorted(
                     matched_items,
                     key=lambda it: (it["question"].exam_name, it["question"].q_num, it["question"].id),
                 )
-                st.session_state["generated_exam_pdf"] = None
-                st.session_state["generated_exam_pdf_sig"] = ""
+                _reset_pdf_cache()
                 st.rerun()
-        with tb3:
-            if st.button(
-                "초기화",
-                icon=":material/restart_alt:",
-                key="studio_reset_ans_btn",
-                width="stretch",
-            ):
-                st.session_state["user_answers"] = {}
-                st.session_state["graded"] = False
-                st.rerun()
-        with tb4:
-            if is_premium:
-                cur_title = str(st.session_state.get("studio_pdf_title_in") or default_pdf_title)
-                cur_layout = str(st.session_state.get("studio_pdf_layout_in") or "2단")
-                cur_fig = bool(
-                    st.session_state.get("studio_pdf_fig_in", default_include_fig)
-                    if not (is_all_eng or is_all_kor)
-                    else False
-                )
-                cur_sig = _compute_pdf_sig(matched_items, cur_title, cur_layout, cur_fig)
-                cached_pdf = st.session_state.get("generated_exam_pdf")
-                cached_sig = st.session_state.get("generated_exam_pdf_sig", "")
-                if cached_pdf and (cached_sig == cur_sig or not cached_sig):
-                    st.download_button(
-                        label=f"PDF 다운로드 ({len(cached_pdf) // 1024} KB)",
-                        icon=":material/download:",
-                        data=cached_pdf,
-                        file_name=f"{sanitize_id_part(cur_title)}.pdf",
-                        mime="application/pdf",
-                        type="primary",
-                        key="studio_quick_pdf_dl",
-                        width="stretch",
-                    )
-                else:
-                    if st.button(
-                        "PDF 생성",
-                        icon=":material/picture_as_pdf:",
-                        type="primary",
-                        key="studio_quick_pdf_build",
-                        width="stretch",
-                    ):
-                        with st.spinner("PDF 생성 중..."):
-                            try:
-                                _build_and_store_exam_pdf(
-                                    ctx,
-                                    matched_items,
-                                    whitelist,
-                                    pdf_title=cur_title,
-                                    layout_choice=cur_layout,
-                                    include_orig_fig=cur_fig,
-                                    items_sig=cur_sig,
-                                )
-                                st.rerun()
-                            except Exception as pdf_exc:
-                                st.error(f"PDF 생성 실패: {pdf_exc}")
-            else:
-                st.caption("🔒 PDF는 PRO · ULTRA 전용")
 
-    studio_opts = ["웹 풀이", "PDF 설정"]
-    if st.session_state.get("exam_studio_view_mode") not in studio_opts:
-        st.session_state["exam_studio_view_mode"] = studio_opts[0]
-    studio_view = (
-        st.segmented_control(
-            "화면 전환",
-            options=studio_opts,
-            required=True,
-            label_visibility="collapsed",
-            key="exam_studio_view_mode",
-        )
-        or studio_opts[0]
-    )
 
-    if studio_view == studio_opts[0]:
-        from src.ui.tab2_quiz import _render_mode_b_solve_fragment
-
-        _render_mode_b_solve_fragment(
-            ctx,
-            matched_items=matched_items,
-            whitelist=whitelist,
-            active_gemini_key=ctx.active_gemini_key,
-            active_key_label=ctx.active_key_label,
-            selected_model=ctx.selected_model,
-            rewrite_model=st.session_state.get("active_rewrite_model") or ctx.selected_model,
-        )
-    else:
-        if not is_premium:
-            st.warning("PDF 다운로드는 PRO · ULTRA · ADMIN 전용입니다.")
+def _render_pdf_card(ctx: AppContext, matched_items: list[dict[str, Any]], whitelist: ConceptWhitelist | None) -> None:
+    default_pdf_title, is_all_eng, is_all_kor, default_include_fig = _compute_pdf_defaults(matched_items)
+    if not can_use_premium_features(ctx.current_user):
+        with st.container(border=True, key="glass_card_studio_pdf"):
+            st.warning("현재 등급에서는 PDF를 만들 수 없습니다.")
             if not ctx.is_admin:
                 _render_upgrade_cta_button("studio_pdf_upg_cta")
-            return
+        return
 
-        with st.container(border=True, key="glass_card_studio_pdf"):
-            with st.form("studio_mode_a_pdf_form", border=False):
-                pdf_title = st.text_input(
-                    "시험지 제목",
-                    value=default_pdf_title,
-                    key="studio_pdf_title_in",
-                )
-                pa_c1, pa_c2 = st.columns(2)
-                with pa_c1:
-                    if st.session_state.get("studio_pdf_layout_in") not in ("2단", "1단"):
-                        st.session_state["studio_pdf_layout_in"] = "2단"
-                    layout_choice = st.radio(
-                        "레이아웃",
-                        options=["2단", "1단"],
-                        horizontal=True,
-                        key="studio_pdf_layout_in",
+    with st.container(border=True, key="glass_card_studio_pdf"):
+        st.markdown("#### PDF 설정")
+        st.caption("시험지 뒤쪽에 빠른 정답표와 해설이 함께 들어갑니다.")
+        with st.form("studio_mode_a_pdf_form", border=False):
+            pdf_title = st.text_input("시험지 제목", value=default_pdf_title, key="studio_pdf_title_in")
+            pa_c1, pa_c2 = st.columns(2)
+            with pa_c1:
+                if st.session_state.get("studio_pdf_layout_in") not in ("2단", "1단"):
+                    st.session_state["studio_pdf_layout_in"] = "2단"
+                layout_choice = st.radio("레이아웃", options=["2단", "1단"], horizontal=True, key="studio_pdf_layout_in")
+            with pa_c2:
+                if is_all_eng or is_all_kor:
+                    st.caption("원본 이미지 없이 출처만 표기됩니다.")
+                    include_orig_fig = False
+                else:
+                    include_orig_fig = st.checkbox(
+                        "개조 문항의 필수 도표·그림만 포함",
+                        value=default_include_fig,
+                        help="개조 문항 본문이 그림·그래프·표를 참조할 때만 원본 이미지를 첨부합니다. 텍스트 개조 문항에는 원본 문제가 노출되지 않습니다.",
+                        key="studio_pdf_fig_in",
                     )
-                with pa_c2:
-                    if is_all_eng or is_all_kor:
-                        st.caption("원본 이미지 없이 출처만 표기됩니다.")
-                        include_orig_fig = False
-                    else:
-                        include_orig_fig = st.checkbox(
-                            "개조 문항의 필수 도표·그림만 포함",
-                            value=True,
-                            help="개조 문항 본문이 그림·그래프·표를 참조할 때만 원본 이미지를 첨부합니다. 텍스트 개조 문항에는 원본 문제가 노출되지 않습니다.",
-                            key="studio_pdf_fig_in",
-                        )
+            build_pdf_btn = st.form_submit_button("PDF 다시 만들기", icon=":material/picture_as_pdf:", type="secondary")
 
-                build_pdf_btn = st.form_submit_button(
-                    "PDF 생성",
-                    icon=":material/picture_as_pdf:",
-                    type="primary",
-                )
+        items_sig = _compute_pdf_sig(matched_items, pdf_title, layout_choice, include_orig_fig)
+        cached_sig = st.session_state.get("generated_exam_pdf_sig", "")
+        need_auto_build = not st.session_state.get("generated_exam_pdf") or (cached_sig and cached_sig != items_sig)
+        if build_pdf_btn or need_auto_build:
+            with st.spinner("PDF 생성 중..."):
+                try:
+                    _build_and_store_exam_pdf(
+                        ctx,
+                        matched_items,
+                        whitelist,
+                        pdf_title=pdf_title,
+                        layout_choice=layout_choice,
+                        include_orig_fig=include_orig_fig,
+                        items_sig=items_sig,
+                    )
+                    if build_pdf_btn:
+                        st.success("PDF를 만들어 내 시험지에 저장했습니다.")
+                except Exception as pdf_exc:
+                    st.error(f"PDF 생성 실패: {pdf_exc}")
 
-            items_sig = _compute_pdf_sig(matched_items, pdf_title, layout_choice, include_orig_fig)
-            need_auto_build = (
-                not st.session_state.get("generated_exam_pdf")
-                or st.session_state.get("generated_exam_pdf_sig", "") != items_sig
+        dl_bytes = st.session_state.get("generated_exam_pdf")
+        if dl_bytes and st.session_state.get("generated_exam_pdf_sig", "") in ("", items_sig):
+            st.download_button(
+                label=f"PDF 받기 ({len(dl_bytes) // 1024} KB)",
+                icon=":material/download:",
+                data=dl_bytes,
+                file_name=f"{sanitize_id_part(pdf_title)}.pdf",
+                mime="application/pdf",
+                type="primary",
+                key="studio_pdf_dl",
+                width="stretch",
             )
-            if build_pdf_btn or need_auto_build:
-                with st.spinner("PDF 생성 중..."):
-                    try:
-                        _build_and_store_exam_pdf(
-                            ctx,
-                            matched_items,
-                            whitelist,
-                            pdf_title=pdf_title,
-                            layout_choice=layout_choice,
-                            include_orig_fig=include_orig_fig,
-                            items_sig=items_sig,
-                        )
-                        if build_pdf_btn:
-                            st.success("PDF 생성 및 내 시험지 저장 완료")
-                    except Exception as pdf_exc:
-                        st.error(f"PDF 생성 실패: {pdf_exc}")
 
-            if (
-                st.session_state.get("generated_exam_pdf")
-                and st.session_state.get("generated_exam_pdf_sig", items_sig) == items_sig
-            ):
-                dl_bytes = st.session_state["generated_exam_pdf"]
-                st.download_button(
-                    label=f"PDF 다운로드 ({len(dl_bytes) // 1024} KB)",
-                    icon=":material/download:",
-                    data=dl_bytes,
-                    file_name=f"{sanitize_id_part(pdf_title)}.pdf",
-                    mime="application/pdf",
-                    type="primary",
-                    width="stretch",
-                )
+
+@st.fragment
+def _render_exam_workspace(ctx: AppContext) -> None:
+    """툴바 · PDF 설정 · 문항 목록을 한 프래그먼트로 묶는다.
+
+    문항 다시 생성 핸들러(잠긴 한국사 개념서 runner 포함)가 st.rerun(scope="fragment")를 부르므로,
+    PDF 캐시 무효화가 툴바·다운로드 버튼에도 바로 반영되도록 같은 프래그먼트 안에 둔다.
+    """
+    from src.ui.exam_items_panel import render_exam_items_list
+
+    matched_items: list[dict[str, Any]] = st.session_state.get("matched_items") or []
+    whitelist: ConceptWhitelist | None = st.session_state.get("concept_whitelist")
+    if not matched_items:
+        _render_empty_state(ctx)
+        return
+    _render_toolbar(matched_items)
+    _render_pdf_card(ctx, matched_items, whitelist)
+    st.markdown("#### 문항 목록")
+    st.caption("마음에 들지 않는 문항은 다시 생성하거나 제외할 수 있습니다. 바꾸면 PDF도 새로 만들어집니다.")
+    render_exam_items_list(ctx, matched_items, whitelist)
+
+
+def render_exam_studio_page(ctx: AppContext) -> None:
+    """[시험지 · PDF] 화면: 현재 시험지의 PDF 설정·다운로드와 문항 목록(다시 생성·제외·순서)."""
+    render_page_header(EXAM_PAGE_TITLE)
+
+    flash_msg = st.session_state.pop("solve_flash_banner", None)
+    if flash_msg:
+        st.success(flash_msg)
+
+    _render_exam_workspace(ctx)

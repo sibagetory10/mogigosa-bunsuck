@@ -31,6 +31,7 @@ from src.ui.common import (
     _auto_save_current_exam,
     _build_exam_sig,
     _usage_scope,
+    compute_exam_pdf_sig,
     ensure_credit_quota,
     format_credit_balance_inline,
     reset_exam_studio_pdf_widgets,
@@ -47,6 +48,29 @@ from src.ui.concept_scope import (
 from src.ui.context import AppContext
 from src.ui.navigation import navigate_to
 from src.ui_styles import render_chips
+
+
+CONCEPT_EXAM_TITLE = "2022 개정 교육과정 개념서 맞춤형 기출 모의고사"
+
+
+def _prebuild_concept_exam_pdf(items: list[dict[str, Any]]) -> bytes | None:
+    """수·사·과 추출 직후 시험지 · PDF 화면의 기본값(2단 · 필수 그림 포함)과 같은 PDF를 만들어 세션에 둔다. AI 호출 없음."""
+    try:
+        from src.pdf.exam_pdf import generate_custom_exam_pdf
+
+        pdf_bytes = generate_custom_exam_pdf(
+            items=items,
+            exam_title=CONCEPT_EXAM_TITLE,
+            source_label=st.session_state.get("concept_source_label") or "업로드 개념서 PDF",
+            whitelist=st.session_state.get("concept_whitelist"),
+            two_column=True,
+            include_original_for_rewritten=True,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    st.session_state["generated_exam_pdf"] = pdf_bytes
+    st.session_state["generated_exam_pdf_sig"] = compute_exam_pdf_sig(items, CONCEPT_EXAM_TITLE, "2단", True)
+    return pdf_bytes
 
 
 def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
@@ -419,11 +443,14 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                             )
                             _cur_matched = st.session_state.get("matched_items") or []
                             if _cur_matched:
+                                # 웹 풀이가 없어졌으므로 다른 과목처럼 생성 직후 기본 PDF(2단·필수 그림 포함)를 미리 만든다.
+                                _pre_pdf = _prebuild_concept_exam_pdf(_cur_matched)
                                 try:
                                     _auto_save_current_exam(
                                         ctx,
                                         _cur_matched,
-                                        title="2022 개정 교육과정 개념서 맞춤형 기출 모의고사",
+                                        title=CONCEPT_EXAM_TITLE,
+                                        pdf_bytes=_pre_pdf,
                                         sig=_build_exam_sig(_cur_matched),
                                     )
                                 except Exception:
