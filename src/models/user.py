@@ -41,7 +41,7 @@ class UserRecord(BaseModel):
     daily_free_ai_count: int = Field(
         default=0,
         ge=0,
-        description="금일 사용한 0C 무료 AI 호출 횟수(해설+채팅+신규영단어, KST 자정 초기화)",
+        description="금일 사용한 0C 무료 AI 호출 횟수(신규 영단어 AI 조회, KST 자정 초기화)",
     )
     daily_shared_upload_count: int = Field(
         default=0,

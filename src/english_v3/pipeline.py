@@ -6,9 +6,8 @@ import concurrent.futures
 import hashlib
 from typing import Any, Callable
 
-from google.genai import types
 
-from src.config import FLASH_LITE_MODEL, resolve_routed_model_name
+from src.config import FLASH_LITE_MODEL
 from src.english_v3.assembler import AssemblyError, _format_explanation, assemble_question
 from src.english_v3.blind_validator import run_blind_solver_gate
 from src.english_v3.discourse import rank_insertion_targets, rank_order_splits
@@ -44,7 +43,7 @@ from src.english_v3.transport import (
     call_structured_v3,
     temporary_explicit_cache,
 )
-from src.gemini.usage import _emit_usage_from_response, submit_with_usage_context
+from src.gemini.usage import submit_with_usage_context
 from src.models.concept import RewrittenQuestion
 from src.models.question import QuestionRecord
 from src.storage.english_pool_store import EnglishPoolStoreMixin
@@ -502,85 +501,3 @@ def generate_batch_questions_v3(
 
     return results_by_idx, errors_by_idx
 
-
-def generate_english_explanation(
-    api_key: str,
-    model_name: str,
-    question: QuestionRecord,
-    rewritten: RewrittenQuestion | None,
-    user_answer: str = "",
-    source_reference: str = "",
-) -> str:
-    """On-demand detailed Korean CSAT English syntax/logic/distractor explanation."""
-    _ = (model_name, source_reference)
-    client = build_v3_client(api_key)
-    eff_model = resolve_routed_model_name(FLASH_LITE_MODEL)
-    stem = rewritten.rewritten_stem if rewritten is not None else (question.passage_text or question.question_text)
-    choices = rewritten.rewritten_choices if rewritten is not None else []
-    ans = rewritten.preserved_answer if rewritten is not None else question.answer
-    choices_block = "\n".join(f"{i}. {c}" for i, c in enumerate(choices, start=1))
-
-    prompt = (
-        "아래 수능 영어 변형문제에 대해 수험생이 완벽히 이해할 수 있도록 한국어로 상세 해설을 작성하세요.\n"
-        "구성:\n"
-        "1. **핵심 논지 및 글의 흐름**\n"
-        "2. **정답 도출 근거** (핵심 문장·구문 해석 포함)\n"
-        "3. **①~⑤ 선지별 정오답 분석**\n"
-        "4. **핵심 어휘·구문 정리**\n"
-        + (f"\n(참고: 학생 제출 답안은 {user_answer}번입니다. 오답이라면 왜 틀렸는지 1줄 짚어 주세요.)\n" if user_answer else "")
-        + f"\n[정답]: {ans}번\n[문제]\n{stem}\n\n[선지]\n{choices_block}"
-    )
-    resp = client.models.generate_content(
-        model=eff_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            temperature=0.25,
-            thinking_config=types.ThinkingConfig(
-                thinking_level=types.ThinkingLevel.MINIMAL,
-                include_thoughts=False,
-            ),
-        ),
-    )
-    _emit_usage_from_response(resp, eff_model, service_tier="standard")
-    return (getattr(resp, "text", "") or "").strip() or "해설을 생성하지 못했습니다."
-
-
-def chat_followup_with_english(
-    api_key: str,
-    model_name: str,
-    question: QuestionRecord,
-    rewritten: RewrittenQuestion | None,
-    chat_history: list[dict[str, str]],
-    user_query: str,
-) -> str:
-    """1:1 follow-up Q&A grounded in the transformed CSAT English question."""
-    _ = model_name
-    client = build_v3_client(api_key)
-    eff_model = resolve_routed_model_name(FLASH_LITE_MODEL)
-    stem = rewritten.rewritten_stem if rewritten is not None else (question.passage_text or question.question_text)
-    choices = rewritten.rewritten_choices if rewritten is not None else []
-    ans = rewritten.preserved_answer if rewritten is not None else question.answer
-    history_txt = "\n".join(
-        f"{'학생' if m.get('role') == 'user' else '선생님'}: {m.get('content', '')}"
-        for m in (chat_history or [])[-6:]
-    )
-    prompt = (
-        "당신은 수능 영어 1타 강사입니다. 아래 문항의 지문, 선지, 정답만을 근거로 학생의 질문에 친절하고 정확하게 답하세요.\n\n"
-        f"[문항]\n{stem}\n[선지]\n" + "\n".join(f"{i}. {c}" for i, c in enumerate(choices, start=1))
-        + f"\n[정답]: {ans}번\n"
-        + (f"\n[이전 대화]\n{history_txt}\n" if history_txt else "")
-        + f"\n[학생 질문]: {user_query}"
-    )
-    resp = client.models.generate_content(
-        model=eff_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            temperature=0.3,
-            thinking_config=types.ThinkingConfig(
-                thinking_level=types.ThinkingLevel.MINIMAL,
-                include_thoughts=False,
-            ),
-        ),
-    )
-    _emit_usage_from_response(resp, eff_model, service_tier="standard")
-    return (getattr(resp, "text", "") or "").strip() or "답변을 생성하지 못했습니다."

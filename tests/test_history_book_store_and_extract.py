@@ -322,12 +322,6 @@ class UiHelperTests(unittest.TestCase):
         back = _deserialize_matched_items(_serialize_matched_items([item]), store)
         self.assertEqual(back[0]["history_book_meta"]["source_id"], SOURCE.source_id)
 
-    def test_tutor_uses_source_guard_for_book_items(self) -> None:
-        from src.history_v1 import tutor
-
-        res = generate_book_question("k", BUNDLE, target_type=BOOK_TYPE_MATCH, seed=3, use_llm=False)
-        self.assertIs(tutor._guard_for(res.rw), tutor._BOOK_GUARD)
-
     def test_book_pdf_renders(self) -> None:
         from src.pdf.exam_pdf import generate_custom_exam_pdf
         from src.ui.tab2_history_book_runner import build_history_book_item

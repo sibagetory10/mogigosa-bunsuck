@@ -52,7 +52,6 @@ CREDIT_COST_STUDY_MATERIAL_VARIANT = 3   # 수·사·과 학습지 자체 쌍둥
 CREDIT_COST_DIRECT_CONCEPT_PDF = 3       # 탭 2 개인 개념서 PDF 직접 업로드 추출 1회
 
 # 0C 무료 기능 타이트 어뷰징 방어 한도
-MAX_CHAT_TURNS_PER_QUESTION = 5
 MAX_SHARED_UPLOAD_PDF_BYTES = 50 * 1024 * 1024  # 50 MB
 DAILY_FREE_AI_LIMITS: dict[str, int] = {
     "FREE": 10,

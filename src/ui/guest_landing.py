@@ -103,5 +103,5 @@ def render_guest_landing_page(storage: StorageManager, google_login_cfg: Any) ->
     st.caption(
         f"영어 {CREDIT_COST_ENGLISH_VARIANT}C · 영어 분석지 {CREDIT_COST_ENGLISH_ANALYSIS}C · "
         f"국어 {CREDIT_COST_KOREAN_SET_TRANSFORM}C · 한국사 {CREDIT_COST_HISTORY_VARIANT}C · 수·사·과 {CREDIT_COST_CONCEPT_MATCH_ORIG}~{CREDIT_COST_CONCEPT_REWRITE}C · "
-        "AI 해설·사전 0C 무료"
+        "AI 사전 0C 무료"
     )

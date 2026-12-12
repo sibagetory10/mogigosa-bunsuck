@@ -116,7 +116,7 @@ def get_total_available_credits(user: UserRecord | None) -> int | None:
 
 
 def get_daily_free_ai_used(user: UserRecord | None) -> int:
-    """금일(KST) 사용한 0C 무료 AI 보조 기능(해설+채팅+신규영단어) 횟수를 반환한다."""
+    """금일(KST) 사용한 0C 무료 AI 보조 기능(신규 영단어 AI 조회) 횟수를 반환한다."""
     if user is None:
         return 0
     if getattr(user, "last_used_date", "") != get_kst_today_str():
@@ -464,7 +464,7 @@ def consume_daily_free_ai_quota(
     username: str,
     action_label: str = "무료 AI 보조 기능",
 ) -> tuple[bool, str]:
-    """0C 무료 AI 기능(해설·1:1채팅·미등록 영단어 AI조회)의 등급별 일일 호출 한도를 검사하고 +1 기록한다."""
+    """0C 무료 AI 기능(미등록 영단어 AI 조회)의 등급별 일일 호출 한도를 검사하고 +1 기록한다."""
     norm_id = normalize_username(username)
     if not norm_id:
         return False, "로그인 계정 정보를 확인할 수 없습니다. 다시 로그인해 주세요."

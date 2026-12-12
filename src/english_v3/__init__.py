@@ -8,9 +8,7 @@ from typing import Any
 _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     "src.english_v3.pipeline": (
         "_needs_english_passage_restoration",
-        "chat_followup_with_english",
         "generate_batch_questions_v3",
-        "generate_english_explanation",
         "generate_english_transformed_question",
         "prepare_clean_english_source_passage",
     ),

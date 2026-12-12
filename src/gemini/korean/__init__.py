@@ -40,8 +40,6 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "balance_korean_answer_distribution",
     ),
     "src.gemini.korean.transform": (
-        "chat_followup_with_korean",
-        "generate_korean_question_explanation",
         "generate_korean_set_reconstruction",
         "regenerate_single_korean_question",
     ),

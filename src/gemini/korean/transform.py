@@ -1,4 +1,4 @@
-"""국어 세트 변형 생성·단일 문항 재출제·모드 B 해설 및 1:1 채팅 모듈."""
+"""국어 세트 변형 생성·단일 문항 재출제 모듈."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from typing import Any
 from google.genai import types
 
 from src.gemini.core import (
-    _generate_content_with_fallback,
     _generate_structured_with_fallback,
     _is_fatal_config_or_auth_error,
     _normalize_extracted_answer,
@@ -16,7 +15,6 @@ from src.gemini.core import (
 from src.gemini.usage import RewriteValidationError
 from src.gemini.korean.tagging import _is_korean_dialogue_or_poetry
 from src.gemini.korean.validators import (
-    _CIRCLED_NUMS,
     _assemble_korean_explanation,
     _assemble_korean_full_stem,
     _extract_korean_passage_markers,
@@ -348,109 +346,6 @@ def generate_korean_set_reconstruction(
         except Exception:
             pass
     return final_pairs
-
-
-def generate_korean_question_explanation(
-    *,
-    api_key: str,
-    model_name: str,
-    question: QuestionRecord,
-    passage_text: str,
-    user_answer: str,
-    rewritten: RewrittenQuestion | None = None,
-    source_reference: str = "",
-) -> str:
-    """모드 B: 국어 지문 원문만을 근거로 학생 답안 진단 및 ①~⑤ 선지별 정오 해설을 작성한다."""
-    client = _build_client(api_key, timeout_seconds=60)
-    clean_p = clean_korean_exam_passage(passage_text or "")
-    q_stem = rewritten.rewritten_stem if rewritten is not None else (getattr(question, "question_text", "") or "")
-    q_choices = (
-        "\n".join(f"{_CIRCLED_NUMS[i]} {c}" for i, c in enumerate(rewritten.rewritten_choices[:5]))
-        if rewritten is not None and rewritten.rewritten_choices
-        else ""
-    )
-    truth = rewritten.preserved_answer if rewritten is not None else question.answer
-    base_exp = rewritten.pdf_grounded_explanation if rewritten is not None else question.official_explanation
-
-    system_inst = (
-        "당신은 대한민국 수능 국어 영역 1:1 전담 튜터입니다.\n"
-        "반드시 주어진 [지문 원문]만을 근거로 하여 학생이 고른 답안을 진단하고, "
-        "정답이 왜 지문과 부합하는지, 나머지 선지가 지문의 어느 부분과 어긋나는지 ①~⑤ 선지별로 명쾌하게 해설하세요."
-    )
-    prompt = (
-        f"[출처] {source_reference or f'{question.exam_name} {question.q_num}번'}\n"
-        f"[정답] {truth}번 | [학생 선택] {user_answer or '미입력'}\n\n"
-        f"[지문 원문]\n{clean_p}\n\n"
-        f"[문항]\n{q_stem}\n{q_choices}\n\n"
-        f"[기본 해설 참고]\n{base_exp}\n\n"
-        "학생에게 보여줄 친절하고 논리적인 국어 AI 맞춤 해설을 마크다운으로 작성하세요."
-    )
-    resp = _generate_content_with_fallback(
-        client=client,
-        model_name=model_name,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=system_inst,
-            temperature=0.2,
-            thinking_config=types.ThinkingConfig(
-                thinking_level=types.ThinkingLevel.MINIMAL,
-                include_thoughts=False,
-            ),
-        ),
-        fast_mode=True,
-    )
-    return (resp.text or "").strip()
-
-
-def chat_followup_with_korean(
-    *,
-    api_key: str,
-    model_name: str,
-    question: QuestionRecord,
-    passage_text: str,
-    chat_history: list[dict[str, str]],
-    user_query: str,
-    rewritten: RewrittenQuestion | None = None,
-) -> str:
-    """모드 B: 국어 지문 원문 근거 1:1 후속 질의응답."""
-    client = _build_client(api_key, timeout_seconds=45)
-    clean_p = clean_korean_exam_passage(passage_text or "")
-    q_stem = rewritten.rewritten_stem if rewritten is not None else (getattr(question, "question_text", "") or "")
-    q_choices = (
-        "\n".join(f"{_CIRCLED_NUMS[i]} {c}" for i, c in enumerate(rewritten.rewritten_choices[:5]))
-        if rewritten is not None and rewritten.rewritten_choices
-        else ""
-    )
-    truth = rewritten.preserved_answer if rewritten is not None else question.answer
-    history_txt = "\n".join(
-        f"{'학생' if m.get('role') == 'user' else 'AI 튜터'}: {m.get('content', '')}"
-        for m in chat_history[-8:]
-    )
-    system_inst = (
-        "당신은 수능 국어 영역 1:1 튜터입니다. 반드시 아래 [지문 원문]의 내용과 논리에만 근거하여 "
-        "학생의 질문에 친절하고 정확하게 답변하세요."
-    )
-    prompt = (
-        f"[지문 원문]\n{clean_p}\n\n"
-        f"[문항 (정답: {truth}번)]\n{q_stem}\n{q_choices}\n\n"
-        f"[이전 대화]\n{history_txt}\n\n"
-        f"[학생 질문]\n{user_query}"
-    )
-    resp = _generate_content_with_fallback(
-        client=client,
-        model_name=model_name,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=system_inst,
-            temperature=0.25,
-            thinking_config=types.ThinkingConfig(
-                thinking_level=types.ThinkingLevel.MINIMAL,
-                include_thoughts=False,
-            ),
-        ),
-        fast_mode=True,
-    )
-    return (resp.text or "").strip()
 
 
 def regenerate_single_korean_question(

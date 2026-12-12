@@ -25,7 +25,6 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "FREE_MONTHLY_CREDIT_LIMIT",
         "FREE_MONTHLY_TOKEN_LIMIT",
         "KST",
-        "MAX_CHAT_TURNS_PER_QUESTION",
         "MAX_SHARED_UPLOAD_PDF_BYTES",
         "MONTHLY_CREDIT_LIMITS",
         "MONTHLY_TOKEN_LIMITS",
