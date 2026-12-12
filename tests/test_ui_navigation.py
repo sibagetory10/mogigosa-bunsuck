@@ -447,9 +447,11 @@ class UINavigationTests(unittest.TestCase):
                 self.assertNotIn("studio_pdf_fig_in", fake_state)
 
                 # 3) 수·사·과 출제 후 같은 세션에서 영어/국어 출제 시 이전 concept_whitelist/sliced_text가 저장본으로 누수되지 않아야 함
-                from src.ui.common import clear_concept_session_context
+                from src.ui.common import clear_concept_session_context, reset_exam_studio_pdf_widgets
 
+                # 출제 runner 순서 그대로: 새 시험지 전환 시 초기화(현재 시험지 레코드 id 포함) 후 첫 저장.
                 clear_concept_session_context()
+                reset_exam_studio_pdf_widgets()
                 self.assertIsNone(fake_state["concept_whitelist"])
                 self.assertEqual(fake_state["concept_sliced_text"], "")
                 eng_q = q.model_copy(update={"id": "eng_q1", "subject_category": "영어", "curriculum_subject": "영어"})

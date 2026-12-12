@@ -724,9 +724,19 @@ def compute_exam_pdf_sig(
     ).hexdigest()[:16]
 
 
+# 지금 화면에 올라온 시험지가 저장된 '내 시험지' 레코드 id. 섞기·제외·다시 생성·PDF 재생성 뒤의 자동 저장은
+# 이 레코드를 덮어쓰고(목록 자리 유지), 값이 없을 때(새로 출제한 시험지의 첫 저장)만 새 레코드를 만든다.
+CURRENT_EXAM_ID_KEY = "current_exam_id"
+# 조판에 실패한 PDF 서명. 같은 서명이면 화면이 다시 그려질 때마다 자동 재시도하지 않는다.
+FAILED_PDF_SIG_KEY = "generated_exam_pdf_failed_sig"
+
+
 def reset_exam_studio_pdf_widgets() -> None:
-    """새 시험지 전환 시 이전 시험지의 PDF 제목·레이아웃 위젯 잔여 상태를 초기화한다."""
-    for wk in ("studio_pdf_title_in", "studio_pdf_layout_in", "studio_pdf_fig_in"):
+    """새 시험지 전환 시 이전 시험지의 PDF 제목·레이아웃 위젯 잔여 상태와 현재 시험지 레코드 id를 초기화한다.
+
+    모든 출제 runner(수정 금지인 한국사 개념서 runner 포함)가 새 시험지를 세션에 올린 직후, 첫 자동 저장 전에 부른다.
+    """
+    for wk in ("studio_pdf_title_in", "studio_pdf_layout_in", "studio_pdf_fig_in", CURRENT_EXAM_ID_KEY, FAILED_PDF_SIG_KEY):
         st.session_state.pop(wk, None)
 
 
@@ -747,7 +757,8 @@ def _auto_save_current_exam(
         return
     from src.models import ConceptWhitelist
 
-    exam_id = (sig or _build_exam_sig(items))[:16]
+    cur_id = str(st.session_state.get(CURRENT_EXAM_ID_KEY) or "")
+    exam_id = cur_id or (sig or _build_exam_sig(items))[:16]
     subject = _infer_exam_subject(items)
     record: dict[str, Any] = {
         "exam_id": exam_id,
@@ -765,7 +776,8 @@ def _auto_save_current_exam(
     sliced_txt = str(st.session_state.get("concept_sliced_text") or "").strip()
     if sliced_txt:
         record["concept_sliced_text"] = sliced_txt[:12000]
-    ctx.storage.save_user_exam(ctx.current_user.username, record, pdf_bytes=pdf_bytes)
+    ctx.storage.save_user_exam(ctx.current_user.username, record, pdf_bytes=pdf_bytes, move_to_top=not cur_id)
+    st.session_state[CURRENT_EXAM_ID_KEY] = exam_id
 
 
 def load_saved_exam_into_session(
@@ -807,6 +819,7 @@ def load_saved_exam_into_session(
     ).strip()
     st.session_state["concept_sliced_text"] = str(ex.get("concept_sliced_text") or "").strip()
     reset_exam_studio_pdf_widgets()
+    st.session_state[CURRENT_EXAM_ID_KEY] = ex_id or None
     return True
 
 

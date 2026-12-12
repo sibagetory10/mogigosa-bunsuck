@@ -9,6 +9,7 @@ import streamlit as st
 from src.auth import can_use_premium_features
 from src.models import ConceptWhitelist
 from src.ui.common import (
+    FAILED_PDF_SIG_KEY,
     _auto_save_current_exam,
     _build_exam_sig,
     _record_english_seen_for_user,
@@ -280,7 +281,11 @@ def _render_pdf_card(ctx: AppContext, matched_items: list[dict[str, Any]], white
         items_sig = _compute_pdf_sig(matched_items, pdf_title, layout_choice, include_orig_fig)
         cached_sig = st.session_state.get("generated_exam_pdf_sig", "")
         need_auto_build = not st.session_state.get("generated_exam_pdf") or (cached_sig and cached_sig != items_sig)
-        if build_pdf_btn or need_auto_build:
+        failed_sig = st.session_state.get(FAILED_PDF_SIG_KEY, "")
+        if need_auto_build and not build_pdf_btn and failed_sig == items_sig:
+            # 같은 설정으로 이미 조판에 실패했다면 화면이 다시 그려질 때마다 재시도하지 않는다('PDF 다시 만들기'로만 재시도).
+            st.error("이 설정으로는 PDF를 만들지 못했습니다. 설정을 바꾸거나 'PDF 다시 만들기'를 눌러 다시 시도해 주세요.")
+        elif build_pdf_btn or need_auto_build:
             with st.spinner("PDF 생성 중..."):
                 try:
                     _build_and_store_exam_pdf(
@@ -292,9 +297,11 @@ def _render_pdf_card(ctx: AppContext, matched_items: list[dict[str, Any]], white
                         include_orig_fig=include_orig_fig,
                         items_sig=items_sig,
                     )
+                    st.session_state.pop(FAILED_PDF_SIG_KEY, None)
                     if build_pdf_btn:
                         st.success("PDF를 만들어 내 시험지에 저장했습니다.")
                 except Exception as pdf_exc:
+                    st.session_state[FAILED_PDF_SIG_KEY] = items_sig
                     st.error(f"PDF 생성 실패: {pdf_exc}")
 
         dl_bytes = st.session_state.get("generated_exam_pdf")

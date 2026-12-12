@@ -623,5 +623,6 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
                     st.session_state["pending_google_signup"] = None
                     st.session_state["matched_items"] = []
                     st.session_state["generated_exam_pdf"] = None
+                    st.session_state.pop("current_exam_id", None)
                     st.query_params.pop("session", None)
                     st.rerun()

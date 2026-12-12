@@ -121,6 +121,19 @@ def _script() -> None:
         upload_key_label="테스트",
     )
     build_sidebar_navigation(ctx)
+    if st.session_state.get("_new_exam") and not st.session_state.get("_published"):
+        # 출제 runner가 하는 순서 그대로: 새 시험지를 세션에 올리고 → 초기화 → 첫 자동 저장.
+        from src.ui.common import _auto_save_current_exam, _build_exam_sig, deserialize_matched_items, reset_exam_studio_pdf_widgets
+
+        src_ex = next(e for e in st_mgr.list_user_exams("examuser") if e.get("exam_id") == "legacyconcept01")
+        new_items = deserialize_matched_items(src_ex["items"], storage=st_mgr)
+        new_items[0]["question"] = new_items[0]["question"].model_copy(update={"id": "brand_new_q1"})
+        st.session_state["matched_items"] = new_items
+        st.session_state["generated_exam_pdf"] = None
+        st.session_state["generated_exam_pdf_sig"] = ""
+        reset_exam_studio_pdf_widgets()
+        _auto_save_current_exam(ctx, new_items, title="새 시험지", sig=_build_exam_sig(new_items))
+        st.session_state["_published"] = True
     load_id = st.session_state.get("_load_exam_id")
     if load_id and not st.session_state.get("_loaded"):
         ex = next(e for e in st_mgr.list_user_exams("examuser") if e.get("exam_id") == load_id)
@@ -217,6 +230,61 @@ class ExamPdfPageTests(unittest.TestCase):
         new_pdf = at.session_state["generated_exam_pdf"]
         self.assertTrue(isinstance(new_pdf, bytes) and new_pdf.startswith(b"%PDF"))
         self.assertNotEqual(new_pdf, old_pdf, "다시 생성한 뒤 PDF도 새로 만들어져야 한다")
+        self.assertEqual(len(self._storage().list_user_exams(USER)), 2, "다시 생성 뒤 PDF를 새로 만들어도 보관함 항목은 늘지 않는다")
+
+    def _count(self) -> int:
+        return len(self._storage().list_user_exams(USER))
+
+    def test_opening_legacy_exam_with_mismatched_id_does_not_add_record(self) -> None:
+        self.assertEqual(self._count(), 2)
+        at = self._app(_load_exam_id=CONCEPT_EXAM_ID)
+        self.assertTrue(isinstance(at.session_state["generated_exam_pdf"], bytes))
+        ids = [e["exam_id"] for e in self._storage().list_user_exams(USER)]
+        self.assertEqual(sorted(ids), sorted([CONCEPT_EXAM_ID, BOOK_EXAM_ID]))
+        self.assertTrue(self._storage().get_user_exam_pdf_bytes(USER, CONCEPT_EXAM_ID), "자동 생성 PDF는 원래 레코드에 붙는다")
+
+    def test_shuffle_sort_exclude_rebuild_pdf_without_adding_records(self) -> None:
+        at = self._app(_load_exam_id=CONCEPT_EXAM_ID)
+        order_before = [e["exam_id"] for e in self._storage().list_user_exams(USER)]
+        for lbl in ("번호순", "섞기", "섞기", "섞기", "번호순", "제외"):
+            next(b for b in at.button if b.label == lbl).click().run()
+            self.assertEqual(len(at.exception), 0, f"{lbl}: {at.exception}")
+            self.assertTrue(isinstance(at.session_state["generated_exam_pdf"], bytes), lbl)
+            self.assertEqual(self._count(), 2, lbl)
+        self.assertEqual([e["exam_id"] for e in self._storage().list_user_exams(USER)], order_before, "목록 자리 유지")
+        rec = next(e for e in self._storage().list_user_exams(USER) if e["exam_id"] == CONCEPT_EXAM_ID)
+        self.assertEqual(rec["question_count"], 1, "제외 결과가 같은 레코드에 반영된다")
+
+    def test_new_exam_adds_one_record_then_edits_update_it(self) -> None:
+        at = self._app(_new_exam=True)
+        self.assertEqual(self._count(), 3)
+        new_id = at.session_state["current_exam_id"]
+        self.assertEqual(self._storage().list_user_exams(USER)[0]["exam_id"], new_id, "새 시험지는 맨 위")
+        for lbl in ("섞기", "번호순"):
+            next(b for b in at.button if b.label == lbl).click().run()
+            self.assertEqual(len(at.exception), 0, f"{at.exception}")
+        self.assertEqual(self._count(), 3)
+        self.assertEqual(at.session_state["current_exam_id"], new_id)
+
+    def test_failed_pdf_is_not_retried_on_every_rerun(self) -> None:
+        import src.pdf.exam_pdf as exam_pdf_mod
+
+        calls: list[int] = []
+
+        def _boom(**kwargs):
+            calls.append(1)
+            raise RuntimeError("조판 실패(테스트)")
+
+        with patch.object(exam_pdf_mod, "generate_custom_exam_pdf", _boom):
+            at = self._app(_load_exam_id=CONCEPT_EXAM_ID)
+            self.assertEqual(len(calls), 1)
+            at.run()
+            at.run()
+            self.assertEqual(len(calls), 1, "같은 서명이면 다시 그릴 때 재시도하지 않는다")
+            self.assertTrue(any("만들지 못했습니다" in e.value for e in at.error))
+            next(b for b in at.button if b.label == "PDF 다시 만들기").click().run()
+            self.assertEqual(len(calls), 2, "'PDF 다시 만들기'는 재시도한다")
+        self.assertEqual(len(at.exception), 0, f"{at.exception}")
 
     def test_exclude_removes_item(self) -> None:
         at = self._app(_load_exam_id=CONCEPT_EXAM_ID)
