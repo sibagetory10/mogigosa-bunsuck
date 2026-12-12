@@ -22,7 +22,7 @@ def _render_my_exams_tab(ctx: AppContext) -> None:
     if not all_exams:
         with st.container(border=True):
             st.markdown("#### 저장된 시험지가 없습니다")
-            st.caption("문제를 생성하거나 채점하면 자동으로 저장됩니다.")
+            st.caption("문제를 생성하면 자동으로 저장됩니다.")
             b1, b2, b3 = st.columns(3)
             with b1:
                 if st.button("수·사·과", icon=":material/calculate:", key="myex_go_concept", width="stretch"):
@@ -60,70 +60,77 @@ def _render_my_exams_tab(ctx: AppContext) -> None:
         return
 
     for ex in shown_exams:
-        ex_id = str(ex.get("exam_id") or "")
-        ex_title = str(ex.get("title") or "맞춤형 시험지")
-        ex_subj = str(ex.get("subject") or "기타")
-        ex_q_cnt = int(ex.get("question_count") or len(ex.get("items") or []))
-        ex_updated = str(ex.get("updated_at") or ex.get("created_at") or "")
-        last_score = ex.get("last_score")
+        _render_saved_exam_card(ctx, ex)
 
-        with st.container(border=True):
-            top_c1, top_c2 = st.columns([4, 1.5])
-            with top_c1:
-                st.markdown(f"**[{ex_subj}] {ex_title}**")
-                count_label = f"총 {ex_q_cnt}문항"
-                meta_parts = [count_label, f"저장일시: {ex_updated}"]
-                if isinstance(last_score, dict):
-                    meta_parts.append(
-                        f"최근 점수: {last_score.get('percent', 0)}점 ({last_score.get('correct', 0)}/{last_score.get('total', ex_q_cnt)})"
-                    )
-                st.caption(" · ".join(meta_parts))
-            with top_c2:
-                has_pdf_flag = bool(ex.get("has_pdf") or ex.get("pdf_filename"))
-                pdf_data = (
-                    ctx.storage.get_user_exam_pdf_bytes(ctx.current_user.username, ex_id)
-                    if has_pdf_flag
-                    else None
-                )
-                if pdf_data:
-                    st.download_button(
-                        label=f"PDF ({len(pdf_data) // 1024}KB)",
-                        icon=":material/download:",
-                        data=pdf_data,
-                        file_name=f"{sanitize_id_part(ex_title)}.pdf",
-                        mime="application/pdf",
-                        key=f"my_exam_dl_{ex_id}",
-                        width="stretch",
-                    )
-                else:
-                    st.caption(":material/article: PDF 미생성 (풀이 전용)")
 
-            b_c1, b_c2, _ = st.columns([1.1, 1.0, 3.9])
-            with b_c1:
-                if st.button(
-                    "풀기",
-                    icon=":material/play_arrow:",
+def _render_saved_exam_card(ctx: AppContext, ex: dict) -> None:
+    username = ctx.current_user.username
+    ex_id = str(ex.get("exam_id") or "")
+    ex_title = str(ex.get("title") or "맞춤형 시험지")
+    ex_subj = str(ex.get("subject") or "기타")
+    ex_q_cnt = int(ex.get("question_count") or len(ex.get("items") or []))
+    ex_updated = str(ex.get("updated_at") or ex.get("created_at") or "")
+
+    with st.container(border=True):
+        top_c1, top_c2 = st.columns([4, 1.5])
+        with top_c1:
+            st.markdown(f"**[{ex_subj}] {ex_title}**")
+            st.caption(" · ".join([f"총 {ex_q_cnt}문항", f"저장일시: {ex_updated}"]))
+        with top_c2:
+            has_pdf_flag = bool(ex.get("has_pdf") or ex.get("pdf_filename"))
+            pdf_data = ctx.storage.get_user_exam_pdf_bytes(username, ex_id) if has_pdf_flag else None
+            if pdf_data:
+                st.download_button(
+                    label=f"PDF 받기 ({len(pdf_data) // 1024}KB)",
+                    icon=":material/download:",
+                    data=pdf_data,
+                    file_name=f"{sanitize_id_part(ex_title)}.pdf",
+                    mime="application/pdf",
                     type="primary",
-                    key=f"my_exam_load_{ex_id}",
+                    key=f"my_exam_dl_{ex_id}",
                     width="stretch",
-                ):
-                    if load_saved_exam_into_session(
-                        ctx,
-                        ctx.current_user.username,
-                        ex,
-                        pdf_bytes=pdf_data,
-                    ):
-                        if ctx.pages and "solve" in ctx.pages:
-                            st.session_state["solve_flash_banner"] = f"보관함에서 '{ex_title}' 시험지를 불러왔습니다."
-                            navigate_to(ctx, "solve")
-                        else:
-                            st.success("시험지를 불러왔습니다! 실전 풀이 화면에서 바로 풀거나 PDF를 생성하세요.")
-                    else:
-                        st.warning("시험지 문항 데이터를 복원하지 못했습니다.")
-            with b_c2:
-                if st.button("삭제", icon=":material/delete:", key=f"my_exam_del_{ex_id}", width="stretch"):
-                    ctx.storage.delete_user_exam(ctx.current_user.username, ex_id)
+                )
+            elif st.button(
+                "PDF 만들기",
+                icon=":material/picture_as_pdf:",
+                type="primary",
+                key=f"my_exam_build_pdf_{ex_id}",
+                width="stretch",
+            ):
+                from src.ui.exam_studio import build_saved_exam_pdf
+
+                with st.spinner("PDF 만드는 중..."):
+                    try:
+                        built = build_saved_exam_pdf(ctx, username, ex)
+                    except Exception as exc:  # noqa: BLE001
+                        built = None
+                        st.error(f"PDF 생성 실패: {exc}")
+                if built:
                     st.rerun()
+                else:
+                    st.warning("시험지 문항 데이터를 복원하지 못해 PDF를 만들지 못했습니다.")
+
+        b_c1, b_c2, _ = st.columns([1.1, 1.0, 3.9])
+        with b_c1:
+            if st.button(
+                "열기",
+                icon=":material/open_in_new:",
+                help="시험지 · PDF 화면에서 PDF 설정을 바꾸거나 문항을 다시 생성·제외합니다.",
+                key=f"my_exam_load_{ex_id}",
+                width="stretch",
+            ):
+                if load_saved_exam_into_session(ctx, username, ex, pdf_bytes=pdf_data):
+                    if ctx.pages and "solve" in ctx.pages:
+                        st.session_state["solve_flash_banner"] = f"보관함에서 '{ex_title}' 시험지를 불러왔습니다."
+                        navigate_to(ctx, "solve")
+                    else:
+                        st.success("시험지를 불러왔습니다. 시험지 · PDF 화면에서 PDF를 받을 수 있습니다.")
+                else:
+                    st.warning("시험지 문항 데이터를 복원하지 못했습니다.")
+        with b_c2:
+            if st.button("삭제", icon=":material/delete:", key=f"my_exam_del_{ex_id}", width="stretch"):
+                ctx.storage.delete_user_exam(username, ex_id)
+                st.rerun()
 
 
 render_my_exams_tab = _render_my_exams_tab

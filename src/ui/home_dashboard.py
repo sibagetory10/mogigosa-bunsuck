@@ -30,7 +30,7 @@ _QUICK_SEARCH_ROUTES: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ("history", "한국사", ":material/history_edu:", ("한국사", "연표", "시대", "근현대")),
     ("english", "영어", ":material/translate:", ("영어", "독해", "변형", "분석지")),
     ("korean", "국어", ":material/menu_book:", ("국어", "문학", "비문학", "독서", "화작", "언매")),
-    ("solve", "풀이 · PDF", ":material/edit_document:", ("풀이", "실전", "pdf", "omr", "채점")),
+    ("solve", "시험지 · PDF", ":material/edit_document:", ("pdf", "인쇄", "다운로드", "정답", "해설")),
     ("my_exams", "내 시험지", ":material/folder_special:", ("내 시험지", "보관함", "시험지")),
     ("vocab", "영단어장", ":material/dictionary:", ("영단어", "단어장", "사전", "퀴즈")),
     ("exam_db", "기출 DB", ":material/inventory_2:", ("기출", "모의고사", "업로드", "크롤링", "db")),
@@ -39,7 +39,7 @@ _QUICK_SEARCH_ROUTES: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
 
 
 def _open_saved_exam(ctx: AppContext, username: str, ex: dict[str, Any]) -> None:
-    """저장된 시험지를 복원하여 실전 풀이 스튜디오로 이동한다."""
+    """저장된 시험지를 복원하여 시험지 · PDF 화면으로 이동한다."""
     ex_title = str(ex.get("title") or "맞춤형 시험지")
     if not load_saved_exam_into_session(ctx, username, ex):
         st.warning("시험지를 불러오지 못했습니다.")
@@ -112,8 +112,8 @@ def _render_quick_search_results(
                     )
                 with sc2:
                     if st.button(
-                        "풀기",
-                        icon=":material/play_arrow:",
+                        "열기",
+                        icon=":material/open_in_new:",
                         key=f"home_qsearch_exam_{idx_ex}_{ex_id}",
                         width="stretch",
                     ):
@@ -193,26 +193,20 @@ def render_home_dashboard_page(ctx: AppContext) -> None:
     matched_items = st.session_state.get("matched_items") or []
     if matched_items:
         cur_subj = infer_exam_subject(matched_items)
-        user_ans = st.session_state.get("user_answers") or {}
-        answered_cnt = sum(
-            1
-            for it in matched_items
-            if str(user_ans.get(it["question"].id, "") or "").strip() != ""
-        )
-        graded_flag = bool(st.session_state.get("graded"))
-        status_txt = "채점 완료" if graded_flag else f"응답 {answered_cnt}/{len(matched_items)}"
+        pdf_ready = bool(st.session_state.get("generated_exam_pdf"))
+        status_txt = "PDF 준비됨" if pdf_ready else "PDF 미생성"
         with st.container(border=True, key="glass_card_resume_exam"):
             b1, b2 = st.columns([3.2, 1.15], vertical_alignment="center")
             with b1:
                 st.markdown(
                     f"**작업 중인 시험지 · [{_html.escape(str(cur_subj))}] {len(matched_items)}문항** "
-                    f"<span class='chip {'chip-green' if graded_flag else 'chip-blue'}'>{status_txt}</span>",
+                    f"<span class='chip {'chip-green' if pdf_ready else 'chip-blue'}'>{status_txt}</span>",
                     unsafe_allow_html=True,
                 )
             with b2:
                 if st.button(
-                    "이어서 풀기",
-                    icon=":material/edit_document:",
+                    "PDF 열기",
+                    icon=":material/picture_as_pdf:",
                     type="primary",
                     key="home_resume_solve_btn",
                     width="stretch",
@@ -341,12 +335,6 @@ def render_home_dashboard_page(ctx: AppContext) -> None:
                     ex_title = str(ex.get("title") or "맞춤형 시험지")
                     ex_subj = str(ex.get("subject") or "기타")
                     ex_q_cnt = int(ex.get("question_count") or len(ex.get("items") or []))
-                    last_score = ex.get("last_score")
-                    score_txt = (
-                        f" · {last_score.get('percent', 0)}점"
-                        if isinstance(last_score, dict)
-                        else ""
-                    )
                     has_pdf_flag = bool(ex.get("has_pdf") or ex.get("pdf_filename"))
                     pdf_data = (
                         ctx.storage.get_user_exam_pdf_bytes(user.username, ex_id)
@@ -359,14 +347,14 @@ def render_home_dashboard_page(ctx: AppContext) -> None:
                         st.markdown(
                             f"<div class='glass-list-row'>"
                             f"<div class='glass-list-title'>[{_html.escape(ex_subj)}] {_html.escape(ex_title)}</div>"
-                            f"<div class='glass-list-meta'>{ex_q_cnt}문항{score_txt}</div>"
+                            f"<div class='glass-list-meta'>{ex_q_cnt}문항</div>"
                             f"</div>",
                             unsafe_allow_html=True,
                         )
                     with ec2:
                         if st.button(
-                            "풀기",
-                            icon=":material/play_arrow:",
+                            "열기",
+                            icon=":material/open_in_new:",
                             key=f"home_reopen_exam_{idx_e}_{ex_id}",
                             width="stretch",
                         ):

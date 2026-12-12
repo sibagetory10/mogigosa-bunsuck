@@ -26,6 +26,8 @@ GUEST_URL_PATH = "login"
 # (예: /home)를 직접 열면 'Page not found'가 뜬다. 그래서 기본 페이지는 루트(/) 전용 숨김 페이지로 두고
 # 실제 화면(홈·로그인)은 일반 페이지로 등록한다. 이 경로 자체는 화면에 노출되지 않는다.
 ROOT_URL_PATH = "start"
+# 예전 '풀이 · PDF' 화면 주소. 지금은 숨김 페이지로 받아 시험지 · PDF(/exam-pdf)로 보낸다.
+LEGACY_SOLVE_URL_PATH = "solve"
 # 로그인 사용자 내비게이션이 쓰는 모든 URL 경로. 게스트·권한 없는 사용자가 이 주소를 직접 열어도
 # Streamlit 기본 'Page not found' 대화상자가 뜨지 않도록, 각 내비게이션에 숨김 페이지로 함께 등록한다.
 MEMBER_URL_PATHS: tuple[str, ...] = (
@@ -34,7 +36,8 @@ MEMBER_URL_PATHS: tuple[str, ...] = (
     "english",
     "korean",
     "history",
-    "solve",
+    "exam-pdf",
+    "solve",  # 예전 '풀이 · PDF' 주소. 북마크로 들어오면 시험지 · PDF 화면으로 보낸다.
     "my-exams",
     "vocab",
     "lessons",
@@ -77,7 +80,7 @@ def navigate_to(ctx: AppContext, route_key: str) -> None:
 def build_sidebar_navigation(ctx: AppContext) -> Any:
     """로그인 사용자용 좌측 사이드바 그룹 네비게이션을 구성하고 선택된 StreamlitPage를 반환한다."""
     matched_cnt = len(st.session_state.get("matched_items") or [])
-    solve_title = f"풀이 · PDF ({matched_cnt})" if matched_cnt > 0 else "풀이 · PDF"
+    solve_title = f"시험지 · PDF ({matched_cnt})" if matched_cnt > 0 else "시험지 · PDF"
 
     def _page_home() -> None:
         from src.ui.home_dashboard import render_home_dashboard_page
@@ -168,7 +171,7 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
         _page_solve,
         title=solve_title,
         icon=NAV_ICONS["solve"],
-        url_path="solve",
+        url_path="exam-pdf",
     )
     p_my_exams = st.Page(
         _page_my_exams,
@@ -224,7 +227,7 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
     }
 
     nav_groups: dict[str, list[Any]] = {
-        "출제 · 풀이": [p_home, p_concept, p_english, p_korean, p_history, p_solve],
+        "출제": [p_home, p_concept, p_english, p_korean, p_history, p_solve],
         "보관함": [p_my_exams, p_vocab, p_lessons],
         "자료 DB": [p_exam_db, p_material_db],
     }
@@ -252,11 +255,16 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
     def _redirect_home() -> None:
         navigate_to(ctx, "home")
 
+    # 예전 웹 풀이 주소(/solve)는 시험지 · PDF 화면으로 보낸다(라우트 키 "solve"는 그대로).
+    def _redirect_exam_pdf() -> None:
+        navigate_to(ctx, "solve")
+
     fallback_paths = [GUEST_URL_PATH] if ctx.is_admin else [GUEST_URL_PATH, "admin"]
-    nav_groups["출제 · 풀이"] = [
-        *nav_groups["출제 · 풀이"],
+    nav_groups["출제"] = [
+        *nav_groups["출제"],
         st.Page(_redirect_home, title="홈", url_path=ROOT_URL_PATH, default=True, visibility="hidden"),
         *(st.Page(_redirect_home, title="홈", url_path=u_path, visibility="hidden") for u_path in fallback_paths),
+        st.Page(_redirect_exam_pdf, title="시험지 · PDF", url_path=LEGACY_SOLVE_URL_PATH, visibility="hidden"),
     ]
 
     ctx.pages = pages_map

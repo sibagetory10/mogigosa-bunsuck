@@ -48,7 +48,7 @@ def render_guest_landing_page(storage: StorageManager, google_login_cfg: Any) ->
             </div>
             <div class="glass-feature-pill">
               <span class="glass-feature-dot"></span>
-              <span>웹 OMR 자동 채점 · 2단 모의고사 시험지 즉시 인쇄</span>
+              <span>정답·해설이 함께 담긴 2단 모의고사 시험지 PDF 즉시 인쇄</span>
             </div>
             """,
             unsafe_allow_html=True,
