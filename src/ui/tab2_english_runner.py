@@ -59,7 +59,7 @@ def _execute_english_transform_jobs(
     user_max_jobs = get_max_batch_questions(ctx.current_user)
     if user_max_jobs is not None and len(jobs) > user_max_jobs:
         st.warning(
-            f"⚠️ 현재 등급({TIER_LABELS.get(ctx.current_user.tier, ctx.current_user.tier)})은 1회 실행당 최대 **{user_max_jobs}문항**까지만 생성됩니다. "
+            f":material/warning: 현재 등급({TIER_LABELS.get(ctx.current_user.tier, ctx.current_user.tier)})은 1회 실행당 최대 **{user_max_jobs}문항**까지만 생성됩니다. "
             f"(요청 {len(jobs)}건 중 앞의 {user_max_jobs}문항만 실행)"
         )
         jobs = jobs[:user_max_jobs]
@@ -94,7 +94,7 @@ def _execute_english_transform_jobs(
     stat = st.empty()
     n_workers = max(1, min(total_jobs, 4))
     tier_hint = "Flex 50% 할인" if total_jobs >= 3 else "Standard 즉시 응답"
-    stat.info(f"🔤 영어 지문 수능형 변형 v3 {total_jobs}문항 출제 중 ({tier_hint}, 최대 {n_workers}스레드)...")
+    stat.info(f":material/abc: 영어 지문 수능형 변형 v3 {total_jobs}문항 출제 중 ({tier_hint}, 최대 {n_workers}스레드)...")
 
     pdf_bytes_cache: dict[tuple[str, str], bytes | None] = {}
 
@@ -148,7 +148,7 @@ def _execute_english_transform_jobs(
 
             def _on_v3_progress(done_cnt: int, tot_cnt: int) -> None:
                 prog.progress(min(1.0, done_cnt / max(1, tot_cnt)))
-                stat.info(f"🔤 영어 지문 수능형 변형 v3 출제·검수 중 ({done_cnt}/{tot_cnt})...")
+                stat.info(f":material/abc: 영어 지문 수능형 변형 v3 출제·검수 중 ({done_cnt}/{tot_cnt})...")
 
             results_by_idx, errors_by_idx = generate_batch_questions_v3(
                 api_key=rewrite_api_key,
@@ -209,7 +209,7 @@ def _execute_english_transform_jobs(
 
     for idx, err_str in sorted(errors_by_idx.items()):
         j_info = jobs[idx]
-        st.error(f"❌ [{j_info['source_label']} → {j_info['target_type']}] 변형 실패: {err_str}")
+        st.error(f":material/cancel: [{j_info['source_label']} → {j_info['target_type']}] 변형 실패: {err_str}")
 
     if not assembled:
         st.warning("생성된 영어 변형 문항이 없습니다. (선예치 크레딧 전액 자동 환불됨)")
@@ -264,7 +264,7 @@ def _execute_english_transform_jobs(
         ctx.current_user.username if ctx.current_user is not None else "",
         charged=actual_credits,
     )
-    done_msg = f"🎯 총 {len(assembled)}문항의 수능형 영어 변형 문제 출제가 완료되었습니다.{rem_msg}"
+    done_msg = f":material/track_changes: 총 {len(assembled)}문항의 수능형 영어 변형 문제 출제가 완료되었습니다.{rem_msg}"
     if ctx.pages and "solve" in ctx.pages:
         st.session_state["solve_flash_banner"] = done_msg
         navigate_to(ctx, "solve")

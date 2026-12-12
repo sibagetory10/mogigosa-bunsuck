@@ -1,4 +1,7 @@
-streamlit>=1.50.0
+# streamlit: 하한 1.55.0 = st.Page(visibility="hidden") 최초 지원 버전(주소 직접 열기 'Page not found' 방지에 사용).
+#            상한 <1.68 = 현재 검증 버전 1.67.0. CSS가 Streamlit 내부 data-testid·st-key-* 구조에 기대므로
+#            새 마이너 버전은 화면 비교 후 상한을 올린다.
+streamlit>=1.55.0,<1.68
 pymupdf>=1.24.0,<2.0.0
 google-genai>=3.2.0
 pydantic>=2.0.0

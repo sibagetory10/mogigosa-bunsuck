@@ -38,7 +38,7 @@ _STATUS_BADGES: dict[str, tuple[str, str]] = {
 }
 
 
-@st.dialog("💎 멤버십 요금제 결제 · 연장", width="large")
+@st.dialog(":material/diamond: 멤버십 요금제 결제 · 연장", width="large")
 def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> None:
     """계좌이체·간편송금 안내 및 입금 확인 신청·내역 조회 모달."""
     user = get_user_by_username(storage, current_user.username) or current_user
@@ -65,7 +65,7 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
     )
     if debt > 0:
         st.warning(
-            f"⚠️ 이전 환불 건에서 초과 소비한 미정산 크레딧 **{debt:,}C**가 있습니다. "
+            f":material/warning: 이전 환불 건에서 초과 소비한 미정산 크레딧 **{debt:,}C**가 있습니다. "
             "다음 유료 멤버십 승인 또는 월초 초기화 시 해당 분량만큼 자동 상계(선차감)됩니다."
         )
 
@@ -91,7 +91,7 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
     )
 
     st.markdown("---")
-    st.markdown("#### 🏦 1단계: 아래 계좌 또는 간편송금으로 입금해 주세요")
+    st.markdown("#### :material/account_balance: 1단계: 아래 계좌 또는 간편송금으로 입금해 주세요")
 
     if not settings.enabled or not settings.has_transfer_method:
         st.warning("현재 관리자가 입금 계좌 정보를 준비 중입니다. 설정이 완료되면 바로 신청하실 수 있습니다.")
@@ -101,7 +101,7 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
 
         if settings.bank_name.strip() and settings.account_number.strip():
             holder_txt = settings.account_holder.strip() or "-"
-            st.caption("우측 복사 아이콘(📋)을 누르면 은행·계좌번호가 복사됩니다.")
+            st.caption("우측 복사 아이콘(:material/content_copy:)을 누르면 은행·계좌번호가 복사됩니다.")
             st.code(
                 f"{settings.bank_name.strip()} {settings.account_number.strip()} (예금주: {holder_txt})",
                 language=None,
@@ -132,20 +132,20 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
                 unsafe_allow_html=True,
             )
 
-    st.markdown("#### 📩 2단계: 입금 확인 요청 보내기")
+    st.markdown("#### :material/mail: 2단계: 입금 확인 요청 보내기")
     pending_ord = next((o for o in user_orders if o.status == "PENDING"), None)
 
     if pending_ord is not None:
         req_disp = str(pending_ord.requested_at or "")[:16].replace("T", " ")
         st.info(
-            f"⏳ **승인 대기 중인 입금 확인 요청이 있습니다.**\n\n"
+            f":material/hourglass_top: **승인 대기 중인 입금 확인 요청이 있습니다.**\n\n"
             f"- **주문 번호**: `{pending_ord.order_id}`\n"
             f"- **신청 요금제**: {pending_ord.plan_tier} 30일권 (`₩{pending_ord.amount_krw:,}`)\n"
             f"- **입금자명**: {pending_ord.depositor_name} · **신청 시각**: {req_disp}\n\n"
             "관리자가 입금 내역을 확인하는 즉시 멤버십이 자동으로 활성화됩니다."
         )
         if st.button(
-            "🗑️ 이 입금 신청 취소하기",
+            ":material/delete: 이 입금 신청 취소하기",
             key=f"modal_cancel_pending_{pending_ord.order_id}",
             width="stretch",
         ):
@@ -189,7 +189,7 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
                     placeholder="예: 010-1234-5678 / 타인 명의 입금 확인 부탁드립니다.",
                 )
                 submitted = st.form_submit_button(
-                    "✅ 입금 완료 · 승인 요청 보내기",
+                    ":material/check_circle: 입금 완료 · 승인 요청 보내기",
                     type="primary",
                     width="stretch",
                 )
@@ -214,7 +214,7 @@ def open_payment_dialog(storage: StorageManager, current_user: UserRecord) -> No
 
     if user_orders:
         st.markdown("---")
-        with st.expander(f"📋 나의 결제 · 입금 신청 내역 ({len(user_orders)}건)", expanded=False):
+        with st.expander(f":material/list_alt: 나의 결제 · 입금 신청 내역 ({len(user_orders)}건)", expanded=False):
             for ord_item in user_orders[:10]:
                 badge_lbl, badge_color = _STATUS_BADGES.get(
                     ord_item.status, (ord_item.status, "#334155")

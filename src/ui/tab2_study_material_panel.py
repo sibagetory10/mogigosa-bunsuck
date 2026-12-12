@@ -128,13 +128,13 @@ def _assemble_and_save_study_material_variants(
     assembled_sm: list[dict[str, Any]] = []
     prog = st.progress(0.0)
     stat = st.empty()
-    stat.info(f"✨ 학습지 변형·신규 문제 {len(sm_jobs)}문항 출제 및 Blind Solver 검수 중...")
+    stat.info(f":material/auto_awesome: 학습지 변형·신규 문제 {len(sm_jobs)}문항 출제 및 Blind Solver 검수 중...")
     try:
         from src.gemini.study_material import generate_study_material_variants_batch
 
         def _on_sm_prog(done_c: int, tot_c: int) -> None:
             prog.progress(min(1.0, done_c / max(1, tot_c)))
-            stat.info(f"✨ 학습지 변형·신규 문제 출제·검수 중 ({done_c}/{tot_c})...")
+            stat.info(f":material/auto_awesome: 학습지 변형·신규 문제 출제·검수 중 ({done_c}/{tot_c})...")
 
         with _usage_scope(ctx):
             res_map, err_map = generate_study_material_variants_batch(
@@ -146,7 +146,7 @@ def _assemble_and_save_study_material_variants(
             )
 
         for j_idx, err_str in sorted(err_map.items()):
-            st.error(f"❌ {j_idx + 1}번 작업 출제 실패: {err_str}")
+            st.error(f":material/cancel: {j_idx + 1}번 작업 출제 실패: {err_str}")
 
         concept_seq = 0
         for j_idx, job in enumerate(sm_jobs):
@@ -188,7 +188,7 @@ def _assemble_and_save_study_material_variants(
         return
     if len(assembled_sm) < len(sm_jobs):
         st.warning(
-            f"⚠️ 요청한 {len(sm_jobs)}문항 중 {len(assembled_sm)}문항만 품질 검수를 통과하여 출제되었습니다. "
+            f":material/warning: 요청한 {len(sm_jobs)}문항 중 {len(assembled_sm)}문항만 품질 검수를 통과하여 출제되었습니다. "
             "미출제 문항 크레딧은 자동 환불됩니다."
         )
     consume_extraction_quota(ctx.storage, ctx.current_user.username, len(assembled_sm))
@@ -235,7 +235,7 @@ def _assemble_and_save_study_material_variants(
         ctx.current_user.username if ctx.current_user is not None else "",
         charged=actual_sm_c,
     )
-    done_msg = f"🎯 총 {len(assembled_sm)}문항의 학습지 변형 문제 출제가 완료되었습니다!{bal_msg}"
+    done_msg = f":material/track_changes: 총 {len(assembled_sm)}문항의 학습지 변형 문제 출제가 완료되었습니다!{bal_msg}"
     if ctx.pages and "solve" in ctx.pages:
         st.session_state["solve_flash_banner"] = done_msg
         navigate_to(ctx, "solve")
@@ -253,9 +253,9 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
     ]
     if not has_access:
         st.warning(
-            "🔒 **공용 학습지·수업자료 DB 불러오기는 PRO · ULTRA · ADMIN 등급 전용 기능입니다.**\n\n"
+            ":material/lock: **공용 학습지·수업자료 DB 불러오기는 PRO · ULTRA · ADMIN 등급 전용 기능입니다.**\n\n"
             f"현재 등급(**{TIER_LABELS.get(ctx.current_user.tier, ctx.current_user.tier)}**)에서는 잠금 처리되어 있으며, "
-            "우측 **[📄 개념서·학습지 PDF 1회성 직접 업로드]** 탭에서 PDF를 직접 올려 이용하실 수 있습니다."
+            "우측 **[:material/article: 개념서·학습지 PDF 1회성 직접 업로드]** 탭에서 PDF를 직접 올려 이용하실 수 있습니다."
         )
         return
 
@@ -311,11 +311,11 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
         if not filtered_sm:
             st.warning("선택한 조건에 맞는 학습자료가 없습니다.")
         else:
-            st.markdown("**✅ 시험범위로 묶을 학습지를 1개 이상 체크하세요 (복수 선택 가능):**")
+            st.markdown("**:material/check_circle: 시험범위로 묶을 학습지를 1개 이상 체크하세요 (복수 선택 가능):**")
             selected_mats: list[StudyMaterialRecord] = []
             for m in filtered_sm:
-                school_tag = f" · 🏫 {m.school_or_source}" if m.school_or_source else ""
-                scope_tag = f" · 📌 {m.exam_scope_tag}" if m.exam_scope_tag else ""
+                school_tag = f" · :material/school: {m.school_or_source}" if m.school_or_source else ""
+                scope_tag = f" · :material/push_pin: {m.exam_scope_tag}" if m.exam_scope_tag else ""
                 lbl = (
                     f"[{m.subject_category} · {m.grade or '고1'}] **{m.material_title}**"
                     f"{school_tag}{scope_tag} "
@@ -333,7 +333,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                 selected_unit_keys: set[tuple[str, int]] | None = None
                 if unit_entries:
                     with st.expander(
-                        f"🎯 세부 단원·소주제 필터링 (기본 전체 {len(unit_entries)}개 포함)",
+                        f":material/track_changes: 세부 단원·소주제 필터링 (기본 전체 {len(unit_entries)}개 포함)",
                         expanded=False,
                     ):
                         chosen_keys: set[tuple[str, int]] = set()
@@ -381,7 +381,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                             st.session_state["matched_items"] = []
                             st.session_state["generated_exam_pdf"] = None
                             st.success(
-                                f"✅ 선택된 학습지 {len(selected_mats)}건의 개념·허용용어가 적용되었습니다! 아래에서 기출 매칭·개조를 바로 실행하세요."
+                                f":material/check_circle: 선택된 학습지 {len(selected_mats)}건의 개념·허용용어가 적용되었습니다! 아래에서 기출 매칭·개조를 바로 실행하세요."
                             )
 
                 with mode_sm_variant:
@@ -398,9 +398,9 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                     with st.form("tab2_sm_self_variant_form", border=True):
                         selected_twins: list[tuple[StudyMaterialRecord, Any]] = []
                         if embedded_entries:
-                            st.markdown("**🧩 1) 학습지 수록 문항 쌍둥이 변형 대상 선택 (기본 미선택)**")
+                            st.markdown("**:material/extension: 1) 학습지 수록 문항 쌍둥이 변형 대상 선택 (기본 미선택)**")
                             for m, eq in embedded_entries:
-                                fig_badge = " 🖼️도표포함" if (eq.has_visual_figure and eq.crop_filename) else ""
+                                fig_badge = " :material/image: 도표포함" if (eq.has_visual_figure and eq.crop_filename) else ""
                                 q_prev = re.sub(r"\s+", " ", (eq.question_text or "").strip())[:95]
                                 q_chk_lbl = (
                                     f"[{m.material_title} · Q{eq.q_num} (p.{eq.page_num}){fig_badge}] "
@@ -435,7 +435,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                             twin_mult = 1
                             keep_orig_fig = True
 
-                        st.markdown("**📘 2) 학습지 개념·탐구 기반 신규 5지선다 출제 문항 수 및 난이도**")
+                        st.markdown("**:material/menu_book: 2) 학습지 개념·탐구 기반 신규 5지선다 출제 문항 수 및 난이도**")
                         cn_c1, cn_c2 = st.columns([1.4, 1.0])
                         with cn_c1:
                             concept_new_n = int(
@@ -460,9 +460,9 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                             )
                         sm_diff_val = "심화" if "심화" in str(sm_diff_lbl) else "표준"
                         cap_hint = f"최대 {user_max_jobs}문항" if user_max_jobs is not None else "제한 없음"
-                        st.caption(f"📊 현재 등급 1회 최대 출제: **{cap_hint}** · 문항당 {CREDIT_COST_STUDY_MATERIAL_VARIANT}C")
+                        st.caption(f":material/bar_chart: 현재 등급 1회 최대 출제: **{cap_hint}** · 문항당 {CREDIT_COST_STUDY_MATERIAL_VARIANT}C")
                         run_sm_var_btn = st.form_submit_button(
-                            f"✨ 학습지 변형·신규 문제 출제 실행 ({CREDIT_COST_STUDY_MATERIAL_VARIANT}C/문항)",
+                            f":material/auto_awesome: 학습지 변형·신규 문제 출제 실행 ({CREDIT_COST_STUDY_MATERIAL_VARIANT}C/문항)",
                             type="primary",
                             width="stretch",
                         )
@@ -549,7 +549,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
 
                             if user_max_jobs is not None and len(sm_jobs) > user_max_jobs:
                                 st.warning(
-                                    f"⚠️ 현재 등급은 1회 최대 **{user_max_jobs}문항**까지만 생성됩니다. "
+                                    f":material/warning: 현재 등급은 1회 최대 **{user_max_jobs}문항**까지만 생성됩니다. "
                                     f"(요청 {len(sm_jobs)}건 중 앞의 {user_max_jobs}문항만 실행)"
                                 )
                                 sm_jobs = sm_jobs[:user_max_jobs]
@@ -559,7 +559,7 @@ def _render_tab2_shared_study_material_panel(ctx: AppContext) -> None:
                             )
 
     sm_inline_exp = create_lazy_expander(
-        "➕ 새 학습지·수업자료(PDF·촬영 이미지)를 공용 DB에 바로 추가하기",
+        ":material/add: 새 학습지·수업자료(PDF·촬영 이미지)를 공용 DB에 바로 추가하기",
         expanded=not bool(all_sm),
         key="tab2_inline_sm_exp",
     )

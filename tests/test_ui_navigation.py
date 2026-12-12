@@ -247,6 +247,95 @@ class UINavigationTests(unittest.TestCase):
                     captions = "\n".join(c.value for c in at_q.caption)
                     self.assertIn(expected_text, captions)
 
+    def test_direct_url_paths_registered_for_guest_and_member_navigation(self) -> None:
+        """주소를 직접 열 때 'Page not found'가 뜨지 않도록 모든 회원 경로가 게스트·회원 내비게이션 양쪽에 등록된다."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            storage = StorageManager(local_root=root / "exam_db", concept_root=root / "concept_db")
+            ok, msg, _ = register_user(storage, "navuser", "내비", "pass1234")
+            self.assertTrue(ok, msg)
+
+            def _nav_script() -> None:
+                import streamlit as st
+                from pathlib import Path
+                from src.storage import StorageManager
+                from src.ui.common import init_session_defaults
+
+                init_session_defaults()
+                r_path = Path(st.session_state["_test_root"])
+                st_mgr = StorageManager(local_root=r_path / "exam_db", concept_root=r_path / "concept_db")
+                def _build_nav(st, st_mgr) -> None:
+                    from src.auth import get_user_by_username
+                    from src.config import FLASH_LITE_MODEL, GoogleLoginConfig, ResolvedCredentials
+                    from src.ui.context import AppContext
+                    from src.ui.navigation import build_guest_navigation, build_sidebar_navigation
+
+                    if st.session_state.get("_test_guest"):
+                        build_guest_navigation(lambda: None)
+                    else:
+                        ctx = AppContext(
+                            storage=st_mgr,
+                            creds=ResolvedCredentials(gemini_api_key="", gemini_source="test"),
+                            google_login_cfg=GoogleLoginConfig(
+                                client_id="", client_secret="", redirect_uri="", source="test"
+                            ),
+                            current_user=get_user_by_username(st_mgr, "navuser"),
+                            is_admin=False,
+                            selected_model=FLASH_LITE_MODEL,
+                            active_gemini_key="",
+                            active_key_label="테스트",
+                            upload_gemini_key="",
+                            upload_key_label="테스트",
+                        )
+                        build_sidebar_navigation(ctx)
+
+                captured: list[tuple[str, str]] = []
+                real_navigation = st.navigation
+
+                def _spy_navigation(pages, **kwargs):
+                    groups = pages.values() if isinstance(pages, dict) else [pages]
+                    captured.extend((pg._url_path, pg._visibility) for grp in groups for pg in grp)
+                    return real_navigation(pages, **kwargs)
+
+                st.navigation = _spy_navigation
+                try:
+                    _build_nav(st, st_mgr)
+                finally:
+                    st.navigation = real_navigation
+                st.session_state["_nav_pages"] = captured
+
+            from src.ui.navigation import GUEST_URL_PATH, MEMBER_URL_PATHS, ROOT_URL_PATH
+
+            for is_guest in (True, False):
+                with self.subTest(guest=is_guest):
+                    at = AppTest.from_function(_nav_script, default_timeout=20)
+                    at.session_state["_test_root"] = str(root)
+                    at.session_state["_test_guest"] = is_guest
+                    at.run()
+                    self.assertEqual(len(at.exception), 0, f"{at.exception}")
+                    pages = dict(at.session_state["_nav_pages"])
+                    self.assertLessEqual(set(MEMBER_URL_PATHS) | {GUEST_URL_PATH}, set(pages))
+                    self.assertEqual(len(pages), len(at.session_state["_nav_pages"]))
+                    # 기본 페이지는 루트(/) 전용 숨김 페이지이고, 홈·로그인은 자기 경로로 직접 열 수 있는 일반 페이지다.
+                    self.assertEqual(pages[ROOT_URL_PATH], "hidden")
+                    if not is_guest:
+                        # 일반 회원: 로그인·관리자 주소는 숨김 페이지(홈으로 이동)로만 받고 메뉴에는 보이지 않는다.
+                        self.assertEqual(pages[GUEST_URL_PATH], "hidden")
+                        self.assertEqual(pages["admin"], "hidden")
+                        self.assertEqual(pages["home"], "visible")
+
+            # 경로 목록 자체 검증: 회원 내비게이션이 실제로 쓰는 url_path가 모두 MEMBER_URL_PATHS에 있어야 한다.
+            src_text = (Path(__file__).resolve().parent.parent / "src" / "ui" / "navigation.py").read_text(
+                encoding="utf-8"
+            )
+            import re
+
+            used_paths = set(re.findall(r'url_path="([a-z\-]+)"', src_text))
+            self.assertTrue(used_paths)
+            self.assertLessEqual(used_paths, set(MEMBER_URL_PATHS) | {GUEST_URL_PATH, ROOT_URL_PATH})
+            self.assertNotIn(GUEST_URL_PATH, MEMBER_URL_PATHS)
+            self.assertNotIn(ROOT_URL_PATH, MEMBER_URL_PATHS)
+
     def test_glassmorphism_tokens_present_in_css(self) -> None:
         from src.ui.css_base import CSS_BASE
         from src.ui.css_components import CSS_COMPONENTS

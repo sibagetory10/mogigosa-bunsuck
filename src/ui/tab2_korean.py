@@ -144,12 +144,12 @@ def _filter_korean_db_sets(
 
 def _render_korean_passage_preview_expander(filtered_sets: list[dict[str, Any]]) -> None:
     """조회된 국어 기출 지문 원문·어휘 미리보기 Expander를 렌더링한다."""
-    with st.expander("📖 조회된 기출 국어 지문 원문·어휘 미리보기", expanded=False):
+    with st.expander(":material/menu_book: 조회된 기출 국어 지문 원문·어휘 미리보기", expanded=False):
         for s_entry in filtered_sets[:30]:
             q_label = f"{s_entry['exam_name']} {s_entry['group_id']}번"
             sec_tag = s_entry["curr_subj"]
             topic_tag = (s_entry.get("passage_topic") or "-").strip()
-            st.markdown(f"**📌 {q_label}** (`{sec_tag}` · 주제: {topic_tag})")
+            st.markdown(f"**:material/push_pin: {q_label}** (`{sec_tag}` · 주제: {topic_tag})")
             if s_entry.get("key_vocabulary"):
                 render_chips(s_entry["key_vocabulary"], variant="amber", limit=10)
             st.markdown(
@@ -167,8 +167,8 @@ def _render_korean_study_material_selector(
     """공용 국어 학습지 지문·작품 복수 선택 및 동일 작품·유사 주제 모의고사 기출 세트 추천 UI를 렌더링한다."""
     if not can_access_shared_concept_db(ctx.current_user):
         st.warning(
-            "🔒 **공용 학습지·수업자료 DB 열람은 PRO · ULTRA · ADMIN 등급 전용입니다.**\n\n"
-            "우측 **[✍️ 새 국어 지문 직접 붙여넣기]** 또는 **[📂 기출 DB 국어 지문에서 선택]** 탭을 이용해 주세요."
+            ":material/lock: **공용 학습지·수업자료 DB 열람은 PRO · ULTRA · ADMIN 등급 전용입니다.**\n\n"
+            "우측 **[:material/edit: 새 국어 지문 직접 붙여넣기]** 또는 **[:material/folder_open: 기출 DB 국어 지문에서 선택]** 탭을 이용해 주세요."
         )
         return False, [], []
 
@@ -186,7 +186,7 @@ def _render_korean_study_material_selector(
             if hm.id == handoff_id:
                 for ps in hm.passages:
                     st.session_state[f"{key_prefix}_sm_p_chk_{hm.id}_{ps.passage_index}"] = True
-                st.info(f"📌 공용 학습자료 DB에서 담은 국어 학습지 **`{hm.material_title}`** 지문이 미리 선택되었습니다.")
+                st.info(f":material/push_pin: 공용 학습자료 DB에서 담은 국어 학습지 **`{hm.material_title}`** 지문이 미리 선택되었습니다.")
 
     f1, f2, f3 = st.columns([1.0, 1.0, 1.5])
     avail_schools = sorted({m.school_or_source for m in kor_mats if m.school_or_source})
@@ -240,10 +240,10 @@ def _render_korean_study_material_selector(
         st.warning("조건에 맞는 국어 학습지 지문이 없습니다.")
         return True, [], []
 
-    st.markdown(f"**✅ 변형/분석할 학습지 국어 지문·작품 선택 (총 {len(passage_rows)}개):**")
+    st.markdown(f"**:material/check_circle: 변형/분석할 학습지 국어 지문·작품 선택 (총 {len(passage_rows)}개):**")
     checked_passages: list[tuple[StudyMaterialRecord, StudyMaterialPassageItem]] = []
     for m, ps in passage_rows:
-        school_badge = f" · 🏫 {m.school_or_source}" if m.school_or_source else ""
+        school_badge = f" · :material/school: {m.school_or_source}" if m.school_or_source else ""
         sec_badge = _classify_kor_sec(ps.sub_section or m.subject)
         sub_badge = f"({ps.subgenre})" if ps.subgenre else ""
         p_prev = re.sub(r"\s+", " ", (ps.passage_text or "").strip())[:105]
@@ -265,7 +265,7 @@ def _render_korean_study_material_selector(
     checked_related_sets: list[dict[str, Any]] = []
     if related_items:
         with st.expander(
-            f"🔎 이 학습지와 동일 작품·유사 주제 모의고사 기출 세트 추천 ({len(related_items)}건)",
+            f":material/search: 이 학습지와 동일 작품·유사 주제 모의고사 기출 세트 추천 ({len(related_items)}건)",
             expanded=bool(checked_passages),
         ):
             st.caption("체크한 관련 기출 세트도 아래 실행 시 학습지 지문과 함께 변형/분석됩니다.")
@@ -326,14 +326,14 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
                 with st.form("tab2_kor_db_transform_form", border=True):
                     cap_txt = f"최대 {user_max_jobs}문항" if user_max_jobs is not None else "문항 수 제한 없음"
                     force_regen_db = st.checkbox(
-                        "🔄 기존 변형 풀 무시하고 새로 문항 출제",
+                        ":material/refresh: 기존 변형 풀 무시하고 새로 문항 출제",
                         value=False,
                         key="tab2_kor_db_force_regen",
                     )
 
                     st.markdown("---")
                     hdr_limit = f"1회 최대 {user_max_jobs}문항" if user_max_jobs is not None else "원하는 만큼 선택 가능"
-                    st.markdown(f"**✅ 변형할 국어 기출 지문 세트 선택 (모두 기본 미선택 · {hdr_limit}):**")
+                    st.markdown(f"**:material/check_circle: 변형할 국어 기출 지문 세트 선택 (모두 기본 미선택 · {hdr_limit}):**")
 
                     checked_sets: list[dict[str, Any]] = []
                     for s_idx, s_entry in enumerate(filtered_sets):
@@ -349,7 +349,7 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
                             korean_subgenre=s_entry["kor_sub"],
                         )
                         pool_cnt_chk = ctx.storage.get_korean_pool_set_count(q_pool_key_chk)
-                        pool_status_tag = f" · 🎯 변형DB {pool_cnt_chk}세트" if pool_cnt_chk > 0 else ""
+                        pool_status_tag = f" · :material/track_changes: 변형DB {pool_cnt_chk}세트" if pool_cnt_chk > 0 else ""
                         row_label = (
                             f"[{s_entry['exam_name']} {s_entry['group_id']}번] 영역: {sec_tag} · {len(q_nums)}문항{pool_status_tag}"
                             + (f" · 주제: {topic_tag}" if topic_tag else "")
@@ -367,12 +367,12 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
                     if est_sets > 0:
                         eff_qs = min(est_qs, user_max_jobs) if user_max_jobs is not None else est_qs
                         st.info(
-                            f"📊 **예상 AI 호출: {est_sets}세트 (총 {eff_qs}문항 · {cap_txt})** · "
+                            f":material/bar_chart: **예상 AI 호출: {est_sets}세트 (총 {eff_qs}문항 · {cap_txt})** · "
                             f"요청 {est_qs}문항 (세트당 {CREDIT_COST_KOREAN_SET_TRANSFORM}C · 자유 유형 2-Gate 자동 재구성)"
                         )
                     else:
                         st.info(
-                            f"📊 **예상 AI 호출: N세트 ({cap_txt})** · "
+                            f":material/bar_chart: **예상 AI 호출: N세트 ({cap_txt})** · "
                             "체크한 세트 수만큼 호출됩니다 (세트당 자유 유형 자동 재구성)."
                         )
 
@@ -434,7 +434,7 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
                     )
                 with sm_k2:
                     sm_force_regen = st.checkbox(
-                        "🔄 기존 변형 풀 무시하고 새로 문항 출제",
+                        ":material/refresh: 기존 변형 풀 무시하고 새로 문항 출제",
                         value=False,
                         key="tab2_kor_sm_force_regen",
                     )
@@ -520,7 +520,7 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
 
     else:
         with st.form("tab2_kor_direct_transform_form", border=True):
-            st.markdown("**✍️ 변형할 새 국어 지문을 붙여넣고 영역과 세트 문항 수를 선택하세요:**")
+            st.markdown("**:material/edit: 변형할 새 국어 지문을 붙여넣고 영역과 세트 문항 수를 선택하세요:**")
             d_c1, d_c2, d_c3, d_c4 = st.columns([1.3, 0.9, 1.0, 0.8])
             with d_c1:
                 direct_src_name = st.text_input(
@@ -554,7 +554,7 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
                 )
 
             direct_force_regen = st.checkbox(
-                "🔄 기존 변형 풀 무시하고 새로 문항 출제",
+                ":material/refresh: 기존 변형 풀 무시하고 새로 문항 출제",
                 value=False,
                 key="tab2_kor_direct_force_regen",
             )
@@ -572,7 +572,7 @@ def _render_korean_transform_submode(ctx: AppContext) -> None:
             eff_direct_qs = min(raw_direct_qs, user_max_jobs) if user_max_jobs is not None else raw_direct_qs
             lim_note_d = f"최대 {user_max_jobs}문항" if user_max_jobs is not None else "문항 수 제한 없음"
             st.info(
-                f"📊 **예상 AI 호출: {direct_chunk_cnt}세트 (총 {eff_direct_qs}문항 · {lim_note_d})** · "
+                f":material/bar_chart: **예상 AI 호출: {direct_chunk_cnt}세트 (총 {eff_direct_qs}문항 · {lim_note_d})** · "
                 f"세트당 {direct_q_cnt}문항 자유 유형 2-Gate 자동 재구성"
             )
             run_kor_direct_btn = st.form_submit_button(

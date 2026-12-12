@@ -346,7 +346,7 @@ def _execute_english_analysis_jobs(
             charged=actual_credits,
         )
         st.success(
-            f"📑 총 {len(analyses_list)}개 영어 지문 분석지 합본 PDF가 생성되었습니다! "
+            f":material/description: 총 {len(analyses_list)}개 영어 지문 분석지 합본 PDF가 생성되었습니다! "
             f"({' · '.join(detail_notes)}){bal_msg}"
         )
 
@@ -360,7 +360,7 @@ def _render_english_analysis_results_section() -> None:
     from src.diagram_renderer import render_korean_diagram_png
 
     st.markdown("---")
-    st.markdown("#### 📑 생성된 영어 지문 분석지 (핵심 주제 · 논리 흐름 · 도식 · 문장별 원문/해설지 해석)")
+    st.markdown("#### :material/description: 생성된 영어 지문 분석지 (핵심 주제 · 논리 흐름 · 도식 · 문장별 원문/해설지 해석)")
     with st.container(border=True):
         dl_c1, dl_c2 = st.columns([2.2, 1.0])
         with dl_c1:
@@ -370,7 +370,7 @@ def _render_english_analysis_results_section() -> None:
             )
         with dl_c2:
             st.download_button(
-                "📥 영어 지문 분석지 PDF 다운로드",
+                ":material/download: 영어 지문 분석지 PDF 다운로드",
                 data=saved_pdf,
                 file_name="영어_지문_분석지.pdf",
                 mime="application/pdf",
@@ -388,11 +388,11 @@ def _render_english_analysis_results_section() -> None:
                 f"{idx_a}. [{q_lbl}] {an.title} ({orig_t})",
                 expanded=(idx_a == 1),
             ):
-                st.info(f"**📌 핵심 주제:** {an.core_theme}")
-                st.success(f"**🧭 논리 전개 흐름:**\n\n{an.structure_flow}")
+                st.info(f"**:material/push_pin: 핵심 주제:** {an.core_theme}")
+                st.success(f"**:material/explore: 논리 전개 흐름:**\n\n{an.structure_flow}")
                 _fn_list = [str(f).strip() for f in (getattr(an, "footnotes", None) or []) if str(f).strip()]
                 if _fn_list:
-                    st.caption("📝 **문제지 공식 각주:** " + " · ".join(_fn_list))
+                    st.caption(":material/edit_note: **문제지 공식 각주:** " + " · ".join(_fn_list))
                 _v_diag = getattr(an, "visual_diagram", None)
                 if _v_diag is not None and (
                     getattr(_v_diag, "nodes", None)
@@ -410,7 +410,7 @@ def _render_english_analysis_results_section() -> None:
 
                 sent_list = list(getattr(an, "sentence_analyses", None) or [])
                 if sent_list:
-                    st.markdown("**🔍 3. 문장별 정밀 구문 분석** (저장된 문제지 원문 · 해설지 해석 그대로 1:1 매칭)")
+                    st.markdown("**:material/search: 3. 문장별 정밀 구문 분석** (저장된 문제지 원문 · 해설지 해석 그대로 1:1 매칭)")
                     if getattr(an, "translation_source", "") == "none":
                         st.caption("ℹ️ 연결된 해설지 해석이 없어 영어 원문 문장만 표시됩니다.")
                     for s_i, sa in enumerate(sent_list):
@@ -443,14 +443,14 @@ def _render_english_analysis_results_section() -> None:
 def _render_english_analysis_submode(ctx: AppContext) -> None:
     """영어 서브모드 2: 영어 지문 분석지 PDF 생성 전용 UI."""
     st.caption(
-        "💡 선택한 영어 지문의 **핵심 주제 · 논리 전개 흐름 · 이해용 시각 도식 · 문장별 원문/해설지 해석(100% 원문·해설지 PDF 복붙)** 분석지 PDF를 생성합니다."
+        ":material/lightbulb: 선택한 영어 지문의 **핵심 주제 · 논리 전개 흐름 · 이해용 시각 도식 · 문장별 원문/해설지 해석(100% 원문·해설지 PDF 복붙)** 분석지 PDF를 생성합니다."
     )
 
     an_tab_db, an_tab_sm, an_tab_direct = st.tabs(
         [
-            "📂 기출 DB 영어 지문에서 선택 (회차·원래 유형별 검색)",
-            "📝 공용 학습지·수업자료 영어 지문 선택 (Pro · ADMIN)",
-            "✍️ 새 영어 지문 직접 붙여넣기",
+            ":material/folder_open: 기출 DB 영어 지문에서 선택 (회차·원래 유형별 검색)",
+            ":material/edit_note: 공용 학습지·수업자료 영어 지문 선택 (Pro · ADMIN)",
+            ":material/edit: 새 영어 지문 직접 붙여넣기",
         ]
     )
 
@@ -467,31 +467,31 @@ def _render_english_analysis_submode(ctx: AppContext) -> None:
             else:
                 st.caption(
                     f"총 **{len(filtered_passages)}개** 영어 독해 지문이 조회되었습니다. "
-                    "분석지를 만들 지문을 체크하세요. (`📑 분석지PDF DB` 배지가 붙은 지문은 재호출 없이 즉시 병합됩니다.)"
+                    "분석지를 만들 지문을 체크하세요. (:material/description: `분석지PDF DB` 배지가 붙은 지문은 재호출 없이 즉시 병합됩니다.)"
                 )
                 with st.form("tab2_eng_db_analysis_form", border=True):
                     opt_c1, opt_c2 = st.columns([1.0, 1.3])
                     with opt_c1:
                         include_eng_db_diagrams = st.checkbox(
-                            "🎨 지문 이해용 시각 도식 그림 포함",
+                            ":material/palette: 지문 이해용 시각 도식 그림 포함",
                             value=True,
                             key="tab2_eng_an_db_include_diagrams",
                         )
                     with opt_c2:
                         force_regen_db = st.checkbox(
-                            "🔄 기존 캐시 무시하고 새로 분석지 생성",
+                            ":material/refresh: 기존 캐시 무시하고 새로 분석지 생성",
                             value=False,
                             key="tab2_eng_an_db_force_regen",
                         )
                     st.markdown("---")
-                    st.markdown("**✅ 분석지를 생성할 영어 기출 지문 선택:**")
+                    st.markdown("**:material/check_circle: 분석지를 생성할 영어 기출 지문 선택:**")
                     checked_an_rows: list[tuple[QuestionRecord, str]] = []
                     for p_idx, (rec_p, q_label) in enumerate(filtered_passages):
                         r_orig_t = (getattr(rec_p, "english_question_type", "") or rec_p.unit_name).strip()
                         r_topic = (getattr(rec_p, "passage_topic", "") or "").strip()
                         p_preview = re.sub(r"\s+", " ", (rec_p.passage_text or "").strip())[:115]
                         c_key_chk = ctx.storage.build_english_analysis_key(rec_p.passage_text, q_label)
-                        pdf_status_tag = " · 📑 분석지PDF DB" if ctx.storage.has_english_analysis_pdf(c_key_chk) else ""
+                        pdf_status_tag = " · :material/description: 분석지PDF DB" if ctx.storage.has_english_analysis_pdf(c_key_chk) else ""
                         row_label = (
                             f"[{q_label}] 원래 유형: {r_orig_t}{pdf_status_tag}"
                             + (f" · 주제: {r_topic}" if r_topic else "")
@@ -556,13 +556,13 @@ def _render_english_analysis_submode(ctx: AppContext) -> None:
                 sm_opt1, sm_opt2 = st.columns([1.0, 1.3])
                 with sm_opt1:
                     include_eng_sm_diagrams = st.checkbox(
-                        "🎨 지문 이해용 시각 도식 그림 포함",
+                        ":material/palette: 지문 이해용 시각 도식 그림 포함",
                         value=True,
                         key="tab2_eng_an_sm_include_diagrams",
                     )
                 with sm_opt2:
                     force_regen_sm = st.checkbox(
-                        "🔄 기존 캐시 무시하고 새로 분석지 생성",
+                        ":material/refresh: 기존 캐시 무시하고 새로 분석지 생성",
                         value=False,
                         key="tab2_eng_an_sm_force_regen",
                     )
@@ -626,7 +626,7 @@ def _render_english_analysis_submode(ctx: AppContext) -> None:
 
     with an_tab_direct:
         with st.form("tab2_eng_direct_analysis_form", border=True):
-            st.markdown("**✍️ 분석할 영어 지문을 붙여넣으세요:**")
+            st.markdown("**:material/edit: 분석할 영어 지문을 붙여넣으세요:**")
             an_src_name = st.text_input(
                 "출처 표기 (분석지 상단 표시용)",
                 value="직접 입력 영어 지문",
@@ -647,13 +647,13 @@ def _render_english_analysis_submode(ctx: AppContext) -> None:
             d_opt_c1, d_opt_c2 = st.columns([1.0, 1.3])
             with d_opt_c1:
                 include_eng_direct_diagrams = st.checkbox(
-                    "🎨 지문 이해용 시각 도식 그림 포함",
+                    ":material/palette: 지문 이해용 시각 도식 그림 포함",
                     value=True,
                     key="tab2_eng_an_direct_include_diagrams",
                 )
             with d_opt_c2:
                 force_regen_direct = st.checkbox(
-                    "🔄 기존 캐시 무시하고 새로 분석지 생성",
+                    ":material/refresh: 기존 캐시 무시하고 새로 분석지 생성",
                     value=False,
                     key="tab2_eng_an_direct_force_regen",
                 )

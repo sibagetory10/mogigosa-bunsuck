@@ -225,7 +225,7 @@ def _render_upgrade_cta_button(prefix: str = "upg_cta") -> None:
     seq = int(st.session_state.get("_upg_cta_seq", 0) or 0) + 1
     st.session_state["_upg_cta_seq"] = seq
     if st.button(
-        "💎 멤버십 업그레이드 · 입금 신청하기",
+        ":material/diamond: 멤버십 업그레이드 · 입금 신청하기",
         key=f"{prefix}_{seq}",
         type="primary",
     ):

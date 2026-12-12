@@ -6,12 +6,13 @@ import streamlit as st
 
 from src.ui.css_base import CSS_BASE
 from src.ui.css_components import CSS_COMPONENTS
+from src.ui.css_fixes import CSS_FIXES
 
 
 def inject_responsive_css() -> None:
     """아이스 펄 글래스모피즘(Ice Pearl Glassmorphism) 디자인 토큰과 반응형 스타일을 주입한다."""
     st.markdown(
-        f"<style>\n{CSS_BASE}\n{CSS_COMPONENTS}\n</style>",
+        f"<style>\n{CSS_BASE}\n{CSS_COMPONENTS}\n{CSS_FIXES}\n</style>",
         unsafe_allow_html=True,
     )
 

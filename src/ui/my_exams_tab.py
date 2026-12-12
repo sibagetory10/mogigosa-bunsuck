@@ -96,7 +96,7 @@ def _render_my_exams_tab(ctx: AppContext) -> None:
                         width="stretch",
                     )
                 else:
-                    st.caption("📄 PDF 미생성 (풀이 전용)")
+                    st.caption(":material/article: PDF 미생성 (풀이 전용)")
 
             b_c1, b_c2, _ = st.columns([1.1, 1.0, 3.9])
             with b_c1:

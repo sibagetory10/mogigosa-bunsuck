@@ -71,9 +71,9 @@ def _render_tab2_shared_concept_db_panel(ctx: AppContext) -> None:
 
         if not has_concept_db_access:
             st.warning(
-                "🔒 **공용 개념서·교과서 DB 불러오기는 Pro(VIP) · ADMIN 등급 전용 기능입니다.**\n\n"
+                ":material/lock: **공용 개념서·교과서 DB 불러오기는 Pro(VIP) · ADMIN 등급 전용 기능입니다.**\n\n"
                 f"현재 등급(**{TIER_LABELS.get(ctx.current_user.tier, ctx.current_user.tier)}**)에서는 잠금 처리되어 있으며, "
-                "우측 **[📄 개념서·교과서 PDF 1회성 직접 업로드]** 탭에서 PDF를 직접 올려 이용하실 수 있습니다."
+                "우측 **[:material/article: 개념서·교과서 PDF 1회성 직접 업로드]** 탭에서 PDF를 직접 올려 이용하실 수 있습니다."
             )
             locked_options = (
                 [f"🔒 {b.book_title} ({b.subject})" for b in shared_books]
@@ -99,7 +99,7 @@ def _render_tab2_shared_concept_db_panel(ctx: AppContext) -> None:
                     return f"{bk.book_title} ({bk_g} · {bk_c} · {bk_s} · {len(bk.units)}개 단원)"
 
                 sel_book_idx = st.selectbox(
-                    "📖 공용 개념서·교과서 DB 선택",
+                    ":material/menu_book: 공용 개념서·교과서 DB 선택",
                     options=list(range(len(shared_books))),
                     format_func=_book_option_label,
                     key="tab2_shared_book_idx",
@@ -136,7 +136,7 @@ def _render_tab2_shared_concept_db_panel(ctx: AppContext) -> None:
                     )
 
                 with st.container(border=True):
-                    st.markdown("**✅ 출제 및 개조 기준으로 사용할 단원을 체크한 뒤 아래 적용 버튼을 누르세요:**")
+                    st.markdown("**:material/check_circle: 출제 및 개조 기준으로 사용할 단원을 체크한 뒤 아래 적용 버튼을 누르세요:**")
                     st.checkbox(
                         "전체 단원 선택 / 해제",
                         key=all_unit_key,
@@ -154,7 +154,7 @@ def _render_tab2_shared_concept_db_panel(ctx: AppContext) -> None:
 
                     st.caption(f"현재 선택된 단원: **{len(selected_units_list)} / {len(chosen_book.units)}개**")
                     apply_units_btn = st.button(
-                        "📚 선택한 단원으로 지식 화이트리스트 즉시 적용",
+                        ":material/library_books: 선택한 단원으로 지식 화이트리스트 즉시 적용",
                         type="primary",
                         width="stretch",
                         key=f"apply_units_btn_{chosen_book.id}",
@@ -184,11 +184,11 @@ def _render_tab2_shared_concept_db_panel(ctx: AppContext) -> None:
                         st.session_state["matched_items"] = []
                         st.session_state["generated_exam_pdf"] = None
                         st.success(
-                            f"✅ 공용 개념서 `{chosen_book.book_title}`의 {len(effective_units)}개 단원이 출제·개조 기준으로 적용되었습니다!"
+                            f":material/check_circle: 공용 개념서 `{chosen_book.book_title}`의 {len(effective_units)}개 단원이 출제·개조 기준으로 적용되었습니다!"
                         )
 
             cb_inline_exp = create_lazy_expander(
-                "➕ 새 개념서·교과서 PDF를 공용 DB에 바로 추가하기",
+                ":material/add: 새 개념서·교과서 PDF를 공용 DB에 바로 추가하기",
                 expanded=not bool(shared_books),
                 key="tab2_inline_cb_exp",
             )
@@ -254,7 +254,7 @@ def _render_tab2_direct_pdf_panel(ctx: AppContext) -> None:
         if parsed_direct_ranges:
             first_page_num = parsed_direct_ranges[0][0]
             last_page_num = parsed_direct_ranges[-1][1]
-            with st.expander("👀 선택한 범위 첫 페이지(및 끝 페이지) 미리보기", expanded=True):
+            with st.expander(":material/visibility: 선택한 범위 첫 페이지(및 끝 페이지) 미리보기", expanded=True):
                 prev_c1, prev_c2 = st.columns(2)
                 with prev_c1:
                     st.image(
@@ -273,7 +273,7 @@ def _render_tab2_direct_pdf_panel(ctx: AppContext) -> None:
                         st.caption("단일 페이지가 선택되었습니다.")
 
             if st.button(
-                f"🔍 1단계: 업로드된 PDF 지식 화이트리스트 추출 ({CREDIT_COST_DIRECT_CONCEPT_PDF}C)",
+                f":material/search: 1단계: 업로드된 PDF 지식 화이트리스트 추출 ({CREDIT_COST_DIRECT_CONCEPT_PDF}C)",
                 type="primary",
             ):
                 scope_api_key, scope_key_label = resolve_active_gemini_api_key(
@@ -331,7 +331,7 @@ def _render_tab2_direct_pdf_panel(ctx: AppContext) -> None:
                                 ctx.current_user.username if ctx.current_user is not None else "",
                                 charged=actual_pdf_c,
                             )
-                            st.success(f"✅ PDF 지식 화이트리스트 추출이 완료되었습니다!{bal_msg}")
+                            st.success(f":material/check_circle: PDF 지식 화이트리스트 추출이 완료되었습니다!{bal_msg}")
 
 
 

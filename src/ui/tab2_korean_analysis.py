@@ -290,7 +290,7 @@ def _execute_korean_analysis_jobs(
             charged=actual_credits,
         )
         st.success(
-            f"📑 총 {len(analyses_list)}개 국어 지문 분석지 합본 PDF가 생성되었습니다! "
+            f":material/description: 총 {len(analyses_list)}개 국어 지문 분석지 합본 PDF가 생성되었습니다! "
             f"({mode_note} · {' · '.join(detail_notes)}){bal_msg}"
         )
 
@@ -303,7 +303,7 @@ def _render_korean_analysis_results_section() -> None:
         return
 
     st.markdown("---")
-    st.markdown("#### 📑 생성된 국어 정밀 지문 분석지 (수능·학원형)")
+    st.markdown("#### :material/description: 생성된 국어 정밀 지문 분석지 (수능·학원형)")
     with st.container(border=True):
         dl_c1, dl_c2 = st.columns([2.2, 1.0])
         with dl_c1:
@@ -313,7 +313,7 @@ def _render_korean_analysis_results_section() -> None:
             )
         with dl_c2:
             st.download_button(
-                "📥 국어 지문 분석지 PDF 다운로드",
+                ":material/download: 국어 지문 분석지 PDF 다운로드",
                 data=saved_analysis_pdf,
                 file_name="국어_정밀_지문_분석지.pdf",
                 mime="application/pdf",
@@ -334,8 +334,8 @@ def _render_korean_analysis_results_section() -> None:
                 f"{idx_a}. [{src_hdr}] {an.title} ({an_item['section_label']})",
                 expanded=(idx_a == 1),
             ):
-                st.info(f"**📌 핵심 주제:** {an.core_theme}")
-                st.success(f"**🧭 전개 흐름:**\n\n{an.structure_flow}")
+                st.info(f"**:material/push_pin: 핵심 주제:** {an.core_theme}")
+                st.success(f"**:material/explore: 전개 흐름:**\n\n{an.structure_flow}")
                 _v_diag = getattr(an, "visual_diagram", None)
                 if _v_diag is not None and (
                     getattr(_v_diag, "nodes", None)
@@ -353,24 +353,24 @@ def _render_korean_analysis_results_section() -> None:
                     except Exception:
                         pass
                 if an.paragraph_summaries:
-                    st.markdown("**📌 문단 · 연별 요약**")
+                    st.markdown("**:material/push_pin: 문단 · 연별 요약**")
                     for ps in an.paragraph_summaries:
                         kp = f" *(포인트: {ps.key_point})*" if ps.key_point else ""
                         st.write(f"- **[{ps.label}]** {ps.summary}{kp}")
                 if an.marker_and_vocab_notes:
-                    st.markdown("**🔖 지문 핵심 개념 정의**")
+                    st.markdown("**:material/bookmark: 지문 핵심 개념 정의**")
                     for mv in an.marker_and_vocab_notes:
                         st.write(f"- **`{mv.term}`**: {mv.meaning}")
                 if an.area_specific_notes:
-                    st.markdown(f"**📖 영역별 핵심 정리 ({an_item['section_label']})**")
+                    st.markdown(f"**:material/menu_book: 영역별 핵심 정리 ({an_item['section_label']})**")
                     for note in an.area_specific_notes:
                         st.write(f"- {note}")
                 if an.exam_checkpoints:
-                    st.markdown("**⚠️ 출제 예상 포인트 및 오답 주의사항**")
+                    st.markdown("**:material/warning: 출제 예상 포인트 및 오답 주의사항**")
                     for cp in an.exam_checkpoints:
                         st.write(f"- {cp}")
                 if getattr(an, "poetry_underline_notes", None):
-                    st.markdown("**✍️ 원문 시구 밑줄 해설**")
+                    st.markdown("**:material/edit: 원문 시구 밑줄 해설**")
                     for idx_p, pn in enumerate(an.poetry_underline_notes, start=1):
                         st.write(f"- **({idx_p}) <u>{pn.quote}</u>**: {pn.explanation}", unsafe_allow_html=True)
 
@@ -378,14 +378,14 @@ def _render_korean_analysis_results_section() -> None:
 def _render_korean_analysis_submode(ctx: AppContext) -> None:
     """국어 서브모드 2: 국어 지문 정밀 분석지 PDF 생성 전용 UI."""
     st.caption(
-        "💡 선택한 국어 지문의 **핵심 주제 · 논리 전개 흐름 · 문단/연별 요약 · 이해용 시각 도식 · 출제 포인트**가 담긴 정밀 분석지 PDF를 생성합니다."
+        ":material/lightbulb: 선택한 국어 지문의 **핵심 주제 · 논리 전개 흐름 · 문단/연별 요약 · 이해용 시각 도식 · 출제 포인트**가 담긴 정밀 분석지 PDF를 생성합니다."
     )
 
     an_tab_db, an_tab_sm, an_tab_direct = st.tabs(
         [
-            "📂 기출 DB 국어 지문에서 선택 (회차·영역별 검색)",
-            "📝 공용 학습지·수업자료 국어 지문 선택 (Pro · ADMIN)",
-            "✍️ 새 국어 지문 직접 붙여넣기",
+            ":material/folder_open: 기출 DB 국어 지문에서 선택 (회차·영역별 검색)",
+            ":material/edit_note: 공용 학습지·수업자료 국어 지문 선택 (Pro · ADMIN)",
+            ":material/edit: 새 국어 지문 직접 붙여넣기",
         ]
     )
 
@@ -402,31 +402,31 @@ def _render_korean_analysis_submode(ctx: AppContext) -> None:
             else:
                 st.caption(
                     f"총 **{len(filtered_sets)}개** 국어 지문 세트가 조회되었습니다. "
-                    "분석지를 만들 지문을 체크하세요. (`📑 분석지PDF DB` 배지가 붙은 지문은 재호출 없이 즉시 병합됩니다.)"
+                    "분석지를 만들 지문을 체크하세요. (:material/description: `분석지PDF DB` 배지가 붙은 지문은 재호출 없이 즉시 병합됩니다.)"
                 )
                 with st.form("tab2_kor_db_analysis_form", border=True):
                     opt_c1, opt_c2, opt_c3 = st.columns(3)
                     with opt_c1:
                         include_kor_db_diagrams = st.checkbox(
-                            "🎨 지문 이해용 시각 도식 그림 포함",
+                            ":material/palette: 지문 이해용 시각 도식 그림 포함",
                             value=True,
                             key="tab2_kor_an_db_include_diagrams",
                         )
                     with opt_c2:
                         include_kor_db_passage = st.checkbox(
-                            "📄 원문 지문 전체 포함",
+                            ":material/article: 원문 지문 전체 포함",
                             value=False,
                             key="tab2_kor_an_db_include_passage",
                         )
                     with opt_c3:
                         force_regen_db = st.checkbox(
-                            "🔄 기존 캐시 무시하고 새로 분석지 생성",
+                            ":material/refresh: 기존 캐시 무시하고 새로 분석지 생성",
                             value=False,
                             key="tab2_kor_an_db_force_regen",
                         )
 
                     st.markdown("---")
-                    st.markdown("**✅ 분석지를 생성할 국어 기출 지문 세트 선택:**")
+                    st.markdown("**:material/check_circle: 분석지를 생성할 국어 기출 지문 세트 선택:**")
                     checked_an_sets: list[dict[str, Any]] = []
                     for s_idx, s_entry in enumerate(filtered_sets):
                         q_nums = [r.q_num for r in s_entry["records"]]
@@ -438,7 +438,7 @@ def _render_korean_analysis_submode(ctx: AppContext) -> None:
                             s_entry["group_id"],
                             s_entry["kor_sec"],
                         )
-                        pdf_status_tag = " · 📑 분석지PDF DB" if ctx.storage.has_korean_analysis_pdf(c_key_chk) else ""
+                        pdf_status_tag = " · :material/description: 분석지PDF DB" if ctx.storage.has_korean_analysis_pdf(c_key_chk) else ""
                         row_label = (
                             f"[{s_entry['exam_name']} {s_entry['group_id']}번] 영역: {sec_tag} · {len(q_nums)}문항{pdf_status_tag}"
                             + (f" · 주제: {topic_tag}" if topic_tag else "")
@@ -496,19 +496,19 @@ def _render_korean_analysis_submode(ctx: AppContext) -> None:
                 sm_o1, sm_o2, sm_o3 = st.columns(3)
                 with sm_o1:
                     include_kor_sm_diagrams = st.checkbox(
-                        "🎨 지문 이해용 시각 도식 그림 포함",
+                        ":material/palette: 지문 이해용 시각 도식 그림 포함",
                         value=True,
                         key="tab2_kor_an_sm_include_diagrams",
                     )
                 with sm_o2:
                     include_kor_sm_passage = st.checkbox(
-                        "📄 원문 지문 전체 포함",
+                        ":material/article: 원문 지문 전체 포함",
                         value=False,
                         key="tab2_kor_an_sm_include_passage",
                     )
                 with sm_o3:
                     force_regen_sm_kor = st.checkbox(
-                        "🔄 기존 캐시 무시하고 새로 분석지 생성",
+                        ":material/refresh: 기존 캐시 무시하고 새로 분석지 생성",
                         value=False,
                         key="tab2_kor_an_sm_force_regen",
                     )
@@ -570,7 +570,7 @@ def _render_korean_analysis_submode(ctx: AppContext) -> None:
 
     with an_tab_direct:
         with st.form("tab2_kor_direct_analysis_form", border=True):
-            st.markdown("**✍️ 분석할 국어 지문을 붙여넣으세요:**")
+            st.markdown("**:material/edit: 분석할 국어 지문을 붙여넣으세요:**")
             d_c1, d_c2, d_c3 = st.columns([1.4, 1.0, 1.0])
             with d_c1:
                 an_src_name = st.text_input(
@@ -602,19 +602,19 @@ def _render_korean_analysis_submode(ctx: AppContext) -> None:
             d_opt_c1, d_opt_c2, d_opt_c3 = st.columns(3)
             with d_opt_c1:
                 include_kor_direct_diagrams = st.checkbox(
-                    "🎨 지문 이해용 시각 도식 그림 포함",
+                    ":material/palette: 지문 이해용 시각 도식 그림 포함",
                     value=True,
                     key="tab2_kor_an_direct_include_diagrams",
                 )
             with d_opt_c2:
                 include_kor_direct_passage = st.checkbox(
-                    "📄 원문 지문 전체 포함",
+                    ":material/article: 원문 지문 전체 포함",
                     value=False,
                     key="tab2_kor_an_direct_include_passage",
                 )
             with d_opt_c3:
                 force_regen_direct = st.checkbox(
-                    "🔄 기존 캐시 무시하고 새로 분석지 생성",
+                    ":material/refresh: 기존 캐시 무시하고 새로 분석지 생성",
                     value=False,
                     key="tab2_kor_an_direct_force_regen",
                 )

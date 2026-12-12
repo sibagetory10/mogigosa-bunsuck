@@ -221,7 +221,7 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                                 selected_pairs = selected_pairs[:target_n]
                             if tab2_max_batch is not None and len(selected_pairs) > tab2_max_batch:
                                 st.warning(
-                                    f"⚠️ 현재 등급은 1회 실행당 최대 {tab2_max_batch}문항까지만 추출·개조됩니다. "
+                                    f":material/warning: 현재 등급은 1회 실행당 최대 {tab2_max_batch}문항까지만 추출·개조됩니다. "
                                     f"(매칭 {len(selected_pairs)}문항 중 앞의 {tab2_max_batch}문항만 실행)"
                                 )
                                 selected_pairs = selected_pairs[:tab2_max_batch]
@@ -266,13 +266,13 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                                             acc_cost += c_step
                                     if not affordable_pairs:
                                         st.error(
-                                            f"🚫 적합한 문항({len(selected_pairs)}건)을 출제하기 위한 크레딧이 부족합니다 "
+                                            f":material/block: 적합한 문항({len(selected_pairs)}건)을 출제하기 위한 크레딧이 부족합니다 "
                                             f"(현재 가용 {avail_now:,}C)."
                                         )
                                         selected_pairs = []
                                     else:
                                         st.warning(
-                                            f"💡 현재 가용 크레딧({avail_now:,}C) 범위 내에서 앞의 **{len(affordable_pairs)}문항**"
+                                            f":material/lightbulb: 현재 가용 크레딧({avail_now:,}C) 범위 내에서 앞의 **{len(affordable_pairs)}문항**"
                                             f"(예상 {acc_cost:,}C)만 자동 선별하여 진행합니다. "
                                             f"(전체 {len(selected_pairs)}문항 필요량 {planned_c:,}C)"
                                         )
@@ -349,10 +349,10 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                                                             rewritten_results[idx] = fut.result()
                                                         except ForbiddenTermRemainingError as fexc:
                                                             failed_indices.add(idx)
-                                                            st.warning(f"⛔ {q_done.id} 금지 용어 잔존으로 제외: {fexc}")
+                                                            st.warning(f":material/block: {q_done.id} 금지 용어 잔존으로 제외: {fexc}")
                                                         except RewriteValidationError as rexc:
                                                             failed_indices.add(idx)
-                                                            st.warning(f"⛔ {q_done.id} 개조 논리·정답 검증 미통과로 제외: {rexc}")
+                                                            st.warning(f":material/block: {q_done.id} 개조 논리·정답 검증 미통과로 제외: {rexc}")
                                                         except Exception as exc:
                                                             failed_indices.add(idx)
                                                             st.error(f"{q_done.id} 개조 실패 (원본 제외): {exc}")
@@ -414,7 +414,7 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                                 charged=charged_c,
                             )
                             done_extract_msg = (
-                                f"🎯 총 {tot_c}문항 추출 완료! "
+                                f":material/track_changes: 총 {tot_c}문항 추출 완료! "
                                 f"(원문 그대로 {orig_c}문항 · 개념서 기준 개조 {rw_c}문항){rem_msg}"
                             )
                             _cur_matched = st.session_state.get("matched_items") or []
@@ -435,7 +435,7 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                                 st.success(done_extract_msg)
 
     if st.session_state.get("match_diagnostics"):
-        with st.expander("🔎 후보 문항 매칭/제외 판정 근거 상세 보기", expanded=False):
+        with st.expander(":material/search: 후보 문항 매칭/제외 판정 근거 상세 보기", expanded=False):
             for q, j in st.session_state["match_diagnostics"]:
                 icon = "🟢" if j.is_solvable_by_pdf_only and not j.needs_rewriting else ("🔵" if j.is_solvable_by_pdf_only else "⚪")
                 status_lbl = (

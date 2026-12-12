@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 import streamlit as st
 
@@ -20,6 +20,44 @@ NAV_ICONS: dict[str, str] = {
     "material_db": ":material/library_books:",
     "admin": ":material/shield_person:",
 }
+
+GUEST_URL_PATH = "login"
+# Streamlit은 기본(default) 페이지의 url_path를 ""(앱 루트)로만 노출하므로, 기본 페이지 자신의 경로
+# (예: /home)를 직접 열면 'Page not found'가 뜬다. 그래서 기본 페이지는 루트(/) 전용 숨김 페이지로 두고
+# 실제 화면(홈·로그인)은 일반 페이지로 등록한다. 이 경로 자체는 화면에 노출되지 않는다.
+ROOT_URL_PATH = "start"
+# 로그인 사용자 내비게이션이 쓰는 모든 URL 경로. 게스트·권한 없는 사용자가 이 주소를 직접 열어도
+# Streamlit 기본 'Page not found' 대화상자가 뜨지 않도록, 각 내비게이션에 숨김 페이지로 함께 등록한다.
+MEMBER_URL_PATHS: tuple[str, ...] = (
+    "home",
+    "concept",
+    "english",
+    "korean",
+    "history",
+    "solve",
+    "my-exams",
+    "vocab",
+    "lessons",
+    "exam-db",
+    "material-db",
+    "admin",
+)
+
+
+def build_guest_navigation(render_landing: Callable[[], None]) -> Any:
+    """게스트용 숨김 내비게이션. 회원 페이지 주소로 들어와도 같은 주소에서 로그인 화면을 보여 준다.
+
+    로그인하면 주소가 그대로 남아 있으므로 원래 열려던 페이지로 이어진다.
+    """
+    guest_pages = [
+        st.Page(render_landing, title="모기모기 · 로그인", url_path=ROOT_URL_PATH, default=True, visibility="hidden"),
+        st.Page(render_landing, title="모기모기 · 로그인", url_path=GUEST_URL_PATH, visibility="hidden"),
+    ]
+    guest_pages.extend(
+        st.Page(render_landing, title="모기모기 · 로그인", url_path=u_path, visibility="hidden")
+        for u_path in MEMBER_URL_PATHS
+    )
+    return st.navigation(guest_pages, position="hidden")
 
 
 def navigate_to(ctx: AppContext, route_key: str) -> None:
@@ -101,7 +139,6 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
         title="홈",
         icon=NAV_ICONS["home"],
         url_path="home",
-        default=True,
     )
     p_concept = st.Page(
         _page_concept,
@@ -209,6 +246,18 @@ def build_sidebar_navigation(ctx: AppContext) -> Any:
         )
         pages_map["admin"] = p_admin
         nav_groups["관리"] = [p_admin]
+
+    # 앱 루트(/)와 이 사용자 메뉴에 없는 주소(로그인 화면, 관리자가 아닌 사용자의 관리자 화면)는
+    # 숨김 페이지로 받아 /home 으로 보낸다.
+    def _redirect_home() -> None:
+        navigate_to(ctx, "home")
+
+    fallback_paths = [GUEST_URL_PATH] if ctx.is_admin else [GUEST_URL_PATH, "admin"]
+    nav_groups["출제 · 풀이"] = [
+        *nav_groups["출제 · 풀이"],
+        st.Page(_redirect_home, title="홈", url_path=ROOT_URL_PATH, default=True, visibility="hidden"),
+        *(st.Page(_redirect_home, title="홈", url_path=u_path, visibility="hidden") for u_path in fallback_paths),
+    ]
 
     ctx.pages = pages_map
 

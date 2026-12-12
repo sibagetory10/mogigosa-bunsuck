@@ -88,7 +88,7 @@ def _execute_korean_transform_jobs(
         if trimmed:
             total_req_q = sum(len(j["records"]) for j in jobs)
             st.warning(
-                f"⚠️ 현재 등급({TIER_LABELS.get(ctx.current_user.tier, ctx.current_user.tier)})은 1회 실행당 최대 **{user_max_jobs}문항**까지만 생성됩니다. "
+                f":material/warning: 현재 등급({TIER_LABELS.get(ctx.current_user.tier, ctx.current_user.tier)})은 1회 실행당 최대 **{user_max_jobs}문항**까지만 생성됩니다. "
                 f"(요청 총 {total_req_q}문항 → 최대 {user_max_jobs}문항 범위 내로 실행)"
             )
             jobs = adjusted_jobs
@@ -218,7 +218,7 @@ def _execute_korean_transform_jobs(
                                         if j_item.get("is_direct_input")
                                         else f"{j_item['exam_name']} {j_item['group_id']}번"
                                     )
-                                    st.error(f"❌ [{err_tag}] 세트 재구성 실패: {exc}")
+                                    st.error(f":material/cancel: [{err_tag}] 세트 재구성 실패: {exc}")
 
         combined_pairs: list[tuple[Any, Any]] = []
         pair_metas: list[tuple[dict[str, Any], str, str, str]] = []
@@ -326,7 +326,7 @@ def _execute_korean_transform_jobs(
     )
     pool_detail = f"DB 풀 즉시 로드 {cache_hit_cnt}세트 · 신규 AI 생성·DB 저장 {ai_gen_cnt}세트"
     done_msg = (
-        f"🎯 총 {succeeded_sets}개 지문 세트({len(assembled)}문항)의 수능형 국어 변형 문제 출제가 완료되었습니다! "
+        f":material/track_changes: 총 {succeeded_sets}개 지문 세트({len(assembled)}문항)의 수능형 국어 변형 문제 출제가 완료되었습니다! "
         f"({pool_detail}){rem_msg}"
     )
     if ctx.pages and "solve" in ctx.pages:

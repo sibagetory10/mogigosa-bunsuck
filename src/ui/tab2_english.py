@@ -132,11 +132,11 @@ def _filter_english_db_passages(
 
 def _render_english_passage_preview_expander(filtered_passages: list[tuple[QuestionRecord, str]]) -> None:
     """조회된 영어 기출 지문 원문·어휘 미리보기 Expander를 렌더링한다."""
-    with st.expander("📖 조회된 기출 영어 지문 원문·어휘 미리보기", expanded=False):
+    with st.expander(":material/menu_book: 조회된 기출 영어 지문 원문·어휘 미리보기", expanded=False):
         for rec_p, q_label in filtered_passages[:30]:
             r_orig_t = (getattr(rec_p, "english_question_type", "") or rec_p.unit_name).strip()
             r_topic = (getattr(rec_p, "passage_topic", "") or "-").strip()
-            st.markdown(f"**📌 {q_label}** (`{r_orig_t}` · 주제: {r_topic})")
+            st.markdown(f"**:material/push_pin: {q_label}** (`{r_orig_t}` · 주제: {r_topic})")
             if getattr(rec_p, "key_vocabulary", None):
                 render_chips(rec_p.key_vocabulary, variant="amber", limit=10)
             st.markdown(
@@ -152,8 +152,8 @@ def _render_english_study_material_selector(
     """공용 영어 학습지 지문 복수 선택 및 유사 모의고사 기출 지문 추천 UI를 렌더링한다."""
     if not can_access_shared_concept_db(ctx.current_user):
         st.warning(
-            "🔒 **공용 학습지·수업자료 DB 열람은 PRO · ULTRA · ADMIN 등급 전용입니다.**\n\n"
-            "우측 **[✍️ 새 영어 지문 직접 붙여넣기]** 또는 **[📂 기출 DB 영어 지문에서 선택]** 탭을 이용해 주세요."
+            ":material/lock: **공용 학습지·수업자료 DB 열람은 PRO · ULTRA · ADMIN 등급 전용입니다.**\n\n"
+            "우측 **[:material/edit: 새 영어 지문 직접 붙여넣기]** 또는 **[:material/folder_open: 기출 DB 영어 지문에서 선택]** 탭을 이용해 주세요."
         )
         return False, [], []
 
@@ -171,7 +171,7 @@ def _render_english_study_material_selector(
             if hm.id == handoff_id:
                 for ps in hm.passages:
                     st.session_state[f"{key_prefix}_sm_p_chk_{hm.id}_{ps.passage_index}"] = True
-                st.info(f"📌 공용 학습자료 DB에서 담은 영어 학습지 **`{hm.material_title}`** 지문이 미리 선택되었습니다.")
+                st.info(f":material/push_pin: 공용 학습자료 DB에서 담은 영어 학습지 **`{hm.material_title}`** 지문이 미리 선택되었습니다.")
 
     f1, f2 = st.columns([1.0, 1.5])
     avail_schools = sorted({m.school_or_source for m in eng_mats if m.school_or_source})
@@ -214,11 +214,11 @@ def _render_english_study_material_selector(
         st.warning("조건에 맞는 영어 학습지 지문이 없습니다.")
         return True, [], []
 
-    st.markdown(f"**✅ 변형/분석할 학습지 영어 지문 선택 (총 {len(passage_rows)}개 지문):**")
+    st.markdown(f"**:material/check_circle: 변형/분석할 학습지 영어 지문 선택 (총 {len(passage_rows)}개 지문):**")
     checked_passages: list[tuple[StudyMaterialRecord, StudyMaterialPassageItem]] = []
     for m, ps in passage_rows:
-        school_badge = f" · 🏫 {m.school_or_source}" if m.school_or_source else ""
-        kor_badge = " · 🇰🇷 해석포함" if ps.korean_translation.strip() else ""
+        school_badge = f" · :material/school: {m.school_or_source}" if m.school_or_source else ""
+        kor_badge = " · :material/translate: 해석포함" if ps.korean_translation.strip() else ""
         p_prev = re.sub(r"\s+", " ", (ps.passage_text or "").strip())[:105]
         lbl = (
             f"[{m.material_title}{school_badge} · {ps.title_or_label}]{kor_badge}"
@@ -238,7 +238,7 @@ def _render_english_study_material_selector(
     checked_related: list[dict[str, Any]] = []
     if related_items:
         with st.expander(
-            f"🔎 이 학습지와 주제·핵심 어휘가 유사한 모의고사 기출 지문 추천 ({len(related_items)}건)",
+            f":material/search: 이 학습지와 주제·핵심 어휘가 유사한 모의고사 기출 지문 추천 ({len(related_items)}건)",
             expanded=bool(checked_passages),
         ):
             st.caption("체크한 관련 기출 지문도 아래 실행 시 학습지 지문과 함께 출제/분석됩니다.")
@@ -304,7 +304,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                 with st.form("tab2_eng_db_transform_form", border=True):
                     cap_txt = f"최대 {user_max_jobs}건" if user_max_jobs is not None else "문항 수 제한 없음"
                     st.caption(
-                        f"📊 예상 AI 호출: N건 ({cap_txt}) — "
+                        f":material/bar_chart: 예상 AI 호출: N건 ({cap_txt}) — "
                         "변형하려는 지문만 직접 체크해 주세요 (전체 선택 비활성화)."
                     )
                     cfg_c1, cfg_c2, cfg_c3 = st.columns(3)
@@ -333,7 +333,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                     bulk_target_types: list[str] = []
                     if not is_per_passage_mode:
                         bulk_target_types = st.multiselect(
-                            "🎯 선택한 모든 지문에 적용할 목표 수능 독해 유형 (1개~여러 개 복수 선택 가능)",
+                            ":material/track_changes: 선택한 모든 지문에 적용할 목표 수능 독해 유형 (1개~여러 개 복수 선택 가능)",
                             options=list(ENGLISH_TRANSFORM_TYPES),
                             default=["빈칸 추론"],
                             key="tab2_eng_bulk_types",
@@ -341,7 +341,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
 
                     st.markdown("---")
                     hdr_limit = f"1회 최대 {user_max_jobs}문항" if user_max_jobs is not None else "원하는 만큼 선택 가능"
-                    st.markdown(f"**✅ 변형할 영어 기출 지문 선택 (모두 기본 미선택 · {hdr_limit}):**")
+                    st.markdown(f"**:material/check_circle: 변형할 영어 기출 지문 선택 (모두 기본 미선택 · {hdr_limit}):**")
 
                     checked_rows: list[tuple[QuestionRecord, str, list[str]]] = []
                     for p_idx, (rec_p, q_label) in enumerate(filtered_passages):
@@ -388,13 +388,13 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                         eff_db_calls = min(est_db_calls, user_max_jobs) if user_max_jobs is not None else est_db_calls
                         lim_note = f"(최대 {user_max_jobs}건)" if user_max_jobs is not None else "(제한 없음)"
                         st.info(
-                            f"📊 **예상 AI 호출: {eff_db_calls}건 {lim_note}** · 요청 {est_db_calls}건 "
+                            f":material/bar_chart: **예상 AI 호출: {eff_db_calls}건 {lim_note}** · 요청 {est_db_calls}건 "
                             "(상세 구문/오답 해설은 [✨ AI 자동 해설] 클릭 시에만 지연 호출)"
                         )
                     else:
                         lim_note = f"최대 {user_max_jobs}건" if user_max_jobs is not None else "제한 없음"
                         st.info(
-                            f"📊 **예상 AI 호출: N건 ({lim_note})** · "
+                            f":material/bar_chart: **예상 AI 호출: N건 ({lim_note})** · "
                             "체크한 지문 × 선택 유형 수만큼 호출됩니다."
                         )
 
@@ -430,7 +430,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                         else:
                             if user_max_jobs is not None and len(jobs) > user_max_jobs:
                                 st.warning(
-                                    f"⚠️ 현재 등급은 1회 실행당 최대 {user_max_jobs}문항까지만 생성됩니다. "
+                                    f":material/warning: 현재 등급은 1회 실행당 최대 {user_max_jobs}문항까지만 생성됩니다. "
                                     f"(선택 {len(jobs)}건 중 앞의 {user_max_jobs}문항만 실행)"
                                 )
                                 jobs = jobs[:user_max_jobs]
@@ -455,7 +455,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
         if has_sm:
             with st.form("tab2_eng_sm_transform_form", border=True):
                 sm_types = st.multiselect(
-                    "🎯 적용할 목표 수능 독해 유형 (복수 선택 가능)",
+                    ":material/track_changes: 적용할 목표 수능 독해 유형 (복수 선택 가능)",
                     options=list(ENGLISH_TRANSFORM_TYPES),
                     default=["빈칸 추론"],
                     key="tab2_eng_sm_types",
@@ -552,7 +552,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                             )
                     if user_max_jobs is not None and len(sm_jobs) > user_max_jobs:
                         st.warning(
-                            f"⚠️ 현재 등급은 1회 실행당 최대 {user_max_jobs}문항까지만 생성됩니다. "
+                            f":material/warning: 현재 등급은 1회 실행당 최대 {user_max_jobs}문항까지만 생성됩니다. "
                             f"(요청 {len(sm_jobs)}건 중 앞의 {user_max_jobs}문항만 실행)"
                         )
                         sm_jobs = sm_jobs[:user_max_jobs]
@@ -566,7 +566,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
 
     else:
         with st.form("tab2_eng_direct_transform_form", border=True):
-            st.markdown("**✍️ 변형할 새 영어 지문을 붙여넣고 원하는 수능 독해 유형을 선택하세요:**")
+            st.markdown("**:material/edit: 변형할 새 영어 지문을 붙여넣고 원하는 수능 독해 유형을 선택하세요:**")
             d_c1, d_c2 = st.columns([1.2, 1.8])
             with d_c1:
                 direct_src_name = st.text_input(
@@ -576,7 +576,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                 )
             with d_c2:
                 direct_types = st.multiselect(
-                    "🎯 생성할 수능 독해 변형 유형 (복수 선택 시 해당 유형들을 한 번에 생성)",
+                    ":material/track_changes: 생성할 수능 독해 변형 유형 (복수 선택 시 해당 유형들을 한 번에 생성)",
                     options=list(ENGLISH_TRANSFORM_TYPES),
                     default=["빈칸 추론"],
                     key="tab2_eng_direct_types",
@@ -618,7 +618,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
             est_direct_calls = min(raw_direct_calls, user_max_jobs) if user_max_jobs is not None else raw_direct_calls
             lim_note_d = f"(최대 {user_max_jobs}건)" if user_max_jobs is not None else "(제한 없음)"
             st.info(
-                f"📊 **예상 AI 호출: {est_direct_calls}건 {lim_note_d}** · "
+                f":material/bar_chart: **예상 AI 호출: {est_direct_calls}건 {lim_note_d}** · "
                 f"선택 유형 {len(direct_types)}개 × 지문 수"
             )
             run_eng_direct_btn = st.form_submit_button(
@@ -676,7 +676,7 @@ def _render_english_transform_submode(ctx: AppContext) -> None:
                         )
                 if user_max_jobs is not None and len(direct_jobs) > user_max_jobs:
                     st.warning(
-                        f"⚠️ 현재 등급은 1회 실행당 최대 {user_max_jobs}문항까지만 생성됩니다. "
+                        f":material/warning: 현재 등급은 1회 실행당 최대 {user_max_jobs}문항까지만 생성됩니다. "
                         f"(요청 {len(direct_jobs)}건 중 앞의 {user_max_jobs}문항만 실행)"
                     )
                     direct_jobs = direct_jobs[:user_max_jobs]

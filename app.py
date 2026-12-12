@@ -12,7 +12,7 @@ from src.ingest_queue import start_ingest_queue_worker
 from src.lessons import start_lesson_worker
 from src.ui.auth_sidebar import render_sidebar_account_panel, resolve_auth_session
 from src.ui.common import get_cached_storage, init_session_defaults
-from src.ui.navigation import build_sidebar_navigation
+from src.ui.navigation import build_guest_navigation, build_sidebar_navigation
 from src.ui_styles import inject_responsive_css
 
 st.set_page_config(
@@ -45,10 +45,7 @@ if ctx.current_user is None:
 
         render_guest_landing_page(storage, google_login_cfg)
 
-    guest_pg = st.navigation(
-        [st.Page(_guest_entry, title="모기모기 · 로그인", url_path="login", default=True)],
-        position="hidden",
-    )
+    guest_pg = build_guest_navigation(_guest_entry)
     guest_pg.run()
 else:
     pg = build_sidebar_navigation(ctx)

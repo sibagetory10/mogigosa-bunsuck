@@ -335,14 +335,14 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
             )
         with top_c2:
             if saved_item is not None:
-                st.success("✅ 내 단어장 저장됨")
-                if st.button("🔄 내 단어장 정보 최신화", key=f"tab4_resave_{norm_key}", width="stretch"):
+                st.success(":material/check_circle: 내 단어장 저장됨")
+                if st.button(":material/refresh: 내 단어장 정보 최신화", key=f"tab4_resave_{norm_key}", width="stretch"):
                     src_ex = f"{exam_hits[0]['exam_name']} {exam_hits[0]['q_num']}번" if exam_hits else ""
                     ctx.storage.save_user_vocab_item(username, _entry_to_user_vocab_item(entry, source_exam=src_ex))
                     st.toast(f"'{entry.headword}' 단어장 정보를 업데이트했습니다.")
                     st.rerun()
             else:
-                if st.button("⭐ 내 단어장에 저장", type="primary", key=f"tab4_save_{norm_key}", width="stretch"):
+                if st.button(":material/star: 내 단어장에 저장", type="primary", key=f"tab4_save_{norm_key}", width="stretch"):
                     src_ex = f"{exam_hits[0]['exam_name']} {exam_hits[0]['q_num']}번" if exam_hits else ""
                     ctx.storage.save_user_vocab_item(username, _entry_to_user_vocab_item(entry, source_exam=src_ex))
                     st.toast(f"'{entry.headword}'을(를) 내 단어장에 저장했습니다.")
@@ -359,7 +359,7 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
             )
 
         if entry.senses:
-            st.markdown("##### 📖 품사별 핵심 의미 & 수능 예문")
+            st.markdown("##### :material/menu_book: 품사별 핵심 의미 & 수능 예문")
             for idx, sense in enumerate(entry.senses, start=1):
                 nuance_html = (
                     f"<div style='font-size:0.84rem; color:#475569; margin-top:3px;'>💡 <b>뉘앙스:</b> {_html.escape(sense.nuance_note)}</div>"
@@ -387,17 +387,17 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
         rel_c1, rel_c2 = st.columns(2)
         with rel_c1:
             if entry.synonyms:
-                st.markdown("**🔁 수능 패러프레이징 유의어**")
+                st.markdown("**:material/replay: 수능 패러프레이징 유의어**")
                 render_chips(entry.synonyms, variant="blue", limit=10)
             if entry.derivatives:
-                st.markdown("**🧩 파생어**")
+                st.markdown("**:material/extension: 파생어**")
                 render_chips(entry.derivatives, variant="green", limit=10)
         with rel_c2:
             if entry.antonyms:
-                st.markdown("**⚖️ 반의어**")
+                st.markdown("**:material/balance: 반의어**")
                 render_chips(entry.antonyms, variant="red", limit=10)
             if entry.collocations:
-                st.markdown("**🔗 빈출 연어 · 숙어 결합**")
+                st.markdown("**:material/link: 빈출 연어 · 숙어 결합**")
                 render_chips(entry.collocations, variant="amber", limit=10)
 
         # 유의어 꼬리물기 바로 검색 버튼 (최대 4개)
@@ -411,7 +411,7 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
             q_cols = st.columns(min(4, len(syn_words)) + 2)
             for si, sw in enumerate(syn_words):
                 with q_cols[si]:
-                    if st.button(f"🔎 {sw}", key=f"tab4_syn_jump_{norm_key}_{si}", width="stretch"):
+                    if st.button(f":material/search: {sw}", key=f"tab4_syn_jump_{norm_key}_{si}", width="stretch"):
                         st.session_state["tab4_dict_pending_query"] = sw
                         st.rerun()
 
@@ -419,14 +419,14 @@ def _render_dict_entry_card(ctx: AppContext, entry: EnglishDictEntry, origin_tag
             tip_c1, tip_c2 = st.columns(2)
             with tip_c1:
                 if entry.etymology_tip:
-                    st.info(f"**🌱 어원 · 암기 팁**\n\n{entry.etymology_tip}")
+                    st.info(f"**:material/eco: 어원 · 암기 팁**\n\n{entry.etymology_tip}")
             with tip_c2:
                 if entry.csat_tip:
-                    st.warning(f"**🎯 수능 · 평가원 출제 포인트**\n\n{entry.csat_tip}")
+                    st.warning(f"**:material/track_changes: 수능 · 평가원 출제 포인트**\n\n{entry.csat_tip}")
 
     # 저장된 영어 기출 지문 내 실제 등장 용례 연동
     with st.container(border=True):
-        st.markdown(f"##### 📝 저장된 영어 기출 지문 속 `{entry.headword}` 실제 용례 ({len(exam_hits)}건)")
+        st.markdown(f"##### :material/edit_note: 저장된 영어 기출 지문 속 `{entry.headword}` 실제 용례 ({len(exam_hits)}건)")
         if not exam_hits:
             st.caption(
                 "현재 DB에 저장된 영어 모의고사 지문에서는 일치하는 문장이 아직 발견되지 않았습니다. "
@@ -480,7 +480,7 @@ def _render_dict_search_subtab(ctx: AppContext) -> None:
             )
         with sc3:
             st.markdown("<div style='height: 1.45rem;'></div>", unsafe_allow_html=True)
-            search_submitted = st.form_submit_button("🔍 검색", type="primary", width="stretch")
+            search_submitted = st.form_submit_button(":material/search: 검색", type="primary", width="stretch")
 
     trigger_q = pending_q or (query_text.strip() if search_submitted else "")
     if trigger_q:
@@ -515,7 +515,7 @@ def _render_dict_search_subtab(ctx: AppContext) -> None:
 
     cached_total = ctx.storage.count_cached_english_dict_entries()
     cache_exp = create_lazy_expander(
-        f"📚 공용 사전 DB 빠른 찾아보기 (누적 {cached_total}개 · 클릭 시 토큰 0)",
+        f":material/library_books: 공용 사전 DB 빠른 찾아보기 (누적 {cached_total}개 · 클릭 시 토큰 0)",
         expanded=False,
         key="tab4_dict_cache_exp",
     )
@@ -629,7 +629,7 @@ def _render_exam_vocab_subtab(ctx: AppContext) -> None:
         )
     with ac2:
         if st.button(
-            f"⭐ 필터된 어휘 전체 내 단어장에 담기 ({len(vocab_rows)}개 · 토큰 0)",
+            f":material/star: 필터된 어휘 전체 내 단어장에 담기 ({len(vocab_rows)}개 · 토큰 0)",
             disabled=(not vocab_rows or not username),
             type="primary",
             key="tab4_exam_vocab_batch_add",
@@ -645,7 +645,7 @@ def _render_exam_vocab_subtab(ctx: AppContext) -> None:
                 for vr in vocab_rows
             ]
             added_cnt, skip_cnt = ctx.storage.save_user_vocab_batch(username, batch_items)
-            st.success(f"✅ {added_cnt}개 신규 저장 완료 (이미 저장된 {skip_cnt}개 제외)")
+            st.success(f":material/check_circle: {added_cnt}개 신규 저장 완료 (이미 저장된 {skip_cnt}개 제외)")
             st.rerun()
 
     if not vocab_rows:
@@ -663,15 +663,15 @@ def _render_exam_vocab_subtab(ctx: AppContext) -> None:
         with rc2:
             st.markdown(f"{vr['meaning_ko'] or '-'} <span style='color:#64748B; font-size:0.8rem;'>({ _html.escape(vr['exam_name']) } {vr['q_num']}번)</span>", unsafe_allow_html=True)
         with rc3:
-            if st.button("🔍 사전", key=f"tab4_ev_lookup_{idx}_{vr['normalized_key']}", width="stretch"):
+            if st.button(":material/search: 사전", key=f"tab4_ev_lookup_{idx}_{vr['normalized_key']}", width="stretch"):
                 st.session_state["tab4_dict_pending_query"] = vr["headword"]
                 st.session_state["tab4_switch_to_search"] = True
                 st.rerun()
         with rc4:
             if is_saved:
-                st.caption("✅ 저장됨")
+                st.caption(":material/check_circle: 저장됨")
             else:
-                if st.button("➕ 담기", key=f"tab4_ev_add_{idx}_{vr['normalized_key']}", width="stretch"):
+                if st.button(":material/add: 담기", key=f"tab4_ev_add_{idx}_{vr['normalized_key']}", width="stretch"):
                     ctx.storage.save_user_vocab_item(
                         username,
                         UserVocabItem(

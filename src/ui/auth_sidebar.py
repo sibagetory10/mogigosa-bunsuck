@@ -234,7 +234,7 @@ def render_auth_card_body(
 
     _pending_g = st.session_state.get("pending_google_signup")
     if isinstance(_pending_g, dict) and _pending_g.get("sub"):
-        st.markdown("#### ✨ Google 회원가입 마무리")
+        st.markdown("#### :material/auto_awesome: Google 회원가입 마무리")
         _g_email_disp = _html.escape(str(_pending_g.get("email") or ""))
         st.info(f"연동 Google 계정: **{_g_email_disp or '(이메일 미제공)'}**")
         _add_local_creds = st.checkbox(
@@ -584,7 +584,7 @@ def render_sidebar_account_panel(ctx: AppContext) -> None:
 
                     _has_google = bool((getattr(current_user, "google_sub", "") or "").strip())
                     if _has_google:
-                        st.caption(f"✅ 연동 Google: `{_linked_email or '연동됨'}`")
+                        st.caption(f":material/check_circle: 연동 Google: `{_linked_email or '연동됨'}`")
                         if _has_local:
                             if st.button(
                                 "Google 연동 해제",

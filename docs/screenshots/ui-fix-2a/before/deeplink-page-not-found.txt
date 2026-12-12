@@ -1,0 +1,17 @@
+주소 직접 열기(새 브라우저 컨텍스트) 때 'Page not found' 대화상자 감지 기록
+desktop root-valid-session     'Page not found' 감지   0회(30ms 간격) first_ms=- last_ms=- 최종 주소=http://127.0.0.1:8621/
+desktop home-valid-session     'Page not found' 감지 193회(30ms 간격) first_ms=393 last_ms=6222 최종 주소=http://127.0.0.1:8621/
+desktop english-valid-session  'Page not found' 감지   0회(30ms 간격) first_ms=- last_ms=- 최종 주소=http://127.0.0.1:8621/english
+desktop login-as-guest         'Page not found' 감지 192회(30ms 간격) first_ms=436 last_ms=6223 최종 주소=http://127.0.0.1:8621/
+desktop english-no-session     'Page not found' 감지 193회(30ms 간격) first_ms=420 last_ms=6191 최종 주소=http://127.0.0.1:8621/
+desktop english-bad-session    'Page not found' 감지 193회(30ms 간격) first_ms=442 last_ms=6222 최종 주소=http://127.0.0.1:8621/
+desktop admin-as-student       'Page not found' 감지 193회(30ms 간격) first_ms=390 last_ms=6223 최종 주소=http://127.0.0.1:8621/
+desktop login-while-logged-in  'Page not found' 감지 196회(30ms 간격) first_ms=338 last_ms=6222 최종 주소=http://127.0.0.1:8621/
+mobile  root-valid-session     'Page not found' 감지   0회(30ms 간격) first_ms=- last_ms=- 최종 주소=http://127.0.0.1:8621/
+mobile  home-valid-session     'Page not found' 감지 192회(30ms 간격) first_ms=336 last_ms=6132 최종 주소=http://127.0.0.1:8621/
+mobile  english-valid-session  'Page not found' 감지   0회(30ms 간격) first_ms=- last_ms=- 최종 주소=http://127.0.0.1:8621/english
+mobile  login-as-guest         'Page not found' 감지 194회(30ms 간격) first_ms=330 last_ms=6131 최종 주소=http://127.0.0.1:8621/
+mobile  english-no-session     'Page not found' 감지 190회(30ms 간격) first_ms=431 last_ms=6132 최종 주소=http://127.0.0.1:8621/
+mobile  english-bad-session    'Page not found' 감지 190회(30ms 간격) first_ms=442 last_ms=6131 최종 주소=http://127.0.0.1:8621/
+mobile  admin-as-student       'Page not found' 감지 193회(30ms 간격) first_ms=335 last_ms=6131 최종 주소=http://127.0.0.1:8621/
+mobile  login-while-logged-in  'Page not found' 감지 192회(30ms 간격) first_ms=336 last_ms=6131 최종 주소=http://127.0.0.1:8621/

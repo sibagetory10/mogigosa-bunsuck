@@ -43,7 +43,7 @@ _FALLBACK_DISTRACTOR_BANK: tuple[tuple[str, str], ...] = (
 )
 
 def _render_user_wordbook_subtab(ctx: AppContext) -> None:
-    st.subheader("⭐ 나만의 영단어장 & 암기장·테스트지 PDF")
+    st.subheader(":material/star: 나만의 영단어장 & 암기장·테스트지 PDF")
     username = ctx.current_user.username if ctx.current_user else ""
     if not username:
         st.info("로그인 후 나만의 단어장을 이용할 수 있습니다.")
@@ -61,7 +61,7 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
     mc3.metric("암기 완료", f"{mastered_cnt}개")
     mc4.metric("오답 누적 단어", f"{wrong_cnt}개")
 
-    with st.expander("➕ 단어 직접 추가 · 한꺼번에 붙여넣기 (토큰 0)", expanded=(total_cnt == 0)):
+    with st.expander(":material/add: 단어 직접 추가 · 한꺼번에 붙여넣기 (토큰 0)", expanded=(total_cnt == 0)):
         add_c1, add_c2 = st.columns(2)
         with add_c1:
             with st.form("tab4_manual_single_add", clear_on_submit=True):
@@ -69,7 +69,7 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
                 m_word = st.text_input("영단어 · 숙어", placeholder="예: ubiquitous")
                 m_mean = st.text_input("한국어 뜻", placeholder="예: 어디에나 있는, 아주 흔한")
                 m_memo = st.text_input("메모 (선택)", placeholder="예: 6월 모평 31번 빈칸")
-                if st.form_submit_button("💾 단어장에 추가", type="primary", width="stretch"):
+                if st.form_submit_button(":material/save: 단어장에 추가", type="primary", width="stretch"):
                     nk = normalize_english_dict_key(m_word)
                     if not nk or not m_mean.strip():
                         st.error("영단어와 뜻을 모두 입력해 주세요.")
@@ -84,7 +84,7 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
                                 source_exam="직접 등록",
                             ),
                         )
-                        st.success(f"✅ '{m_word.strip()}' 추가 완료!")
+                        st.success(f":material/check_circle: '{m_word.strip()}' 추가 완료!")
                         st.rerun()
         with add_c2:
             with st.form("tab4_manual_bulk_add", clear_on_submit=True):
@@ -95,7 +95,7 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
                     placeholder="resilience : 회복탄력성\npragmatic : 실용적인\ntake into account : 고려하다",
                     label_visibility="collapsed",
                 )
-                if st.form_submit_button("📥 여러 단어 일괄 저장", width="stretch"):
+                if st.form_submit_button(":material/download: 여러 단어 일괄 저장", width="stretch"):
                     bulk_items: list[UserVocabItem] = []
                     for line in bulk_txt.splitlines():
                         w, m = _parse_key_vocab_entry(line)
@@ -113,7 +113,7 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
                         st.error("`'단어 : 뜻'` 형식의 유효한 줄을 입력해 주세요.")
                     else:
                         added, skipped = ctx.storage.save_user_vocab_batch(username, bulk_items)
-                        st.success(f"✅ {added}개 저장 완료 (중복 {skipped}개 제외)")
+                        st.success(f":material/check_circle: {added}개 저장 완료 (중복 {skipped}개 제외)")
                         st.rerun()
 
     if not vocab_list:
@@ -135,7 +135,7 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
         ).strip().lower()
     with fc3:
         st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
-        blind_mode = st.toggle("🙈 뜻 가리기", value=False, key="tab4_wb_blind_mode")
+        blind_mode = st.toggle(":material/visibility_off: 뜻 가리기", value=False, key="tab4_wb_blind_mode")
 
     filtered: list[UserVocabItem] = []
     for it in vocab_list:
@@ -186,29 +186,29 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
                     st.rerun()
             with c_word:
                 ipa = f" `{it.phonetic}`" if it.phonetic else ""
-                wrong_badge = f" · 🔁 오답 {it.wrong_count}회" if it.wrong_count > 0 else ""
+                wrong_badge = f" · :material/replay: 오답 {it.wrong_count}회" if it.wrong_count > 0 else ""
                 st.markdown(f"**{it.headword}**{ipa}")
                 if it.pos_summary or it.source_exam or wrong_badge:
                     st.caption(f"{it.pos_summary or '어휘'} · {it.source_exam or '사전'}{wrong_badge}")
             with c_mean:
                 if blind_mode:
-                    with st.expander("👀 뜻 · 예문 확인하기", expanded=False):
+                    with st.expander(":material/visibility: 뜻 · 예문 확인하기", expanded=False):
                         st.write(f"**{it.summary_ko}**")
                         if it.example_en:
                             st.caption(f"{it.example_en} ({it.example_ko})")
                 else:
                     st.write(f"**{it.summary_ko}**")
                     if it.memo:
-                        st.caption(f"📝 메모: {it.memo}")
+                        st.caption(f":material/edit_note: 메모: {it.memo}")
             with c_act:
                 b1, b2 = st.columns(2)
                 with b1:
-                    if st.button("🔍", key=f"tab4_wb_go_{it.normalized_key}_{idx}", help="사전에서 상세 보기"):
+                    if st.button(":material/search:", key=f"tab4_wb_go_{it.normalized_key}_{idx}", help="사전에서 상세 보기"):
                         st.session_state["tab4_dict_pending_query"] = it.headword
                         st.session_state["tab4_switch_to_search"] = True
                         st.rerun()
                 with b2:
-                    if st.button("🗑️", key=f"tab4_wb_del_{it.normalized_key}_{idx}", help="단어장에서 삭제"):
+                    if st.button(":material/delete:", key=f"tab4_wb_del_{it.normalized_key}_{idx}", help="단어장에서 삭제"):
                         ctx.storage.delete_user_vocab_item(username, it.normalized_key)
                         st.rerun()
 
@@ -217,15 +217,15 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
     with st.container(border=True):
         hdr_c1, hdr_c2 = st.columns([2.8, 1.3])
         with hdr_c1:
-            st.markdown("#### 📄 내 단어장 · 암기 테스트지 A4 PDF 출력")
+            st.markdown("#### :material/article: 내 단어장 · 암기 테스트지 A4 PDF 출력")
         with hdr_c2:
             if mastered_cnt > 0 and st.button(
-                f"🧹 암기 완료 단어 비우기 ({mastered_cnt}개)",
+                f":material/cleaning_services: 암기 완료 단어 비우기 ({mastered_cnt}개)",
                 key="tab4_wb_clear_mastered_btn",
                 width="stretch",
             ):
                 removed = ctx.storage.clear_user_vocab(username, only_mastered=True)
-                st.success(f"🧹 암기 완료 단어 {removed}개를 정리했습니다.")
+                st.success(f":material/cleaning_services: 암기 완료 단어 {removed}개를 정리했습니다.")
                 st.rerun()
         p1, p2, p3 = st.columns([1.2, 1.4, 1.3])
         with p1:
@@ -271,7 +271,7 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
         )
 
         if st.button(
-            f"📥 PDF 생성 ({len(target_pdf_items)}단어)",
+            f":material/download: PDF 생성 ({len(target_pdf_items)}단어)",
             disabled=(len(target_pdf_items) == 0),
             type="primary",
             key="tab4_gen_vocab_pdf_btn",
@@ -289,12 +289,12 @@ def _render_user_wordbook_subtab(ctx: AppContext) -> None:
             )
             st.session_state["tab4_vocab_pdf_bytes"] = pdf_bytes
             st.session_state["tab4_vocab_pdf_name"] = f"{sanitize_id_part(pdf_title)}.pdf"
-            st.success(f"✅ {len(ordered)}개 단어 PDF 생성 완료!")
+            st.success(f":material/check_circle: {len(ordered)}개 단어 PDF 생성 완료!")
 
         dl_pdf = st.session_state.get("tab4_vocab_pdf_bytes")
         if isinstance(dl_pdf, (bytes, bytearray)) and len(dl_pdf) > 0:
             st.download_button(
-                label=f"⬇️ 영단어 PDF 다운로드 ({len(dl_pdf) // 1024} KB)",
+                label=f":material/download: 영단어 PDF 다운로드 ({len(dl_pdf) // 1024} KB)",
                 data=bytes(dl_pdf),
                 file_name=str(st.session_state.get("tab4_vocab_pdf_name") or "vocab_wordbook.pdf"),
                 mime="application/pdf",
@@ -337,7 +337,7 @@ def _rerun_quiz_fragment() -> None:
 
 @st.fragment
 def _render_vocab_quiz_fragment(ctx: AppContext) -> None:
-    st.subheader("🎯 영단어 플래시카드 & 4지선다 암기 퀴즈")
+    st.subheader(":material/track_changes: 영단어 플래시카드 & 4지선다 암기 퀴즈")
     username = ctx.current_user.username if ctx.current_user else ""
 
     qc1, qc2, qc3 = st.columns([1.4, 1.2, 1.2])
@@ -355,7 +355,7 @@ def _render_vocab_quiz_fragment(ctx: AppContext) -> None:
     with qc2:
         quiz_mode = st.radio(
             "학습 모드",
-            options=["🃏 플래시카드", "✏️ 4지선다 테스트"],
+            options=[":material/style: 플래시카드", ":material/edit: 4지선다 테스트"],
             horizontal=True,
             key="tab4_quiz_mode",
         )
@@ -374,7 +374,7 @@ def _render_vocab_quiz_fragment(ctx: AppContext) -> None:
 
     user_saved_keys = {v.normalized_key for v in ctx.storage.load_user_vocab(username)} if username else set()
 
-    if quiz_mode.startswith("🃏"):
+    if quiz_mode.startswith(":material/style: "):
         fc_state_sig = f"{quiz_source}||{len(pool)}"
         if st.session_state.get("tab4_fc_sig") != fc_state_sig:
             st.session_state["tab4_fc_sig"] = fc_state_sig
@@ -417,18 +417,18 @@ def _render_vocab_quiz_fragment(ctx: AppContext) -> None:
 
             bc1, bc2, bc3, bc4 = st.columns(4)
             with bc1:
-                if st.button("👀 뒤집기 / 정답 확인", key="tab4_fc_flip", width="stretch"):
+                if st.button(":material/visibility: 뒤집기 / 정답 확인", key="tab4_fc_flip", width="stretch"):
                     st.session_state["tab4_fc_revealed"] = not revealed
                     _rerun_quiz_fragment()
             with bc2:
-                if st.button("✅ 외웠어요", type="primary", key="tab4_fc_ok", width="stretch"):
+                if st.button(":material/check_circle: 외웠어요", type="primary", key="tab4_fc_ok", width="stretch"):
                     if username and cur_item.normalized_key in user_saved_keys:
                         ctx.storage.update_user_vocab_item(username, cur_item.normalized_key, mastered=True)
                     st.session_state["tab4_fc_idx"] = (fc_idx + 1) % len(order_keys)
                     st.session_state["tab4_fc_revealed"] = False
                     _rerun_quiz_fragment()
             with bc3:
-                if st.button("🔁 다시 볼래요", key="tab4_fc_retry", width="stretch"):
+                if st.button(":material/replay: 다시 볼래요", key="tab4_fc_retry", width="stretch"):
                     if username and cur_item.normalized_key in user_saved_keys:
                         ctx.storage.update_user_vocab_item(
                             username,
@@ -440,7 +440,7 @@ def _render_vocab_quiz_fragment(ctx: AppContext) -> None:
                     st.session_state["tab4_fc_revealed"] = False
                     _rerun_quiz_fragment()
             with bc4:
-                if st.button("🔀 순서 새로 섞기", key="tab4_fc_shuffle", width="stretch"):
+                if st.button(":material/shuffle: 순서 새로 섞기", key="tab4_fc_shuffle", width="stretch"):
                     random.shuffle(st.session_state["tab4_fc_order"])
                     st.session_state["tab4_fc_idx"] = 0
                     st.session_state["tab4_fc_revealed"] = False
@@ -463,7 +463,7 @@ def _render_vocab_quiz_fragment(ctx: AppContext) -> None:
         )
     with tc2:
         st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
-        start_quiz_btn = st.button("🎲 새 4지선다 시험지 생성", type="primary", key="tab4_mc_gen_btn", width="stretch")
+        start_quiz_btn = st.button(":material/casino: 새 4지선다 시험지 생성", type="primary", key="tab4_mc_gen_btn", width="stretch")
 
     if (
         start_quiz_btn
@@ -543,13 +543,13 @@ def _render_vocab_quiz_fragment(ctx: AppContext) -> None:
                 st.session_state["tab4_mc_picks"] = user_picks
             if graded:
                 if user_picks.get(qi) == q["answer"]:
-                    st.success(f"⭕ 정답! ({q['answer']})")
+                    st.success(f":material/task_alt: 정답! ({q['answer']})")
                 else:
-                    st.error(f"❌ 오답 · 정답: **{q['answer']}**")
+                    st.error(f":material/cancel: 오답 · 정답: **{q['answer']}**")
 
     g1, g2 = st.columns(2)
     with g1:
-        if st.button("📝 채점하기", type="primary", key="tab4_mc_grade_btn", width="stretch"):
+        if st.button(":material/edit_note: 채점하기", type="primary", key="tab4_mc_grade_btn", width="stretch"):
             st.session_state["tab4_mc_graded"] = True
             if username:
                 for q in questions:
@@ -566,10 +566,10 @@ def _render_vocab_quiz_fragment(ctx: AppContext) -> None:
                 if user_picks.get(q["idx"]) != q["answer"]
             ]
             if wrong_items and st.button(
-                f"⭐ 틀린 단어 {len(wrong_items)}개 내 단어장에 추가",
+                f":material/star: 틀린 단어 {len(wrong_items)}개 내 단어장에 추가",
                 key="tab4_mc_save_wrong_btn",
                 width="stretch",
             ):
                 added, skipped = ctx.storage.save_user_vocab_batch(username, wrong_items)
-                st.success(f"✅ 오답 단어 {added}개 저장 완료 (기존 {skipped}개)")
+                st.success(f":material/check_circle: 오답 단어 {added}개 저장 완료 (기존 {skipped}개)")
 
