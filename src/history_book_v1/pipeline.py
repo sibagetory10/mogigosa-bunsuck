@@ -81,7 +81,7 @@ class BookGenerationResult:
     common_sense_runs: int = 0
     common_sense_diagnostics: list[str] = field(default_factory=list)  # Gate 3 판정 불확실·누락·호출 실패 사유
     common_sense_raw: str = ""  # Gate 3 모델의 원래 응답 텍스트(디버깅·감사용, 캐시 적중 문항은 빈 값)
-    filled_material: str = ""  # Gate 3에 보낸 '정답을 넣은 자료 문장'(빈칸·사료-개념)
+    filled_material: str = ""  # '정답을 넣은 자료 문장'(감사용 저장). 사료-개념만 Gate 3에 보내고, 빈칸은 보내지 않는다(정답 선지 판정으로 대신함)
     api_retries: int = 0
     replans: int = 0  # 원문 Solver 탈락 뒤 설계도를 새로 잡은 횟수
     api_error_types: list[str] = field(default_factory=list)  # 생성·검수 호출에서 난 예외 종류(진단용)

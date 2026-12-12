@@ -6,9 +6,7 @@ Gemini 구조화 출력은 길이 제한(min/max_length)이 많은 중첩 스키
 
 from __future__ import annotations
 
-from typing import Literal
-
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
