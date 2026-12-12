@@ -727,6 +727,15 @@ def compute_exam_pdf_sig(
 # 지금 화면에 올라온 시험지가 저장된 '내 시험지' 레코드 id. 섞기·제외·다시 생성·PDF 재생성 뒤의 자동 저장은
 # 이 레코드를 덮어쓰고(목록 자리 유지), 값이 없을 때(새로 출제한 시험지의 첫 저장)만 새 레코드를 만든다.
 CURRENT_EXAM_ID_KEY = "current_exam_id"
+# 현재 시험지의 저장 제목(사용자가 붙인 제목). 시험지 · PDF 화면의 제목 입력 기본값으로 쓰여,
+# 자동 PDF 재생성·저장이 과목 기본 제목으로 덮어쓰지 않게 한다. 비어 있으면 과목 기본 제목을 쓴다.
+CURRENT_EXAM_TITLE_KEY = "current_exam_title"
+
+
+def saved_exam_title_for_pdf(saved_title: str) -> str:
+    """저장 제목을 PDF 표지·제목 입력에 쓸 값으로 바꾼다. 예전 웹 채점이 덮어쓴 '… 실전 풀이 시험지'는 버린다("")."""
+    t = str(saved_title or "").strip()
+    return "" if (not t or "실전 풀이" in t) else t
 # 조판에 실패한 PDF 서명. 같은 서명이면 화면이 다시 그려질 때마다 자동 재시도하지 않는다.
 FAILED_PDF_SIG_KEY = "generated_exam_pdf_failed_sig"
 
@@ -736,7 +745,7 @@ def reset_exam_studio_pdf_widgets() -> None:
 
     모든 출제 runner(수정 금지인 한국사 개념서 runner 포함)가 새 시험지를 세션에 올린 직후, 첫 자동 저장 전에 부른다.
     """
-    for wk in ("studio_pdf_title_in", "studio_pdf_layout_in", "studio_pdf_fig_in", CURRENT_EXAM_ID_KEY, FAILED_PDF_SIG_KEY):
+    for wk in ("studio_pdf_title_in", "studio_pdf_layout_in", "studio_pdf_fig_in", CURRENT_EXAM_ID_KEY, CURRENT_EXAM_TITLE_KEY, FAILED_PDF_SIG_KEY):
         st.session_state.pop(wk, None)
 
 
@@ -778,6 +787,9 @@ def _auto_save_current_exam(
         record["concept_sliced_text"] = sliced_txt[:12000]
     ctx.storage.save_user_exam(ctx.current_user.username, record, pdf_bytes=pdf_bytes, move_to_top=not cur_id)
     st.session_state[CURRENT_EXAM_ID_KEY] = exam_id
+    if st.session_state.get(CURRENT_EXAM_TITLE_KEY):
+        # 불러온 시험지(저장 제목이 있는 경우)만 최신 제목을 따라간다. 새 시험지는 과목 기본 제목을 그대로 쓴다.
+        st.session_state[CURRENT_EXAM_TITLE_KEY] = record["title"]
 
 
 def load_saved_exam_into_session(
@@ -820,6 +832,7 @@ def load_saved_exam_into_session(
     st.session_state["concept_sliced_text"] = str(ex.get("concept_sliced_text") or "").strip()
     reset_exam_studio_pdf_widgets()
     st.session_state[CURRENT_EXAM_ID_KEY] = ex_id or None
+    st.session_state[CURRENT_EXAM_TITLE_KEY] = saved_exam_title_for_pdf(str(ex.get("title") or ""))
     return True
 
 

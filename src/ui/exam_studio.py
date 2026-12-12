@@ -9,7 +9,9 @@ import streamlit as st
 from src.auth import can_use_premium_features
 from src.models import ConceptWhitelist
 from src.ui.common import (
+    CURRENT_EXAM_TITLE_KEY,
     FAILED_PDF_SIG_KEY,
+    saved_exam_title_for_pdf,
     _auto_save_current_exam,
     _build_exam_sig,
     _record_english_seen_for_user,
@@ -172,7 +174,7 @@ def build_saved_exam_pdf(ctx: AppContext, username: str, ex: dict[str, Any]) -> 
     default_title, _, _, include_fig = _compute_pdf_defaults(items)
     saved_title = str(ex.get("title") or "").strip()
     # 예전 채점 저장이 덮어쓴 제목("… 실전 풀이 시험지")은 PDF 표지에 쓰지 않는다.
-    pdf_title = saved_title if saved_title and "실전 풀이" not in saved_title else default_title
+    pdf_title = saved_exam_title_for_pdf(saved_title) or default_title
     pdf_bytes = generate_custom_exam_pdf(
         items=items,
         exam_title=pdf_title,
@@ -259,7 +261,12 @@ def _render_pdf_card(ctx: AppContext, matched_items: list[dict[str, Any]], white
         st.markdown("#### PDF 설정")
         st.caption("시험지 뒤쪽에 빠른 정답표와 해설이 함께 들어갑니다.")
         with st.form("studio_mode_a_pdf_form", border=False):
-            pdf_title = st.text_input("시험지 제목", value=default_pdf_title, key="studio_pdf_title_in")
+            if not str(st.session_state.get("studio_pdf_title_in") or "").strip():
+                # 불러온 시험지는 저장 제목(사용자 제목)을, 새 시험지는 과목 기본 제목을 미리 채운다.
+                st.session_state["studio_pdf_title_in"] = (
+                    str(st.session_state.get(CURRENT_EXAM_TITLE_KEY) or "").strip() or default_pdf_title
+                )
+            pdf_title = st.text_input("시험지 제목", key="studio_pdf_title_in")
             pa_c1, pa_c2 = st.columns(2)
             with pa_c1:
                 if st.session_state.get("studio_pdf_layout_in") not in ("2단", "1단"):

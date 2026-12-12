@@ -286,6 +286,71 @@ class ExamPdfPageTests(unittest.TestCase):
             self.assertEqual(len(calls), 2, "'PDF 다시 만들기'는 재시도한다")
         self.assertEqual(len(at.exception), 0, f"{at.exception}")
 
+    def _set_title(self, title: str) -> None:
+        self._storage().save_user_exam(USER, {"exam_id": CONCEPT_EXAM_ID, "title": title}, move_to_top=False)
+
+    def _title(self) -> str:
+        return next(e for e in self._storage().list_user_exams(USER) if e["exam_id"] == CONCEPT_EXAM_ID)["title"]
+
+    def test_user_title_survives_shuffle_exclude_and_regen(self) -> None:
+        import src.gemini as gemini_pkg
+        import src.pdf.exam_pdf as exam_pdf_mod
+        from src.models import RewrittenQuestion
+
+        user_title = "3반 중간고사 대비"
+        self._set_title(user_title)
+        orig_pdf = exam_pdf_mod.generate_custom_exam_pdf
+        cover_titles: list[str] = []
+
+        def _spy_pdf(**kwargs):
+            cover_titles.append(kwargs.get("exam_title"))
+            return orig_pdf(**kwargs)
+
+        def _fake_rewrite(**kwargs):
+            return RewrittenQuestion(
+                original_question_id=kwargs["question"].id,
+                rewritten_stem="가짜로 다시 만든 문항",
+                rewritten_choices=["① 가", "② 나", "③ 다", "④ 라", "⑤ 마"],
+                preserved_answer="3",
+                pdf_grounded_explanation="가짜 해설",
+                replaced_terms_map=[],
+                self_verification_note="가짜",
+            )
+
+        with patch.object(exam_pdf_mod, "generate_custom_exam_pdf", _spy_pdf), patch.object(
+            gemini_pkg, "rewrite_question_for_pdf", _fake_rewrite, create=True
+        ):
+            at = self._app(_load_exam_id=CONCEPT_EXAM_ID)
+            self.assertEqual(at.text_input[0].value, user_title, "제목 입력은 저장 제목으로 미리 채워진다")
+            for lbl in ("섞기", "다시 생성", "제외"):
+                next(b for b in at.button if b.label.startswith(lbl)).click().run()
+                self.assertEqual(len(at.exception), 0, f"{lbl}: {at.exception}")
+                self.assertEqual(self._title(), user_title, lbl)
+                self.assertEqual(at.text_input[0].value, user_title, lbl)
+        self.assertGreaterEqual(len(cover_titles), 4, cover_titles)
+        self.assertEqual(set(cover_titles), {user_title}, "PDF 표지 제목도 사용자 제목")
+        self.assertEqual(self._count(), 2)
+
+    def test_legacy_graded_title_falls_back_to_default_title(self) -> None:
+        from src.ui.exam_studio import _compute_pdf_defaults
+
+        self.assertIn("실전 풀이", self._title())
+        at = self._app(_load_exam_id=CONCEPT_EXAM_ID)
+        default_title = _compute_pdf_defaults(at.session_state["matched_items"])[0]
+        self.assertEqual(at.text_input[0].value, default_title)
+        self.assertEqual(self._title(), default_title)
+        next(b for b in at.button if b.label == "섞기").click().run()
+        self.assertEqual(self._title(), default_title)
+
+    def test_new_exam_uses_subject_default_title(self) -> None:
+        from src.ui.exam_studio import _compute_pdf_defaults
+
+        at = self._app(_new_exam=True)
+        default_title = _compute_pdf_defaults(at.session_state["matched_items"])[0]
+        self.assertEqual(at.text_input[0].value, default_title)
+        rec = self._storage().list_user_exams(USER)[0]
+        self.assertEqual(rec["title"], default_title)
+
     def test_exclude_removes_item(self) -> None:
         at = self._app(_load_exam_id=CONCEPT_EXAM_ID)
         next(b for b in at.button if b.label == "제외").click().run()
