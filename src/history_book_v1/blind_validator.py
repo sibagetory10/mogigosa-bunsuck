@@ -69,6 +69,13 @@ WEAK_WARNING = "확인 필요(판정 불확실)"
 # 별도 호출 결과를 assess_common_sense(material_fact=...)로 넘기면 된다(프롬프트 블록은 same_call일 때만 붙는다).
 MATERIAL_FACT_SOURCE: dict[str, str] = {"blank": "answer_choice", "source_concept": "same_call"}
 MATERIAL_FACT_FAMILIES: tuple[str, ...] = tuple(MATERIAL_FACT_SOURCE)
+# 빈칸 정답 선지 판정 = 자료 문장 판정이므로, '가장 알맞은 용어'가 아니라 '넣은 문장이 사실인지'로 판정하라고 못 박는다.
+# 아이템 89 탐침: '태조는 (가)을(를) 완성하여 반포하였다'에서 경국대전을 '참'으로 두고 note_ko에만
+# '태조가 아니라 성종'이라고 적어 경고가 붙지 않았다. 정답 번호·정답을 넣은 문장은 여전히 보내지 않는다(감사 1회차).
+BLANK_FACT_GUIDE: str = (
+    "가장 알맞아 보이는 용어를 고르는 것이 아닙니다. 용어를 넣은 문장이 실제 역사와 다르면(예: 주체·시기가 틀림) "
+    "그 용어가 문항이 의도한 답처럼 보여도 그 선지는 '거짓'입니다."
+)
 RAW_TEXT_MAX_CHARS = 6000
 _MATERIAL_RE = re.compile(r"<자료>\n?(.*?)\n?</자료>", re.DOTALL)
 _COMBINED_PARTICLE_RE = re.compile(r"\(가\)(은\(는\)|이\(가\)|을\(를\)|과\(와\)|\(으\)로)")
@@ -159,6 +166,8 @@ def material_fact_in_prompt(plan: BookQuestionPlan) -> bool:
 
 def build_common_sense_prompt(rw: RewrittenQuestion, plan: BookQuestionPlan) -> str:
     guide = _JUDGE_GUIDE.get(plan.family, _JUDGE_GUIDE["match"]).replace("원문과 일치하면", "사실이면").replace("원문 연도", "실제 연도").replace("원문의 ", "")
+    if MATERIAL_FACT_SOURCE.get(plan.family) == "answer_choice":
+        guide += " " + BLANK_FACT_GUIDE
     prompt = f"[판정 방법] {guide}\n\n[문항]\n{_question_block(rw)}"
     filled = filled_material_sentence(rw, plan) if material_fact_in_prompt(plan) else ""
     if filled:
@@ -487,6 +496,7 @@ def run_common_sense_check(
 
 
 __all__ = [
+    "BLANK_FACT_GUIDE",
     "BOOK_SOLVER_SYSTEM_PROMPT",
     "BookBlindOutcome",
     "COMMON_SENSE_SYSTEM_PROMPT",

@@ -281,7 +281,10 @@ def main(argv: list[str] | None = None) -> None:
             t = plan.target_type
             try:
                 r = generate_book_question("", b, plan=plan, client=client, use_cache=False, _service_tier=args.tier)
+                final_ids = [r.plan.correct_card_id, *[m.card_id for m in r.plan.materials if m.card_id]]
                 row = {"type": t, "family": plan.family, "ok": True, "warning": r.warning, "filled_material": r.filled_material,
+                       # 아이템 89: Gate 2 탈락 뒤 재계획되면 최종 문항에 심은 오류가 없을 수 있다(그때 무경고는 미탐이 아님).
+                       "planted_error_in_final": any(_bad(i) for i in final_ids), "replanned": r.plan.correct_card_id != plan.correct_card_id,
                        "diagnostics": r.common_sense_diagnostics, "gate3_raw": r.common_sense_raw,
                        "stem": r.rw.rewritten_stem, "choices": r.rw.rewritten_choices, "answer": r.rw.preserved_answer,
                        "api_error_types": r.api_error_types}

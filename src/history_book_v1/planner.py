@@ -205,7 +205,7 @@ def _keyed(slots: list[ChoiceSlot]) -> list[ChoiceSlot]:
 def _plan_match(ctx: _Ctx, rng: random.Random, answer_no: int, adv: bool, avoid: set[str], mismatch: bool) -> dict[str, Any]:
     stmt_cards = [c for c in ctx.cards if statement_ok(c)]
     if len(stmt_cards) < 5 or len(ctx.groups()) < 2:
-        raise BookPlanError("일치·불일치 유형은 주체가 있는 카드 5개 이상, 서로 다른 주체 2명 이상이 필요합니다.")
+        raise BookPlanError("일치·불일치 유형은 주체가 있는 카드 5개 이상, 서로 다른 주체 2명 이상이 필요합니다. " + actor_shortage_detail(ctx.cards))
     pool = list(stmt_cards)
     rng.shuffle(pool)
     pool.sort(key=lambda c: c.card_id in avoid)  # 피할 카드는 뒤로
@@ -359,8 +359,11 @@ def _plan_source_concept(
     mixed = ambiguous_groups(ctx.cards)
     groups = [g for g in ctx.groups() if g not in mixed]
     rng.shuffle(groups)
+    why: dict[str, str] = {}  # 주체별로 안 된 이유(아이템 89: 실패 사유를 구체적으로)
     for g in groups:
         own = [c for c in ctx.cards if statement_ok(c) and ctx.group(c) == g]
+        if len(own) < 2 and not excerpts:
+            why[g] = f"카드 {len(own)}개"
         rng.shuffle(own)
         own.sort(key=lambda c: c.card_id in avoid)
         for correct in own:
@@ -375,6 +378,7 @@ def _plan_source_concept(
                 ]
                 cands = [(n, c) for n, c in cands if n >= 1]  # 이름을 가린 뒤에도 (가)를 가리킬 단서가 남아야 한다
                 if not cands:
+                    why.setdefault(g, f"카드 {len(own)}개" if len(own) < 2 else "자료로 쓸 단서 있는 카드 없음")
                     continue
                 mat_card = max(cands, key=lambda nc: nc[0])[1]
             others = [c for c in ctx.cards if ctx.group(c) != g and ctx.false_ok(g, c)]
@@ -389,6 +393,7 @@ def _plan_source_concept(
                 if len(dist) == 4:
                     break
             if len(dist) < 4:
+                why[g] = f"다른 주체 오답 카드 {len(dist)}개"
                 continue
             if ex is not None:
                 mat_text = norm_space(ex.text)
@@ -413,7 +418,21 @@ def _plan_source_concept(
                 "hidden": hidden, "reconstructed": ex is None,
                 "used": [c.card_id for c in [*picked, *dist]],
             }
-    raise BookPlanError("사료-개념 유형은 한 주체의 카드 2개 이상(또는 사료 상자)과 다른 주체의 카드 4개가 필요합니다.")
+    detail = ", ".join(f"{g}: {w}" for g, w in sorted(why.items())) or "쓸 수 있는 주체 없음"
+    mixed_note = f" / 다른 인물이 섞일 수 있어 뺀 주체: {', '.join(sorted(mixed))}" if mixed else ""
+    raise BookPlanError(
+        "사료-개념 유형은 한 주체의 카드 2개 이상(또는 사료 상자)과 다른 주체의 카드 4개가 필요합니다. "
+        f"[주체별: {detail}{mixed_note}] " + actor_shortage_detail(ctx.cards)
+    )
+
+
+def actor_shortage_detail(cards: list[EvidenceCard]) -> str:
+    """주체 카드가 모자랄 때의 내역(아이템 89). 예: '카드 10개 중 주체 있는 카드 4개(주체 없음 6, 수동형 0), 주체 4명'."""
+    no_actor = sum(1 for c in cards if not c.actor)
+    passive = sum(1 for c in cards if c.actor and not statement_ok(c))
+    ok = [c for c in cards if statement_ok(c)]
+    groups = len(set(actor_groups(cards).values()))
+    return f"(카드 {len(cards)}개 중 주체 있는 카드 {len(ok)}개(주체 없음 {no_actor}, 수동형 서술 {passive}), 주체 {groups}명)"
 
 
 def has_time_expression(text: str) -> bool:
@@ -435,20 +454,41 @@ def order_combo_id(cards: list[EvidenceCard]) -> str:
     return "+".join(sorted(c.card_id for c in cards))
 
 
+def year_card_drop_reason(c: EvidenceCard) -> str:
+    """year_cards에서 빠지는 이유(빈 문자열이면 연도 카드). 아이템 89: 순서형 실패 사유를 구체적으로 남긴다."""
+    if not c.year_text:
+        return "year_text 없음"
+    if parse_year_text(c.year_text) is None:
+        return "year_text를 연도로 못 읽음"
+    if compact(c.year_text) not in compact(c.predicate_span):
+        return "연도가 서술 밖"
+    if len(YEAR_RE.findall(c.predicate_span)) != 1:
+        return "서술에 연도 2개 이상"
+    if not order_statement(c):
+        return "연도를 빼면 시간 표현이 남거나 너무 짧음"
+    return ""
+
+
+def order_shortage_detail(cards: list[EvidenceCard]) -> str:
+    """예: '(카드 9개: 연도 카드 2개, 빠진 카드 — year_text 없음 5, 연도가 서술 밖 2 / 같은 연도 중복 0)'."""
+    reasons: dict[str, int] = {}
+    years: list[int] = []
+    for c in cards:
+        r = year_card_drop_reason(c)
+        if r:
+            reasons[r] = reasons.get(r, 0) + 1
+        else:
+            years.append(int(parse_year_text(c.year_text) or 0))
+    dropped = ", ".join(f"{k} {v}" for k, v in reasons.items()) or "없음"
+    return f"(카드 {len(cards)}개: 연도 카드 {len(years)}개, 빠진 카드 — {dropped} / 같은 연도 중복 {len(years) - len(set(years))})"
+
+
 def year_cards(cards: list[EvidenceCard]) -> list[EvidenceCard]:
     """순서 유형에 쓸 연도 카드. 연도가 그 카드의 서술 안에 있고 서술 속 연도가 1개뿐인 카드만 쓴다(감사 1-6).
 
     근거 문장에만 연도가 있으면 다른 사실의 연도일 수 있고, 서술에 연도가 2개면 어느 쪽 사실의 연도인지 알 수 없다.
     """
-    out: list[EvidenceCard] = []
-    for c in cards:
-        if not c.year_text or parse_year_text(c.year_text) is None:
-            continue
-        if compact(c.year_text) not in compact(c.predicate_span) or len(YEAR_RE.findall(c.predicate_span)) != 1:
-            continue
-        if order_statement(c):
-            out.append(c)
-    return out
+    return [c for c in cards if not year_card_drop_reason(c)]
 
 
 def _plan_order(ctx: _Ctx, rng: random.Random, answer_no: int, avoid: set[str]) -> dict[str, Any]:
@@ -460,7 +500,7 @@ def _plan_order(ctx: _Ctx, rng: random.Random, answer_no: int, avoid: set[str]) 
     for c in shuffled:
         by_year.setdefault(int(parse_year_text(c.year_text) or 0), c)
     if len(by_year) < MIN_ORDER_YEAR_CARDS:
-        raise BookPlanError(f"순서 유형은 원문에 연도가 있는 서로 다른 사실 카드가 {MIN_ORDER_YEAR_CARDS}개 이상 필요합니다(현재 {len(by_year)}개).")
+        raise BookPlanError(f"순서 유형은 원문에 연도가 있는 서로 다른 사실 카드가 {MIN_ORDER_YEAR_CARDS}개 이상 필요합니다(현재 {len(by_year)}개). " + order_shortage_detail(ctx.cards))
     chosen = rng.sample(list(by_year.values()), ORDER_ITEM_COUNT)
     for _ in range(24):  # 피할 조합(같은 시험지에 이미 나온 4개 묶음)이면 다시 뽑는다
         if order_combo_id(chosen) not in avoid:
@@ -564,5 +604,8 @@ __all__ = [
     "has_time_expression",
     "order_statement",
     "statement",
+    "actor_shortage_detail",
+    "order_shortage_detail",
+    "year_card_drop_reason",
     "year_cards",
 ]

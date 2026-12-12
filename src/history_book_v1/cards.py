@@ -14,7 +14,7 @@ from src.english_v3.routing import ExecutionTier
 from src.english_v3.transport import call_structured_v3
 from src.history_book_v1.routing import get_book_routing_rule
 from src.history_book_v1.schemas import CardExtractionSpec, EvidenceCard, SourceExcerpt
-from src.history_book_v1.source import BookSource, compact, parse_year_text, require_confirmed
+from src.history_book_v1.source import YEAR_RE, BookSource, compact, has_final_consonant, parse_year_text, require_confirmed
 from src.history_v1.blind_validator import call_with_backoff
 
 MAX_CARDS = 40
@@ -153,13 +153,66 @@ def validate_cards(spec: CardExtractionSpec, source: BookSource) -> CardCheckRes
         )
         if len(kept) >= MAX_CARDS:
             break
-    kept = [_normalize_actor(c, kept, source) for c in kept]
+    kept = [_normalize_actor(_normalize_year(c, source), kept, source) for c in kept]
     excerpts = [ex for ex in spec.source_excerpts if validate_excerpt(ex, source)][:MAX_EXCERPTS]
     topic = (spec.topic or "").strip()
     return CardCheckResult(cards=kept, excerpts=excerpts, discarded=discarded, topic=topic)
 
 
 _SUBJECT_PARTICLE = r"\s*(?:은|는|이|가|께서)(?![가-힣])"
+
+
+_YEAR_GAP_RE = r"\s*(?:\d{1,2}\s*월\s*)?(?:\d{1,2}\s*일\s*)?(?:에는|에|,)?\s*"
+
+
+def _normalize_year(card: EvidenceCard, source: BookSource) -> EvidenceCard:
+    """연도를 서술(predicate_span)과 year_text에 맞춘다(아이템 89: 순서형 연도 카드 0개).
+
+    시범에서 연도 문장 5개의 카드가 모두 순서형 연도 카드(year_cards: 연도가 서술 안에 1개)에서 빠졌다.
+    모델이 (1) 서술을 연도 뒤부터 잘랐거나('조선은 1876년에 | 일본과 … 개방하였다') (2) year_text를 비워 둔 경우를 바로잡는다.
+    (1) 근거 문장에서 연도 표현이 서술 바로 앞에 붙어 있을 때만 서술 앞에 연도를 붙인다(그 사실의 연도임이 문장에서 보장됨).
+    (2) 서술 안 연도가 정확히 1개면 그 연도를 year_text로 쓴다. 다른 경우는 그대로 둔다(연도를 짐작하지 않는다).
+    """
+    pred, year_text = card.predicate_span, card.year_text
+    if not YEAR_RE.search(pred):
+        words = pred.split()
+        if words:
+            body = r"\s*".join(re.escape(w) for w in words)
+            sent = source.joined(card.sentence_ids)
+            m = re.search(r"(" + YEAR_RE.pattern + r")" + _YEAR_GAP_RE + body, sent)
+            if m and (not year_text or parse_year_text(year_text) == parse_year_text(m.group(1))):
+                pred = re.sub(r"\s+", " ", m.group(0)).strip()
+                year_text = year_text or m.group(1).strip()
+    found = YEAR_RE.findall(pred)
+    if not year_text and len(found) == 1:
+        year_text = YEAR_RE.search(pred).group(0).strip()  # type: ignore[union-attr]
+    if (pred, year_text) == (card.predicate_span, card.year_text):
+        return card
+    return card.model_copy(update={"predicate_span": pred, "year_text": year_text})
+
+
+def _subject_phrase(actor: str, sent: str) -> tuple[str, str] | None:
+    """문장 맨 앞에서 actor로 시작하는 주어 명사구(actor + 낱말 1~3개 + 은/는/이/가)를 찾는다.
+
+    아이템 89: '고구려 소수림왕은'·'김옥균 등 급진 개화파는'에서 모델이 actor를 '고구려'·'김옥균'으로 적으면
+    actor 바로 뒤에 조사가 없어 actor가 비워졌고, 그 원문의 일치·불일치·사료-개념이 '주체 카드 부족'으로 실패했다.
+    조사는 받침에 맞을 때만 인정한다('국가'를 '국'+'가'로 읽지 않게). 숫자 낱말(연도)이 끼면 주어구가 아니다.
+    돌려주는 값: (넓힌 actor, actor 뒤에 붙은 낱말+조사 원문).
+    """
+    words, aw = sent.split(), actor.split()
+    if not aw or words[: len(aw)] != aw:
+        return None
+    for k in range(len(aw), min(len(words), len(aw) + 3)):
+        w = words[k]
+        if re.search(r"\d", w):
+            return None
+        m = re.fullmatch(r"([가-힣A-Za-z·]+?)(께서|은|는|이|가)", w)
+        if m:
+            core, particle = m.group(1), m.group(2)
+            final = has_final_consonant(core)
+            if particle == "께서" or (final is True and particle in ("은", "이")) or (final is False and particle in ("는", "가")):
+                return " ".join([*words[:k], core]), " ".join(words[len(aw): k + 1])
+    return None
 
 
 def _normalize_actor(card: EvidenceCard, cards: list[EvidenceCard], source: BookSource) -> EvidenceCard:
@@ -172,9 +225,21 @@ def _normalize_actor(card: EvidenceCard, cards: list[EvidenceCard], source: Book
         return card
     sent = source.joined(card.sentence_ids)
     event_names = {compact(c.name) for c in cards if c.kind == "사건"}
-    if compact(card.actor) in event_names or not re.search(re.escape(card.actor) + _SUBJECT_PARTICLE, sent):
+    if compact(card.actor) in event_names:
         return card.model_copy(update={"actor": ""})
-    return card
+    if re.search(re.escape(card.actor) + _SUBJECT_PARTICLE, sent):
+        return card
+    for sid in card.sentence_ids:
+        found = _subject_phrase(card.actor, source.sentence(sid))
+        if not found:
+            continue
+        actor, tail = found
+        pred = card.predicate_span
+        if compact(pred).startswith(compact(tail)):  # 모델이 '소수림왕은 …'을 서술에 넣은 경우 그 앞부분을 뗀다
+            pred = pred.split(None, len(tail.split()))[-1] if len(pred.split()) > len(tail.split()) else ""
+        if len(actor) <= MAX_ACTOR_CHARS and compact(actor) not in event_names and len(compact(pred)) >= 4:
+            return card.model_copy(update={"actor": actor, "predicate_span": pred})
+    return card.model_copy(update={"actor": ""})
 
 
 _PASSIVE_END_RE = re.compile(r"(?:되었다|됐다|되다|졌다|당하였다|당했다)$")

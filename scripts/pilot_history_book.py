@@ -147,6 +147,9 @@ def main() -> None:
             out["sources"].append({
                 "title": spec["title"], "chars": len(src.text), "sentences": len(src.sentences), "size_errors": size_errs,
                 "cards": len(bundle.cards), "card_warning": bundle.card_warning, "discarded": [f"{cid}: {why}" for cid, why in bundle.discarded], "topic": bundle.topic,
+                # 아이템 89: 카드 부족 원인을 다시 볼 수 있게 카드 자체를 남긴다(원문 낱말뿐이라 비밀 없음).
+                "card_list": [{k: getattr(c, k) for k in ("card_id", "actor", "name", "predicate_span", "year_text", "sentence_ids")}
+                              for c in bundle.cards],
                 "excerpts": len(bundle.excerpts), "feasible": {t: ok for t, (ok, _) in feas.items()},
                 "infeasible_reasons": {t: why for t, (ok, why) in feas.items() if not ok}, "card_seconds": round(time.time() - t0, 1),
             })
