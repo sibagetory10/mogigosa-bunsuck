@@ -323,6 +323,9 @@ class UINavigationTests(unittest.TestCase):
                         self.assertEqual(pages[GUEST_URL_PATH], "hidden")
                         self.assertEqual(pages["admin"], "hidden")
                         self.assertEqual(pages["home"], "visible")
+                        # 시험지 · PDF는 /exam-pdf, 예전 웹 풀이 주소 /solve는 숨김 리다이렉트로만 남는다.
+                        self.assertEqual(pages["exam-pdf"], "visible")
+                        self.assertEqual(pages["solve"], "hidden")
 
             # 경로 목록 자체 검증: 회원 내비게이션이 실제로 쓰는 url_path가 모두 MEMBER_URL_PATHS에 있어야 한다.
             src_text = (Path(__file__).resolve().parent.parent / "src" / "ui" / "navigation.py").read_text(

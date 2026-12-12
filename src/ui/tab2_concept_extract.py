@@ -410,10 +410,6 @@ def _render_concept_matching_and_extract_section(ctx: AppContext) -> None:
                                         st.session_state["matched_items"] = assembled
                                         st.session_state["generated_exam_pdf"] = None
                                         st.session_state["generated_exam_pdf_sig"] = ""
-                                        st.session_state["user_answers"] = {}
-                                        st.session_state["graded"] = False
-                                        st.session_state["ai_explanations"] = {}
-                                        st.session_state["ai_chats"] = {}
                                         reset_exam_studio_pdf_widgets()
                                         st.session_state["_tab2_last_extract_summary"] = (
                                             len(assembled),

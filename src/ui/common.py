@@ -37,22 +37,6 @@ if TYPE_CHECKING:
     from src.storage import StorageManager
 
 CIRCLED_MAP = {str(k): v for k, v in INT_TO_CIRCLED.items()}
-REVERSE_CIRCLED_MAP = {v: k for k, v in CIRCLED_MAP.items()}
-
-
-def normalize_answer(ans: str) -> str:
-    s = (ans or "").strip().replace(" ", "")
-    if s in REVERSE_CIRCLED_MAP:
-        return REVERSE_CIRCLED_MAP[s]
-    if len(s) == 2 and s[0] in CIRCLED_MAP and s[1] == "번":
-        return s[0]
-    return s.lower()
-
-
-def is_multiple_choice_question(q: QuestionRecord, rewritten: RewrittenQuestion | None) -> bool:
-    if rewritten and len(rewritten.rewritten_choices) >= 2:
-        return True
-    return normalize_answer(q.answer) in {"1", "2", "3", "4", "5"}
 
 
 def _init_session_defaults() -> None:
@@ -70,8 +54,7 @@ def _init_session_defaults() -> None:
         "matched_items": [],
         "match_diagnostics": [],
         "generated_exam_pdf": None,
-        "user_answers": {},
-        "graded": False,
+        # 웹 풀이는 없어졌지만, 수정 금지인 tab2_history_book_runner의 문항 재생성이 아직 이 두 키를 pop 한다.
         "ai_explanations": {},
         "ai_chats": {},
         "logged_in_username": "",
@@ -510,7 +493,7 @@ def _charge_regen_usage(ctx: AppContext, model_name: str) -> None:
 
 
 def _record_english_seen_for_user(ctx: AppContext, items: list[dict[str, Any]]) -> None:
-    """현재 계정이 PDF 생성 또는 풀이 채점을 완료한 영어 변형 문항을 기록해 중복 출제를 막는다."""
+    """현재 계정이 생성·PDF로 받은 영어 변형 문항을 기록해 중복 출제를 막는다."""
     if ctx.current_user is None or not items:
         return
     from src.english_v3.preprocessor import build_indexed_passage
@@ -539,7 +522,7 @@ def _record_english_seen_for_user(ctx: AppContext, items: list[dict[str, Any]]) 
 
 
 def _record_korean_seen_for_user(ctx: AppContext, items: list[dict[str, Any]]) -> None:
-    """현재 계정이 생성·PDF·풀이 완료한 국어 변형 세트를 기록해 동일 세트 중복 출제를 방지한다."""
+    """현재 계정이 생성·PDF로 받은 국어 변형 세트를 기록해 동일 세트 중복 출제를 방지한다."""
     if ctx.current_user is None or not items:
         return
     from src.models.question import normalize_korean_group_id
@@ -758,7 +741,6 @@ def _auto_save_current_exam(
     items: list[dict[str, Any]],
     title: str = "",
     pdf_bytes: bytes | None = None,
-    score_info: dict[str, Any] | None = None,
     sig: str = "",
 ) -> None:
     if ctx.current_user is None or not items:
@@ -774,8 +756,6 @@ def _auto_save_current_exam(
         "question_count": len(items),
         "items": _serialize_matched_items(items),
     }
-    if score_info is not None:
-        record["last_score"] = score_info
     wl_obj = st.session_state.get("concept_whitelist")
     if isinstance(wl_obj, ConceptWhitelist):
         record["concept_whitelist"] = wl_obj.model_dump()
@@ -817,8 +797,6 @@ def load_saved_exam_into_session(
             wl_restored = None
 
     st.session_state["matched_items"] = restored
-    st.session_state["user_answers"] = {}
-    st.session_state["graded"] = False
     st.session_state["ai_explanations"] = {}
     st.session_state["ai_chats"] = {}
     st.session_state["generated_exam_pdf"] = pdf_bytes

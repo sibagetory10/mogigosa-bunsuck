@@ -28,7 +28,7 @@
   - **수학 · 사회 · 과학**: 개념서·교과서 PDF(또는 공용 DB)에 등장한 핵심 원리(`core_principles`)·용어(`required_terms`/`basic_terms`)만 허용하고, 상위 학년·선택과목 전문 용어(`advanced_terms`) 포함 기출을 학생 수준 용어로 자동 개조(`RewrittenQuestion`)한다.
   - **영어**: 수능 독해 지문 기반 11종 변형(`ENGLISH_TRANSFORM_TYPES`, `src/english_v3/` — `[S0]~[Sn-1]` 인덱싱·좌표/델타 스키마, `순서`/`삽입` 0토큰 조립, Gate 1+Blind Solver Gate 2, `thinking_level` 라우팅, 3문항+ Flex 50%·Batch, `v3` 풀 격리) 및 **지문 분석지**(AI 0% PDF 원문/해설 매칭, `analysis_version=5`/PDF `v7`).
   - **한국사**: 전용 페이지(`history`)에서 시대만 골라 정본 연표로 5종(`KOREAN_HISTORY_TRANSFORM_TYPES`) 신규 출제. 연도·정답은 파이썬, LLM은 연도 없는 문장만 작성. 개념서 모드는 확정 원문 [S#]만 근거(Gate 3 상식 경보는 경고만).
-  - **국어**: 독서·문학·화작·언매 지문 정제(`clean_korean_exam_passage`) 후 분석·시각 구조도(`diagram_renderer.py`)·분석지 PDF(`korean_analysis_pdf.py`) 생성. 세트 변형은 2-Gate(하드규칙+Blind Solver+슬롯 재출제)+정답 분산기(`balance_korean_answer_distribution`)로 출제하며, `shared_passage` 분리로 PDF(`exam_pdf.py`)·웹(`tab2_quiz.py`)에 무손실 조판한다.
+  - **국어**: 독서·문학·화작·언매 지문 정제(`clean_korean_exam_passage`) 후 분석·시각 구조도(`diagram_renderer.py`)·분석지 PDF(`korean_analysis_pdf.py`) 생성. 세트 변형은 2-Gate(하드규칙+Blind Solver+슬롯 재출제)+정답 분산기(`balance_korean_answer_distribution`)로 출제하며, `shared_passage` 분리로 PDF(`exam_pdf.py`)·시험지 · PDF 화면 문항 목록(`exam_items_panel.py`)에 무손실 조판한다.
 - **기술 스택**: Python, Streamlit (`>=1.50.0`), PyMuPDF (`pymupdf`), Google GenAI SDK (`google-genai`), Pydantic v2 (`pydantic`), Pillow (`pillow`), Requests, BeautifulSoup4.
 
 ---
@@ -63,10 +63,10 @@
 
 ### 4.1 진입점 & UI 레이어 (`app.py`, `src/ui/`, `src/ui_styles.py`)
 - **`src/ui/navigation.py` (`app.py`)**: 아이스 펄 글래스모피즘(`css_base.py`·`css_components.py`·`.streamlit/config.toml`) 및 `st.navigation` 플로팅 사이드바.
-- **`src/ui/context.py`, `common.py`, `subject_selector.py`**: `AppContext`(`pages`), `init_session_defaults`, `get_cached_storage`, `create_lazy_tabs`/`expander`, 토큰 추적(`src.gemini.usage`), 시험지 자동 저장, 답안 정규화, 학년·과목(대분류)·과목(소분류) 3단 연동 선택/필터 위젯.
+- **`src/ui/context.py`, `common.py`, `subject_selector.py`**: `AppContext`(`pages`), `init_session_defaults`, `get_cached_storage`, `create_lazy_tabs`/`expander`, 토큰 추적(`src.gemini.usage`), 시험지 자동 저장, 학년·과목(대분류)·과목(소분류) 3단 연동 선택/필터 위젯.
 - **`src/ui/auth_sidebar.py`, `guest_landing.py`, `home_dashboard.py`, `payment_modal.py`**: OAuth·세션 복원(`resolve_auth_session`), 인증 폼(`render_auth_card_body`), 글래스 랜딩(`ADMIN` 미노출), 사이드바 `st.popover` 계정 패널, 벤토 홈 대시보드, `@st.dialog` 결제 신청 모달.
-- **`src/ui/exam_studio.py`, `tab2_quiz.py`, `tab2_quiz_actions.py` [실전 풀이·PDF]**: 상단 액션 바+뷰 전환(`웹 실전 풀이`/`PDF 상세 설정`), 문항 필터(`전체`/`미응답`/`오답`/`정답`), 국어 지문 보호, 문항 제외, 자동 채점·AI 해설·1:1 채팅·재변환.
-- **`src/ui/tab2_transform.py`(`tab2_study_material_panel.py`, `tab2_concept_extract.py`), `tab2_english.py`(`tab2_english_runner.py`), `tab2_english_analysis.py`, `tab2_korean.py`(`tab2_korean_runner.py`), `tab2_korean_analysis.py`, `tab2_history*.py`, `concept_scope.py`(수·사·과 경로 한국사 제외)**: 과목별 워크스페이스(`render_*_workspace_page`), 완료 시 자동 저장 후 `solve` 이동.
+- **`src/ui/exam_studio.py`, `exam_items_panel.py`, `exam_item_regen.py` [시험지 · PDF]**: 웹 풀이(OMR·채점·AI 해설·채팅)는 없앴고 PDF만 제공한다. 툴바(섞기·번호순)+PDF 설정·받기(정답표·해설 포함)+문항 목록(국어 지문 보호, 다시 생성·제외, 한국사 개념서 `확인 필요` 표시, 원본 그림·개조 검증 메모 접힘). 라우트 키 `solve`, 주소 `/exam-pdf`(예전 `/solve`는 숨김 리다이렉트). 보관함 PDF 없는 시험지는 `build_saved_exam_pdf`로 다시 만든다.
+- **`src/ui/tab2_transform.py`(`tab2_study_material_panel.py`, `tab2_concept_extract.py`), `tab2_english.py`(`tab2_english_runner.py`), `tab2_english_analysis.py`, `tab2_korean.py`(`tab2_korean_runner.py`), `tab2_korean_analysis.py`, `tab2_history*.py`, `concept_scope.py`(수·사·과 경로 한국사 제외)**: 과목별 워크스페이스(`render_*_workspace_page`), 완료 시 PDF 미리 만들기·자동 저장 후 `solve`(시험지 · PDF) 이동.
 - **`src/ui/tab1_upload.py`~`tab1_db_explorer.py`(`tab1_db_cards.py`, `tab1_crawler.py`, `tab1_crawler_results.py`(조회 결과 내 검색·`item_id` 선택 집합), `tab1_crawler_runner.py`, `tab1_ingest_monitor.py`), `tab3_concept.py`, `tab3_study_material.py`, `tab4_dictionary.py`~`tab4_vocab_quiz.py`, `my_exams_tab.py`, `admin_tab.py`~`admin_pools.py`, `admin_tagging_audit.py`, `admin_tagging_audit_detail.py`**: 기출 수집(크롤러·2-워커 큐·모니터), 개념서·학습지 DB, 영단어·퀴즈, 보관함, 관리자 콘솔.
 - **`src/ui/lessons_page.py`(`lessons_upload.py`, `lessons_records.py`, `lessons_record_detail.py`) [수업 기록 `lessons`]**: 수업 CRUD, 녹음 업로드·크레딧 미리보기, `st.fragment` 상태 갱신, 요약·전사·.md/.txt.
 

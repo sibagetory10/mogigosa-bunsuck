@@ -1,4 +1,4 @@
-"""실전 풀이 화면의 한국사 문항 전용 AI 해설·개별 재생성 핸들러."""
+"""시험지 · PDF 화면의 한국사(연표) 문항 개별 재생성 핸들러."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ from typing import Any
 
 import streamlit as st
 
-from src.auth import consume_daily_free_ai_quota, refund_daily_free_ai_quota
 from src.models import QuestionRecord, RewrittenQuestion
 from src.ui.common import _usage_scope, settle_credits, try_reserve_credits
 from src.ui.context import AppContext
@@ -24,27 +23,6 @@ def history_regen_avoid_ids(items: list[Any], seq_idx: int) -> set[str]:
         if i == seq_idx:
             avoid.update(str(m) for m in plan.get("material_ids") or [] if m)
     return avoid
-
-
-def handle_history_explanation(
-    ctx: AppContext, q: QuestionRecord, rw: RewrittenQuestion, api_key: str, uname: str
-) -> None:
-    ok_free, free_msg = consume_daily_free_ai_quota(ctx.storage, uname, "AI 자동 해설")
-    if not ok_free:
-        st.error(free_msg)
-        return
-    with st.spinner("연표 근거 기반 한국사 해설 생성 중..."):
-        try:
-            from src.history_v1.tutor import generate_history_explanation
-
-            with _usage_scope(ctx):
-                exp_md = generate_history_explanation(
-                    api_key, rw, user_answer=st.session_state["user_answers"].get(q.id, "")
-                )
-            st.session_state["ai_explanations"][q.id] = exp_md
-        except Exception as exc:  # noqa: BLE001
-            refund_daily_free_ai_quota(ctx.storage, uname)
-            st.error(f"한국사 AI 해설 생성 실패: {exc}")
 
 
 def handle_history_regen(
@@ -94,8 +72,6 @@ def handle_history_regen(
         new_item = build_history_item(seq_num - 1, res.rw, res.plan)
         new_item["question"] = new_item["question"].model_copy(update={"id": q.id})
         st.session_state["matched_items"][seq_num - 1] = new_item
-        st.session_state["ai_explanations"].pop(q.id, None)
-        st.session_state["ai_chats"].pop(q.id, None)
         st.session_state["generated_exam_pdf"] = None
         st.session_state["generated_exam_pdf_sig"] = ""
         if ctx.current_user is not None:
@@ -107,4 +83,4 @@ def handle_history_regen(
     finally:
         settle_credits(ctx, reservation, charged, detail_note=f"한국사 개별 문항 재생성 ({charged}C)")
     if charged:
-        st.rerun(scope="fragment")
+        st.rerun()

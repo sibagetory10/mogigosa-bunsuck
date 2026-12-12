@@ -315,8 +315,9 @@ def _render_pdf_card(ctx: AppContext, matched_items: list[dict[str, Any]], white
 def _render_exam_workspace(ctx: AppContext) -> None:
     """툴바 · PDF 설정 · 문항 목록을 한 프래그먼트로 묶는다.
 
-    문항 다시 생성 핸들러(잠긴 한국사 개념서 runner 포함)가 st.rerun(scope="fragment")를 부르므로,
-    PDF 캐시 무효화가 툴바·다운로드 버튼에도 바로 반영되도록 같은 프래그먼트 안에 둔다.
+    한국사 개념서 문항 재생성(tab2_history_book_runner, 수정 금지)은 st.rerun(scope="fragment")를 부르므로,
+    PDF 캐시 무효화가 PDF 설정·받기 버튼에도 바로 반영되도록 셋을 같은 프래그먼트 안에 둔다.
+    다른 과목의 재생성·제외·섞기는 사이드바 문항 수까지 갱신되도록 앱 전체를 다시 그린다.
     """
     from src.ui.exam_items_panel import render_exam_items_list
 

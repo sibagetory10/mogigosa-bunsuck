@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 CSS_COMPONENTS: str = """
-/* 모드 B 상단 성적표 카드 */
+/* 성적표 카드 (영단어 퀴즈 결과) */
 .score-report-card {
     background: linear-gradient(135deg, rgba(235, 243, 255, 0.92) 0%, rgba(255, 255, 255, 0.94) 65%, rgba(240, 253, 244, 0.92) 100%);
     backdrop-filter: blur(16px);
@@ -41,24 +41,8 @@ CSS_COMPONENTS: str = """
     background: linear-gradient(90deg, #3B6EF5, #10B981);
     border-radius: 999px;
 }
-.score-ox-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-.score-ox-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0.22rem 0.55rem;
-    border-radius: 999px;
-    font-size: 0.8rem;
-    font-weight: 700;
-}
-.score-ox-ok { background: #DCFCE7; color: #166534; border: 1px solid #86EFAC; }
-.score-ox-no { background: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; }
 
-/* 실전 풀이 고대비 읽기 문항 카드 (가독성 우선 94% 밀크 화이트 글래스) */
+/* 시험지 · PDF 고대비 읽기 문항 카드 (가독성 우선 94% 밀크 화이트 글래스) */
 .q-badge-row {
     display: flex;
     flex-wrap: wrap;
@@ -321,16 +305,6 @@ CSS_COMPONENTS: str = """
     font-weight: 600;
     color: #92400E;
 }
-.omr-row .stButton > button {
-    border-radius: 999px !important;
-    border: 1.5px solid rgba(20, 27, 45, 0.14) !important;
-    font-weight: 700 !important;
-}
-.omr-row .stButton > button[kind="primary"],
-.omr-row .stButton > button[data-testid="stBaseButton-primary"] {
-    border-color: var(--glass-blue) !important;
-    box-shadow: 0 4px 12px rgba(59, 110, 245, 0.28) !important;
-}
 
 /* 배지 & 칩 */
 .chip-container {
@@ -438,10 +412,6 @@ img {
     [data-testid="column"] {
         min-width: min(100%, 280px) !important;
         flex: 1 1 280px !important;
-    }
-    .omr-row [data-testid="column"] {
-        min-width: 48px !important;
-        flex: 1 1 48px !important;
     }
 }
 """

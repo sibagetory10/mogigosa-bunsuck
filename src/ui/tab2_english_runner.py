@@ -222,10 +222,6 @@ def _execute_english_transform_jobs(
     st.session_state["concept_source_label"] = source_summary_label
     st.session_state["generated_exam_pdf"] = None
     st.session_state["generated_exam_pdf_sig"] = ""
-    st.session_state["user_answers"] = {}
-    st.session_state["graded"] = False
-    st.session_state["ai_explanations"] = {}
-    st.session_state["ai_chats"] = {}
     clear_concept_session_context()
     reset_exam_studio_pdf_widgets()
 

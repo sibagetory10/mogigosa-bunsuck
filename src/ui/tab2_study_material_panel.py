@@ -200,10 +200,6 @@ def _assemble_and_save_study_material_variants(
     st.session_state["match_diagnostics"] = []
     st.session_state["generated_exam_pdf"] = None
     st.session_state["generated_exam_pdf_sig"] = ""
-    st.session_state["user_answers"] = {}
-    st.session_state["graded"] = False
-    st.session_state["ai_explanations"] = {}
-    st.session_state["ai_chats"] = {}
     reset_exam_studio_pdf_widgets()
     try:
         from src.pdf.exam_pdf import generate_custom_exam_pdf

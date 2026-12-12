@@ -235,4 +235,4 @@ def handle_exam_item_regen(
             detail_note=f"개별 문항 재변환 ({actual_regen_c}C)",
         )
     if regen_succeeded:
-        st.rerun(scope="fragment")
+        st.rerun()
