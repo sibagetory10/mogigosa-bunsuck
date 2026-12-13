@@ -291,9 +291,22 @@ def _blank_distractor_ok(ctx: _Ctx, target: EvidenceCard, cand: EvidenceCard, se
 
 
 def _plan_blank(ctx: _Ctx, rng: random.Random, answer_no: int, adv: bool, avoid: set[str]) -> dict[str, Any]:
+    """빈칸. 심화는 같은 종류 오답만으로 먼저 찾고, 어느 정답 카드로도 안 되면 다른 종류로 채운다.
+
+    아이템 89 후속: 출제 가능 판정(feasible_types)은 기본 난이도로만 시도하는데 심화는 같은 종류 오답 4개를 강제해서,
+    '가능' 판정을 받은 원문(조선 초기)이 심화 빈칸에서 '같은 종류 용어 카드 부족'으로 실패했다.
+    """
     cands = [c for c in ctx.cards if len(compact(c.name)) >= 2]
     rng.shuffle(cands)
     cands.sort(key=lambda c: c.card_id in avoid)
+    for strict in ((True, False) if adv else (False,)):
+        r = _plan_blank_pass(ctx, cands, answer_no, strict)
+        if r is not None:
+            return r
+    raise BookPlanError("빈칸 유형은 용어 카드 5개 이상이 필요합니다(정답 용어가 문장에 한 번만 나와야 하고, 오답 용어는 정답과 다른 주체·이름이어야 함).")
+
+
+def _plan_blank_pass(ctx: _Ctx, cands: list[EvidenceCard], answer_no: int, strict: bool) -> dict[str, Any] | None:
     for target in cands:
         mat = _blank_material(ctx, target)
         if mat is None:
@@ -305,9 +318,7 @@ def _plan_blank(ctx: _Ctx, rng: random.Random, answer_no: int, adv: bool, avoid:
                   and _blank_distractor_ok(ctx, target, c, sent)]
         same = [c for c in others if c.kind == target.kind]
         diff = [c for c in others if c.kind != target.kind]
-        order = same if adv else same + diff
-        if not adv and len(same) < 4:
-            order = same + diff
+        order = same if strict else same + diff
         picked: list[EvidenceCard] = [target]
         for c in order:
             if _distinct_names([*picked, c]):
@@ -328,7 +339,7 @@ def _plan_blank(ctx: _Ctx, rng: random.Random, answer_no: int, adv: bool, avoid:
             "choices": _keyed(_place(answer_no, ans, slots)), "materials": mats, "correct": target.card_id,
             "hidden": [target.name], "used": [c.card_id for c in picked],
         }
-    raise BookPlanError("빈칸 유형은 같은 종류 용어 카드 5개 이상이 필요합니다(정답 용어가 문장에 한 번만 나와야 함).")
+    return None
 
 
 def _hide(text: str, terms: list[str], kind: str) -> str:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 CardKind = Literal["사건", "인물", "제도·정책", "단체·기구", "문화·유산", "개념"]
 CARD_KINDS: tuple[str, ...] = ("사건", "인물", "제도·정책", "단체·기구", "문화·유산", "개념")
@@ -95,12 +95,31 @@ class CommonSenseVerdict(BaseModel):
     """
 
     # Gemini에 보내는 스키마에서는 filled_material_fact를 필수로 둔다(빠뜨리지 않게). 파이썬 파싱은 기본값 ""로 관대하게 받는다.
-    model_config = ConfigDict(json_schema_extra=lambda schema, _cls: _require(schema, "filled_material_fact"))
+    model_config = ConfigDict(json_schema_extra=lambda schema, _cls: [
+        _require(schema, n) for n in ("filled_material_fact", "factual_error_suspected")])
 
     judgements: list[CommonSenseJudgement] = Field(default_factory=list)
     filled_material_fact: str = Field(default="", json_schema_extra={"enum": list(MATERIAL_FACT_VALUES)})
     selected_answer: Literal["1", "2", "3", "4", "5", "NONE"]
     note_ko: str = Field(default="")
+    # 아이템 89 후속: 정답 판정은 '참'으로 두고 note_ko에만 오류를 적는 경우를 잡는 구조화 필드(경고만, 차단 없음).
+    # 빠지거나 해석할 수 없는 값이면 False·""로 받아 기존 동작을 깨지 않는다.
+    factual_error_suspected: bool = Field(default=False)
+    factual_error_reason_ko: str = Field(default="")
+
+    @field_validator("factual_error_suspected", mode="before")
+    @classmethod
+    def _lenient_bool(cls, v: Any) -> bool:
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            return v.strip().lower() in {"true", "참", "예", "yes", "1"}
+        return False
+
+    @field_validator("factual_error_reason_ko", mode="before")
+    @classmethod
+    def _lenient_str(cls, v: Any) -> str:
+        return v if isinstance(v, str) else ""
 
 
 class SourceSentenceFact(BaseModel):

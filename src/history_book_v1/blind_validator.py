@@ -52,6 +52,8 @@ COMMON_SENSE_SYSTEM_PROMPT: str = (
     "[확인할 자료 문장]이 있으면 그 문장 자체가 실제 역사와 맞는지 filled_material_fact에 참/거짓/판단 어려움으로 적고, "
     "없으면 '해당 없음'으로 적습니다. "
     "그다음 selected_answer를 고르고, 문항에 사실 오류나 복수 정답 가능성이 보이면 note_ko에 한국어 1문장으로 적습니다. "
+    "선지·자료·발문 어디든 실제 역사와 다른 서술(주체·시기·내용 오류)이 하나라도 보이면 판정과 별개로 "
+    "factual_error_suspected를 true로, factual_error_reason_ko에 한국어 1문장 이유를 적고, 없으면 false로 둡니다. "
     "JSON만 출력합니다."
 )
 SOURCE_FACT_SYSTEM_PROMPT: str = (
@@ -62,6 +64,7 @@ SOURCE_FACT_SYSTEM_PROMPT: str = (
 SOURCE_FACT_PREFIX = "원문 사실 확인 필요: "
 SOURCE_FACT_MAX_SENTENCES = 12
 WEAK_WARNING = "확인 필요(판정 불확실)"
+FACT_ERROR_ISSUE = "사실 오류 의심"
 # '정답을 넣은 자료 문장'이 사실인지 보는 유형(주인 확정: 빈칸형=blank, 사료-개념형=source_concept)과 그 판정을 얻는 곳.
 # - answer_choice: 빈칸. (가)에 정답 용어를 넣은 문장 = 정답 선지 판정과 같은 문장이므로 그 선지 판정을 쓴다(따로 보내지 않음, 감사 1회차).
 # - same_call: 사료-개념. 같은 Gate 3 호출에 '[확인할 자료 문장]'으로 넣어 filled_material_fact를 받는다.
@@ -341,8 +344,13 @@ def assess_common_sense(
         if uncertain:
             diag.append(uncertain)
             weak = True  # (c)
+    if getattr(verdict, "factual_error_suspected", False) is True:
+        # 아이템 89 후속: 판정은 '참'이어도 검수 모델이 사실 오류를 의심하면 강한 경고(표시만, 차단 없음).
+        issues.insert(0, FACT_ERROR_ISSUE)
+        diag.append(FACT_ERROR_ISSUE)
     if issues:
-        note = (verdict.note_ko or "").strip()
+        reason = (getattr(verdict, "factual_error_reason_ko", "") or "").strip()
+        note = reason if FACT_ERROR_ISSUE in issues and reason else (verdict.note_ko or "").strip()
         warning = "확인 필요: " + ", ".join(issues[:3]) + " — 개념서 기준 정답과 실제 역사가 다를 수 있습니다." + (f" ({note[:80]})" if note else "")
         return warning, diag
     return (WEAK_WARNING if weak else ""), diag
@@ -497,6 +505,7 @@ def run_common_sense_check(
 
 __all__ = [
     "BLANK_FACT_GUIDE",
+    "FACT_ERROR_ISSUE",
     "BOOK_SOLVER_SYSTEM_PROMPT",
     "BookBlindOutcome",
     "COMMON_SENSE_SYSTEM_PROMPT",

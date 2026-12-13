@@ -154,6 +154,7 @@ def validate_cards(spec: CardExtractionSpec, source: BookSource) -> CardCheckRes
         if len(kept) >= MAX_CARDS:
             break
     kept = [_normalize_actor(_normalize_year(c, source), kept, source) for c in kept]
+    kept = [_actor_from_subject_name(c, kept, source) for c in kept]
     excerpts = [ex for ex in spec.source_excerpts if validate_excerpt(ex, source)][:MAX_EXCERPTS]
     topic = (spec.topic or "").strip()
     return CardCheckResult(cards=kept, excerpts=excerpts, discarded=discarded, topic=topic)
@@ -256,6 +257,35 @@ def _normalize_actor(card: EvidenceCard, cards: list[EvidenceCard], source: Book
         if len(actor) <= MAX_ACTOR_CHARS and compact(actor) not in event_names and len(compact(pred)) >= 4:
             return card.model_copy(update={"actor": actor, "predicate_span": pred})
     return card.model_copy(update={"actor": ""})
+
+
+_SUBJECT_NAME_KINDS = ("인물", "단체·기구")
+
+
+def _actor_from_subject_name(card: EvidenceCard, cards: list[EvidenceCard], source: BookSource) -> EvidenceCard:
+    """actor가 빈 카드에서, 근거 문장이 '인물·단체 카드의 name + 은/는/이/가'로 시작하면 그 name을 actor로 채운다.
+
+    아이템 89 후속: '흥선 대원군은 …'·'고종은 …'에서 모델이 사람 주어를 actor가 아니라 name에 적고 actor를 비워
+    개항 원문의 일치·불일치·사료-개념이 주체 카드 부족으로 실패했다. 나라명 주어구(_subject_phrase)처럼 문장 맨 앞
+    주어만 인정하고, 사건·제도 이름(갑신정변은 …)은 주체로 올리지 않는다. 서술 앞에 붙은 '주어+조사'는 뗀다.
+    """
+    if card.actor:
+        return card
+    names = {c.name for c in cards if c.kind in _SUBJECT_NAME_KINDS and c.name}
+    event_names = {compact(c.name) for c in cards if c.kind == "사건"}
+    for sid in card.sentence_ids:
+        sent = source.sentence(sid).strip()
+        for name in sorted(names, key=len, reverse=True):
+            m = re.match(re.escape(name) + _SUBJECT_PARTICLE, sent)
+            if not m or len(name) > MAX_ACTOR_CHARS or compact(name) in event_names:
+                continue
+            pred = card.predicate_span
+            if compact(pred).startswith(compact(m.group(0))):
+                pred = pred.strip()[len(m.group(0)):].strip() if pred.strip().startswith(m.group(0)) else ""
+            if len(compact(pred)) < 4:
+                continue
+            return card.model_copy(update={"actor": name, "predicate_span": pred})
+    return card
 
 
 _PASSIVE_END_RE = re.compile(r"(?:되었다|됐다|되다|졌다|당하였다|당했다)$")
