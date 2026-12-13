@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import unittest
 
-from src.history_book_v1.blind_validator import FACT_ERROR_ISSUE, WEAK_WARNING, assess_common_sense
+from src.history_book_v1.blind_validator import COMMON_SENSE_SYSTEM_PROMPT, FACT_ERROR_ISSUE, WEAK_WARNING, assess_common_sense
 from src.history_book_v1.cards import validate_cards
 from src.history_book_v1.planner import build_book_plan, feasible_types
-from src.history_book_v1.schemas import CardExtractionSpec, CommonSenseVerdict
+from src.history_book_v1.schemas import CardExtractionSpec, CommonSenseVerdict, EvidenceCard
 from src.history_book_v1.source import build_numbered_source
 from tests.test_history_book_card_shortage import BASIC, BLANK, GAEHANG, MATCH, SC, _blank_plan, _c, _verdict
 
@@ -49,6 +49,16 @@ class FactualErrorFieldTests(unittest.TestCase):
         self.assertIn("factual_error_suspected", req)
         self.assertIn("filled_material_fact", req)
 
+    def test_prompt_excludes_intended_wrong_choices(self) -> None:
+        # 감사 반려 1: 의도된 오답 선지(일치형 오답·불일치형의 거짓 정답)는 사실 오류 의심에서 뺀다
+        p = COMMON_SENSE_SYSTEM_PROMPT
+        self.assertIn("의도된 오답 선지", p)
+        self.assertIn("제외", p)
+        self.assertIn("옳지 않은 것은?", p)
+        for cond in ("정답이 없거나", "정답이 둘 이상", "정답 용어를 넣은 자료 문장"):
+            self.assertIn(cond, p)
+        self.assertNotIn("선지·자료·발문 어디든", p)
+
 
 # 모의 카드 응답: 사람 주어를 name에 적고 actor를 비운 경우(개항 재시범 실패 재현).
 PERSON_IN_NAME_SPEC = CardExtractionSpec(
@@ -85,6 +95,27 @@ class PersonSubjectTests(unittest.TestCase):
             _c("c2", "사건", "조약", "", "조약을 맺었다", "", "S3"),     # '고종 때'는 주어가 아니다
         ])
         self.assertEqual([c.actor for c in validate_cards(spec, src).cards], ["", ""])
+
+    def test_multi_sentence_card_uses_subject_of_predicate_sentence(self) -> None:
+        # 감사 반려 2: S2 주어(흥선 대원군)를 S3 서술(대한 제국 선포)에 붙이지 않는다
+        src = build_numbered_source("제목\n흥선 대원군은 경복궁을 중건하였다.\n고종은 대한 제국을 선포하였다.", confirmed=True)
+        spec = CardExtractionSpec(cards=[
+            _c("c1", "인물", "흥선 대원군", "흥선 대원군", "경복궁을 중건하였다", "", "S2"),
+            _c("c2", "인물", "고종", "고종", "대한 제국을 선포하였다", "", "S3"),
+            EvidenceCard(card_id="c3", kind="사건", name="대한 제국", actor="", predicate_span="대한 제국을 선포하였다",
+                         year_text="", sentence_ids=["S2", "S3"]),
+        ])
+        by = {c.card_id: c for c in validate_cards(spec, src).cards}
+        self.assertEqual(by["C3"].actor, "고종")
+
+    def test_subject_stripped_despite_spacing_difference(self) -> None:
+        # 감사 반려 3: 원문 '흥선 대원군은', 서술 '흥선대원군은'(공백만 다름)이어도 주어+조사를 떼고 승격한다
+        src = build_numbered_source("제목\n흥선 대원군은 경복궁을 중건하였다.", confirmed=True)
+        spec = CardExtractionSpec(cards=[
+            _c("c1", "인물", "흥선 대원군", "", "흥선대원군은 경복궁을 중건하였다", "", "S2"),
+        ])
+        card = validate_cards(spec, src).cards[0]
+        self.assertEqual((card.actor, card.predicate_span), ("흥선 대원군", "경복궁을 중건하였다"))
 
 
 # 조선 초기 재현: 같은 종류(제도·정책) 오답이 4개 안 되는 원문. 기본은 되고 심화는 실패하던 경우.
@@ -124,9 +155,11 @@ class AdvancedBlankFallbackTests(unittest.TestCase):
                                     "세조는 라법을 실시하였다.\n성종은 마법을 실시하였다.\n정도전은 바사건을 일으켰다.", confirmed=True)
         for seed in range(1, 6):
             plan = build_book_plan(src, cards, target_type=BLANK, difficulty=ADV, seed=seed)
-            kinds = {next(c.kind for c in cards if c.card_id == ch.card_id) for ch in plan.choices}
-            if plan.correct_card_id != "C6":
-                self.assertEqual(kinds, {"제도·정책"})
+            ids = [ch.card_id for ch in plan.choices]
+            kinds = {next(c.kind for c in cards if c.card_id == cid) for cid in ids}
+            self.assertNotEqual(plan.correct_card_id, "C6")
+            self.assertNotIn("C6", ids)  # 같은 종류 오답이 4개 있으면 다른 종류(사건)는 끌어오지 않는다
+            self.assertEqual(kinds, {"제도·정책"})
 
 
 if __name__ == "__main__":

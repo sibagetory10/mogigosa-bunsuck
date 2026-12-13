@@ -52,8 +52,11 @@ COMMON_SENSE_SYSTEM_PROMPT: str = (
     "[확인할 자료 문장]이 있으면 그 문장 자체가 실제 역사와 맞는지 filled_material_fact에 참/거짓/판단 어려움으로 적고, "
     "없으면 '해당 없음'으로 적습니다. "
     "그다음 selected_answer를 고르고, 문항에 사실 오류나 복수 정답 가능성이 보이면 note_ko에 한국어 1문장으로 적습니다. "
-    "선지·자료·발문 어디든 실제 역사와 다른 서술(주체·시기·내용 오류)이 하나라도 보이면 판정과 별개로 "
-    "factual_error_suspected를 true로, factual_error_reason_ko에 한국어 1문장 이유를 적고, 없으면 false로 둡니다. "
+    "의도된 오답 선지(맞는 것을 고르는 문항의 오답 선지, '옳지 않은 것은?' 문항에서 정답이 되는 거짓 선지)가 "
+    "실제 역사와 다른 것은 정상이므로 factual_error_suspected 판단에서 제외합니다. "
+    "자료나 발문 자체에 실제 역사와 다른 서술(주체·시기·내용 오류)이 있거나, 정답 선지(빈칸 문항은 정답 용어를 넣은 자료 문장 포함)가 "
+    "사실과 다르거나, 정답이 없거나, 정답이 둘 이상일 때만 판정과 별개로 "
+    "factual_error_suspected를 true로, factual_error_reason_ko에 한국어 1문장 이유를 적고, 그 밖에는 false로 둡니다. "
     "JSON만 출력합니다."
 )
 SOURCE_FACT_SYSTEM_PROMPT: str = (

@@ -280,8 +280,13 @@ def _actor_from_subject_name(card: EvidenceCard, cards: list[EvidenceCard], sour
             if not m or len(name) > MAX_ACTOR_CHARS or compact(name) in event_names:
                 continue
             pred = card.predicate_span
-            if compact(pred).startswith(compact(m.group(0))):
-                pred = pred.strip()[len(m.group(0)):].strip() if pred.strip().startswith(m.group(0)) else ""
+            # 다문장 카드: 서술이 이 문장에 들어 있을 때만 이 문장의 주어를 붙인다(S2 주어를 S3 서술에 붙이지 않는다)
+            if not compact(pred) or compact(pred) not in compact(sent):
+                continue
+            # 서술 앞의 '주어+조사'는 공백 차이('흥선대원군은' vs '흥선 대원군은')를 허용해 뗀다
+            lead = re.match(r"\s*" + r"\s*".join(map(re.escape, compact(name))) + _SUBJECT_PARTICLE + r"\s*", pred)
+            if lead:
+                pred = pred[lead.end():].strip()
             if len(compact(pred)) < 4:
                 continue
             return card.model_copy(update={"actor": name, "predicate_span": pred})
