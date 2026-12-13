@@ -192,7 +192,8 @@ def _normalize_year(card: EvidenceCard, source: BookSource) -> EvidenceCard:
 
 
 _TIME_WORDS = frozenset({"때", "시기", "무렵", "이후", "이전", "당시", "말", "초", "말기", "초기", "중기", "후기", "전기",
-                         "시대", "상대", "중대", "하대", "후", "전", "직후", "직전", "동안"})
+                         "시대", "상대", "중대", "하대", "후", "전", "직후", "직전", "동안",
+                         "중엽", "초엽", "말엽", "전후"})
 
 
 def _is_time_word(word: str) -> bool:

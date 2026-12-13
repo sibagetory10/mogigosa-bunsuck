@@ -132,6 +132,12 @@ class CardShortageTests(unittest.TestCase):
         res = validate_cards(spec, src)
         self.assertEqual([c.actor for c in res.cards], ["", "", "", ""])
 
+    def test_actor_not_widened_over_mid_period_word(self) -> None:
+        src = build_numbered_source("제목\n조선 중엽 사림은 서원을 세웠다.", confirmed=True)
+        spec = CardExtractionSpec(cards=[_c("c1", "인물", "사림", "조선", "서원을 세웠다", "", "S2")])
+        res = validate_cards(spec, src)
+        self.assertEqual([c.actor for c in res.cards], [""])
+
     def test_year_outside_predicate_or_empty_year_text_is_recovered(self) -> None:
         res = validate_cards(GAEHANG_SPEC, GAEHANG)
         by = {c.name: c for c in res.cards}
