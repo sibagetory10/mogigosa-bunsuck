@@ -191,12 +191,23 @@ def _normalize_year(card: EvidenceCard, source: BookSource) -> EvidenceCard:
     return card.model_copy(update={"predicate_span": pred, "year_text": year_text})
 
 
+_TIME_WORDS = frozenset({"때", "시기", "무렵", "이후", "이전", "당시", "말", "초", "말기", "초기", "중기", "후기", "전기",
+                         "시대", "상대", "중대", "하대", "후", "전", "직후", "직전", "동안"})
+
+
+def _is_time_word(word: str) -> bool:
+    """시간 부사구를 이루는 낱말인지: 시간어('때'·'시기'·'무렵'·'이후' …)이거나 '에'/'에서'로 끝나는 낱말."""
+    return word in _TIME_WORDS or word.endswith(("에", "에서"))
+
+
 def _subject_phrase(actor: str, sent: str) -> tuple[str, str] | None:
     """문장 맨 앞에서 actor로 시작하는 주어 명사구(actor + 낱말 1~3개 + 은/는/이/가)를 찾는다.
 
     아이템 89: '고구려 소수림왕은'·'김옥균 등 급진 개화파는'에서 모델이 actor를 '고구려'·'김옥균'으로 적으면
     actor 바로 뒤에 조사가 없어 actor가 비워졌고, 그 원문의 일치·불일치·사료-개념이 '주체 카드 부족'으로 실패했다.
     조사는 받침에 맞을 때만 인정한다('국가'를 '국'+'가'로 읽지 않게). 숫자 낱말(연도)이 끼면 주어구가 아니다.
+    시간 부사구('고려 말에는'·'조선 시대에는'·'백제 근초고왕 때 고구려는')는 주어구가 아니다: 조사 앞이 '에'/'에서'로
+    끝나거나 시간어이면, 또는 중간 낱말이 시간어이거나 '에'/'에서'로 끝나면 거부한다(actor를 넓히면 나라 그룹이 섞인다).
     돌려주는 값: (넓힌 actor, actor 뒤에 붙은 낱말+조사 원문).
     """
     words, aw = sent.split(), actor.split()
@@ -206,9 +217,13 @@ def _subject_phrase(actor: str, sent: str) -> tuple[str, str] | None:
         w = words[k]
         if re.search(r"\d", w):
             return None
+        if k > len(aw) and _is_time_word(words[k - 1]):  # '백제 근초고왕 때 고구려는': 시간 부사구 뒤의 다른 주어
+            return None
         m = re.fullmatch(r"([가-힣A-Za-z·]+?)(께서|은|는|이|가)", w)
         if m:
             core, particle = m.group(1), m.group(2)
+            if _is_time_word(core):  # '고려 말에는'·'조선 시대에는': 주어가 아니라 시간 부사구
+                return None
             final = has_final_consonant(core)
             if particle == "께서" or (final is True and particle in ("은", "이")) or (final is False and particle in ("는", "가")):
                 return " ".join([*words[:k], core]), " ".join(words[len(aw): k + 1])

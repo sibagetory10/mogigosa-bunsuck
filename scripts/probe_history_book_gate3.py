@@ -264,11 +264,17 @@ def main(argv: list[str] | None = None) -> None:
             c = by_id.get(card_id)
             return bool(c) and any(w in (c.name + c.predicate_span) for w in BAD)
 
+        def _plan_card_ids(p) -> list[str]:
+            """문항에 쓰인 카드 전부: 정답·오답 선지(choices[].card_id), 자료, plan.used_card_ids.
+            아이템 89 감사: 정답·자료 카드만 보면 오답 선지에 심은 오류를 놓쳐 '미탐 아님'으로 잘못 적었다."""
+            ids = [p.correct_card_id, *[c.card_id for c in p.choices], *[m.card_id for m in p.materials], *p.used_card_ids]
+            return list(dict.fromkeys(i for i in ids if i))
+
         jobs = []
         for t, ans in JOBS:
             for seed in range(1, 400):
                 plan = plan_book_job(b, target_type=t, difficulty="수능 한국사 (기본)", seed=seed, answer_no=ans)
-                ids = [plan.correct_card_id, *[m.card_id for m in plan.materials if m.card_id]]
+                ids = _plan_card_ids(plan)
                 want_bad = not t.startswith("일치")
                 if (any(_bad(i) for i in ids) == want_bad) and all(plan.correct_card_id != j.correct_card_id for j in jobs):
                     jobs.append(plan)
@@ -281,10 +287,10 @@ def main(argv: list[str] | None = None) -> None:
             t = plan.target_type
             try:
                 r = generate_book_question("", b, plan=plan, client=client, use_cache=False, _service_tier=args.tier)
-                final_ids = [r.plan.correct_card_id, *[m.card_id for m in r.plan.materials if m.card_id]]
+                final_ids = _plan_card_ids(r.plan)
                 row = {"type": t, "family": plan.family, "ok": True, "warning": r.warning, "filled_material": r.filled_material,
                        # 아이템 89: Gate 2 탈락 뒤 재계획되면 최종 문항에 심은 오류가 없을 수 있다(그때 무경고는 미탐이 아님).
-                       "planted_error_in_final": any(_bad(i) for i in final_ids), "replanned": r.plan.correct_card_id != plan.correct_card_id,
+                       "planted_error_in_final": any(_bad(i) for i in final_ids), "replanned": set(final_ids) != set(_plan_card_ids(plan)),
                        "diagnostics": r.common_sense_diagnostics, "gate3_raw": r.common_sense_raw,
                        "stem": r.rw.rewritten_stem, "choices": r.rw.rewritten_choices, "answer": r.rw.preserved_answer,
                        "api_error_types": r.api_error_types}

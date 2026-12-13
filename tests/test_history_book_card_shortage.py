@@ -117,6 +117,21 @@ class CardShortageTests(unittest.TestCase):
         res = validate_cards(spec, src)
         self.assertEqual([c.actor for c in res.cards], ["", ""])
 
+    def test_actor_not_widened_over_time_adverbial(self) -> None:
+        src = build_numbered_source(
+            "제목\n고려 말에는 신진 사대부가 성리학을 받아들였다.\n조선 시대에는 향약이 널리 보급되었다."
+            "\n신라 하대에는 진골 귀족의 왕위 쟁탈전이 벌어졌다.\n백제 근초고왕 때 고구려는 평양성을 잃었다.",
+            confirmed=True,
+        )
+        spec = CardExtractionSpec(cards=[
+            _c("c1", "인물", "신진 사대부", "고려", "신진 사대부가 성리학을 받아들였다", "", "S2"),
+            _c("c2", "제도·정책", "향약", "조선", "향약이 널리 보급되었다", "", "S3"),
+            _c("c3", "사건", "왕위 쟁탈전", "신라", "진골 귀족의 왕위 쟁탈전이 벌어졌다", "", "S4"),
+            _c("c4", "사건", "평양성", "백제", "고구려는 평양성을 잃었다", "", "S5"),
+        ])
+        res = validate_cards(spec, src)
+        self.assertEqual([c.actor for c in res.cards], ["", "", "", ""])
+
     def test_year_outside_predicate_or_empty_year_text_is_recovered(self) -> None:
         res = validate_cards(GAEHANG_SPEC, GAEHANG)
         by = {c.name: c for c in res.cards}
